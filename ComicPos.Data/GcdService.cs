@@ -487,8 +487,15 @@ public class GcdService : IGcdService
             try { resp = Http.GetAsync(url).GetAwaiter().GetResult(); }
             catch (TaskCanceledException) when (attempt < 3) { Thread.Sleep(TimeSpan.FromSeconds(30)); continue; }
             using var _ = resp;
-            if ((int)resp.StatusCode == 429 && attempt < 3) { Thread.Sleep(TimeSpan.FromMinutes(1)); continue; }
-            if ((int)resp.StatusCode == 429) throw new InvalidOperationException("GCD is rate-limiting (HTTP 429) - try again later");
+            if ((int)resp.StatusCode == 429)
+            {
+                // GCD says how long (Retry-After): ~40 requests an hour, so a block can
+                // last most of an hour. Wait out a short one; stop at once on a long
+                // one - retrying only spends requests and pushes the block further out.
+                var wait = resp.Headers.RetryAfter?.Delta ?? TimeSpan.FromMinutes(1);
+                if (attempt < 3 && wait <= TimeSpan.FromMinutes(2)) { Thread.Sleep(wait); continue; }
+                throw new GcdRateLimitedException($"GCD is rate-limiting (HTTP 429) - available again after {DateTime.Now + wait:HH:mm}");
+            }
             // 5xx (GCD's own or its Cloudflare front, e.g. 525) is usually brief.
             if ((int)resp.StatusCode >= 500 && attempt < 3) { Thread.Sleep(TimeSpan.FromSeconds(30)); continue; }
             resp.EnsureSuccessStatusCode();
@@ -606,3 +613,6 @@ public class GcdService : IGcdService
         public string? name { get; set; }
     }
 }
+
+// GCD answered 429 with a long Retry-After: stop using it for this run.
+public class GcdRateLimitedException(string message) : InvalidOperationException(message);
