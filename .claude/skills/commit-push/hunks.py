@@ -11,6 +11,7 @@ file is never changed, so nothing can be lost. Hunk numbers are recomputed from
 the current unstaged diff each run: after staging, `list` again before the next
 `stage`.
 """
+import re
 import subprocess
 import sys
 
@@ -40,6 +41,25 @@ def pick(specs, count):
     return sorted(chosen)
 
 
+HEADER = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$", re.S)
+
+
+def renumber(chosen):
+    """Each hunk's new-file start assumes every earlier hunk is applied. When
+    some are skipped, git places pure insertions (-N,0) by that number, so they
+    land in the wrong spot - recompute it from the chosen hunks only."""
+    out, offset = [], 0
+    for h in chosen:
+        m = HEADER.match(h[0])
+        old, olen, nlen, rest = int(m[1]), int(m[2] or 1), int(m[4] or 1), m[5]
+        new = old + offset + (1 if olen == 0 else 0)
+        if nlen == 0:
+            new -= 1
+        out.append(f"@@ -{old}{'' if m[2] is None else ',' + m[2]} +{new}{'' if m[4] is None else ',' + m[4]} @@{rest}" + "".join(h[1:]))
+        offset += nlen - olen
+    return out
+
+
 def main():
     if len(sys.argv) < 3 or sys.argv[1] not in ("list", "stage"):
         sys.exit(__doc__)
@@ -56,7 +76,7 @@ def main():
             print(f"{i:3}  {h[0].split('@@')[1].strip():<18} +{added}/-{removed}  {first[:90]}")
         return
     nums = pick(sys.argv[3:], len(hunks))
-    patch = "".join(header) + "".join("".join(hunks[n - 1]) for n in nums)
+    patch = "".join(header) + "".join(renumber([hunks[n - 1] for n in nums]))
     subprocess.run(["git", "apply", "--cached", "--unidiff-zero", "-"], input=patch.encode("utf-8", "surrogateescape"), check=True)
     print(f"staged {len(nums)} hunk(s) of {path}: {nums}")
 
