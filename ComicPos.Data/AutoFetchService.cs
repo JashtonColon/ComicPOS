@@ -3289,10 +3289,7 @@ public partial class AutoFetchService : IAutoFetchService
                         Math.Abs(i.IssueNumber - issue.IssueNumber) < 0.01f && i.Type == issue.Type);
                     if (target == null)
                     {
-                        // Explicit collection moves, not just the FK, so EF's
-                        // cascade on the removed series can't take this issue.
-                        m.Series.Issues.Remove(issue);
-                        p.Keeper.Issues.Add(issue);
+                        MoveIssue(issue, p.Keeper);
                         continue;
                     }
 
@@ -3826,8 +3823,7 @@ public partial class AutoFetchService : IAutoFetchService
                 if (existing == null) _db.AllSeries.Add(split);
                 foreach (var issue in v.Issues.Where(i => !split.Issues.Any(x => Math.Abs(x.IssueNumber - i.IssueNumber) < 0.01f && x.Type == i.Type)))
                 {
-                    series.Issues.Remove(issue);
-                    split.Issues.Add(issue);
+                    MoveIssue(issue, split);
                 }
             }
             if (!dryRun)
@@ -3867,7 +3863,7 @@ public partial class AutoFetchService : IAutoFetchService
                     {
                         trace.AppendLine($"  \"{s.Name}\" #{issue.IssueNumber:0.##} (UPC {upc}) -> series #{owner[0].Id} ({owner[0].StartYear}), which is that volume");
                         moved++;
-                        if (!dryRun) { s.Issues.Remove(issue); owner[0].Issues.Add(issue); }
+                        if (!dryRun) MoveIssue(issue, owner[0]);
                     }
                     continue;
                 }
@@ -3883,8 +3879,7 @@ public partial class AutoFetchService : IAutoFetchService
                 trace.AppendLine($"  \"{s.Name}\" #{issue.IssueNumber:0.##} (no volume UPC) -> series #{home[0].Series.Id} ({home[0].Series.StartYear}), whose run is #{home[0].Min:0.##}-#{home[0].Max:0.##}");
                 moved++;
                 if (dryRun) continue;
-                s.Issues.Remove(issue);
-                home[0].Series.Issues.Add(issue);
+                MoveIssue(issue, home[0].Series);
             }
         }
         if (!dryRun && moved > 0) _db.SaveChanges();
@@ -3892,6 +3887,19 @@ public partial class AutoFetchService : IAutoFetchService
 
         trace.AppendLine(found == 0 ? "Nothing to repair." : $"{found} volume split(s)/issue move(s) {(dryRun ? "to make" : "made")}.");
         return trace.ToString();
+    }
+
+    // Never Remove the issue from the old series' Issues: EF Core treats a
+    // removed required child as an orphan and cascade-deletes its covers at
+    // once - adding it to the new series then keeps the issue but not the
+    // covers (THOR #800 lost all 9 in the 2026-12-02 Repair). Re-point it
+    // instead; EF drops it from the old list itself on the next DetectChanges.
+    // Added to the new list now so callers' "does the target already have
+    // this number?" checks see the move.
+    internal static void MoveIssue(Issue issue, Series to)
+    {
+        issue.Series = to;
+        to.Issues.Add(issue);
     }
 
     // Two covers on one issue with the same letter. Created 2026-11-27 by
@@ -3981,8 +3989,7 @@ public partial class AutoFetchService : IAutoFetchService
                 Math.Abs(i.IssueNumber - issue.IssueNumber) < 0.01f && i.Type == issue.Type);
             if (whole && targetIssue == null)
             {
-                series.Issues.Remove(issue);
-                target.Issues.Add(issue);
+                MoveIssue(issue, target);
                 continue;
             }
             if (targetIssue == null)
