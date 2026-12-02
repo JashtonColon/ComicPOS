@@ -32,7 +32,7 @@ public class GcdService : IGcdService
     private static HttpClient BuildClient()
     {
         var client = new HttpClient();
-        client.Timeout = TimeSpan.FromSeconds(20);
+        client.Timeout = TimeSpan.FromSeconds(45);
         client.DefaultRequestHeaders.UserAgent.ParseAdd(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ComicPos/1.0 (personal single-store inventory tool)");
         // comics.org's API is Django REST Framework, which by default
@@ -447,9 +447,16 @@ public class GcdService : IGcdService
         for (var attempt = 1; ; attempt++)
         {
             Thread.Sleep(GapFillDelay);
-            using var resp = Http.GetAsync(url).GetAwaiter().GetResult();
+            HttpResponseMessage resp;
+            // GCD is a volunteer site and sometimes answers slowly: a timeout
+            // waits 30s and retries (3 tries) instead of ending a long run.
+            try { resp = Http.GetAsync(url).GetAwaiter().GetResult(); }
+            catch (TaskCanceledException) when (attempt < 3) { Thread.Sleep(TimeSpan.FromSeconds(30)); continue; }
+            using var _ = resp;
             if ((int)resp.StatusCode == 429 && attempt < 3) { Thread.Sleep(TimeSpan.FromMinutes(1)); continue; }
             if ((int)resp.StatusCode == 429) throw new InvalidOperationException("GCD is rate-limiting (HTTP 429) - try again later");
+            // 5xx (GCD's own or its Cloudflare front, e.g. 525) is usually brief.
+            if ((int)resp.StatusCode >= 500 && attempt < 3) { Thread.Sleep(TimeSpan.FromSeconds(30)); continue; }
             resp.EnsureSuccessStatusCode();
             return JsonSerializer.Deserialize<T>(resp.Content.ReadAsStringAsync().GetAwaiter().GetResult(), JsonOptions);
         }
