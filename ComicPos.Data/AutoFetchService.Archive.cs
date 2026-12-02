@@ -149,8 +149,8 @@ public partial class AutoFetchService
         }
         catch (Exception ex) { result.Errors.Add($"Filing cover images into series folders stopped: {ex.Message}"); }
 
-        try { SyncMarvelPreviews(result, trace, onProgress); }
-        catch (Exception ex) { result.Errors.Add($"PRH Marvel PDFs stopped: {ex.Message}"); }
+        try { SyncPrhPublisherPdfs(result, trace, onProgress); }
+        catch (Exception ex) { result.Errors.Add($"PRH publisher PDFs stopped: {ex.Message}"); }
 
         trace.AppendLine(new string('=', 60));
         trace.AppendLine($"Done: {result.NewIssuesAdded} new issue(s), {result.CoverVariantsAdded} new cover(s), {result.Errors.Count} error(s).");
@@ -173,7 +173,7 @@ public partial class AutoFetchService
         var rows = new List<SourceRow>();
         var meta = Path.Combine(Archive.Root, "Metadata");
         Directory.CreateDirectory(meta);
-        var files = _db.SourceFiles.AsNoTracking().Where(f => f.Kind != PreviewsKind).OrderBy(f => f.Period).ToList(); // PDFs: see AutoFetchService.Previews
+        var files = _db.SourceFiles.AsNoTracking().Where(f => !f.Kind.StartsWith(PreviewsKind)).OrderBy(f => f.Period).ToList(); // PDFs: see AutoFetchService.Previews
         int parsed = 0, cached = 0, missingFiles = 0;
         foreach (var f in files)
         {
@@ -223,17 +223,28 @@ public partial class AutoFetchService
         var plan = BuildRepairPlan(onProgress, trace);
         scan.Lines.AddRange(plan.Lines);
 
-        onProgress?.Invoke("Matching PRH's Marvel Previews PDFs against the catalog...");
+        onProgress?.Invoke("Matching PRH's publisher PDFs against the catalog...");
         var previews = BuildPreviewsPlan(trace);
         scan.Lines.Add(new CatalogRepairLine
         {
-            Problem = "Marvel single issues in PRH's Previews PDFs that aren't on file",
+            Problem = "Single issues in PRH's publisher PDFs (Marvel, IDW, Dark Horse, BOOM!...) that aren't on file",
             Detected = previews.Ready.Count, Repairable = previews.Ready.Count,
-            Note = $"Added only when PRH's image server confirms the barcode (series UPC + issue number). {previews.Listed} issue listings read from {_db.SourceFiles.Count(f => f.Kind == PreviewsKind)} PDF(s); {previews.NoSeries} are for series not on file (no barcode to build from) and are left out."
+            Note = $"{previews.Printed} have their barcode printed in the PDF (IDW, Dark Horse; {previews.NewSeries} of those start a series not on file yet). The rest get their barcode from the series on file and are added only when PRH's image server confirms it. {previews.Listed} listings read from {_db.SourceFiles.Count(f => f.Kind.StartsWith(PreviewsKind))} PDF(s); {previews.NoSeries} are for series not on file with no barcode printed, and are left out."
         });
         trace.AppendLine();
-        trace.AppendLine($"Marvel back issues PRH's Previews PDFs list (first 200 of {previews.Ready.Count}):");
-        foreach (var c in previews.Ready.Take(200)) trace.AppendLine($"  {c.SeriesName} ({c.StartYear}) #{c.Entry.IssueNumber:0} - {c.Release:MM/yyyy}");
+        trace.AppendLine($"Back issues PRH's publisher PDFs list (first 400 of {previews.Ready.Count}):");
+        foreach (var c in previews.Ready.Take(400)) trace.AppendLine($"  {c.SeriesName} ({(c.SeriesId == 0 ? "new series" : c.StartYear.ToString())}) #{c.Entry.IssueNumber:0} - {c.Release:MM/dd/yyyy}{(c.BarcodePrinted ? " [barcode printed]" : "")}");
+        var runIssues = previews.Unknown.Sum(r => r.Items.Count);
+        scan.Lines.Add(new CatalogRepairLine
+        {
+            Problem = "Single issues in PRH's PDFs whose series isn't on file (barcode looked up on GCD)",
+            Detected = runIssues, Repairable = runIssues,
+            Note = $"{previews.Unknown.Count} run(s), e.g. Magik (2025). Neither PRH nor Lunar has their barcode any more, so Repair looks up each run's series barcode once on GCD (barcode only - your choice), then adds an issue only when PRH's image server confirms it. GCD is slow on purpose (a few seconds per lookup): expect hours the first time; Stop and resume is safe, lookups are kept."
+        });
+        trace.AppendLine();
+        trace.AppendLine($"Runs with no series on file (first 300 of {previews.Unknown.Count}):");
+        foreach (var r in previews.Unknown.OrderBy(r => r.Title).Take(300))
+            trace.AppendLine($"  {r.Title}: #{string.Join(",", r.Items.Select(i => i.Entry.IssueNumber).OrderBy(n => n))} from {r.MinMonth:MM/yyyy}");
 
         onProgress?.Invoke("Checking duplicates, cover letters and collected-edition links...");
         var structural = RepairCatalogData(dryRun: true);
@@ -514,15 +525,25 @@ public partial class AutoFetchService
         }
         trace.AppendLine($"  {result.NewIssuesAdded} new issue(s), {result.CoverVariantsAdded} new cover(s).");
 
-        // Step 1b: Marvel back issues from PRH's Previews PDFs (barcode confirmed by PRH's image server).
+        // Step 1b: back issues from PRH's publisher PDFs (printed barcode, or one PRH's image server confirms).
         if (!cancel.IsCancellationRequested)
         {
-            onProgress?.Invoke("1/5 Adding Marvel back issues from PRH's Previews PDFs...");
+            onProgress?.Invoke("1/5 Adding back issues from PRH's publisher PDFs...");
             var previews = BuildPreviewsPlan(trace);
             trace.AppendLine();
-            trace.AppendLine($"1b. Marvel back issues from PRH's Previews PDFs: {previews.Ready.Count} to check");
+            trace.AppendLine($"1b. Back issues from PRH's publisher PDFs: {previews.Ready.Count} to check");
             var (pi, pc, pu) = ApplyPreviews(previews.Ready, result, trace, onProgress, cancel);
             trace.AppendLine($"  {pi} issue(s) with {pc} cover(s) added; {pu} not confirmed by PRH's image server (left out).");
+
+            // 1c. Runs whose series isn't on file: series barcode from GCD, then the same PRH confirmation.
+            if (!cancel.IsCancellationRequested && previews.Unknown.Count > 0)
+            {
+                trace.AppendLine();
+                trace.AppendLine($"1c. {previews.Unknown.Count} run(s) with no series on file - series barcode from GCD");
+                var fromGcd = ResolvePreviewsRuns(previews.Unknown, result, trace, onProgress, cancel);
+                var (gi, gc, gu) = ApplyPreviews(fromGcd, result, trace, onProgress, cancel);
+                trace.AppendLine($"  {gi} issue(s) with {gc} cover(s) added; {gu} not confirmed by PRH's image server (left out).");
+            }
         }
 
         // Step 2: structural fixes (duplicate letters, split one-shots, Cover A, merged volumes, trade links).

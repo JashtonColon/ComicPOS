@@ -35,6 +35,14 @@ public interface IGcdService
     // just the wanted issue numbers are read from that exact GCD series.
     // Slow on purpose (GCD rate-limits hard) - a few seconds per call.
     // Throws InvalidOperationException with a readable reason on failure.
+    // Barcode-only lookup (user's choice 2026-12-02, "Allow GCD for barcodes
+    // only"): the 12-digit series UPC of the GCD run named seriesName that
+    // began in [yearFrom, yearTo], read from that run's copy of issueNumber.
+    // Null when no such run or no barcode. The caller still confirms it on
+    // PRH's image server; nothing else is taken from GCD.
+    (string Upc12, string GcdName, int YearBegan)? FindSeriesUpcBase(string seriesName, int yearFrom, int yearTo, float issueNumber,
+        Action<string>? onProgress = null);
+
     List<GcdRunIssue> FindRunIssuesByBarcode(string seriesName, float knownIssueNumber, string knownUpcBase,
         IReadOnlyCollection<float> wanted, Action<string>? onProgress = null);
 

@@ -32,7 +32,7 @@ public class GcdService : IGcdService
     private static HttpClient BuildClient()
     {
         var client = new HttpClient();
-        client.Timeout = TimeSpan.FromSeconds(20);
+        client.Timeout = TimeSpan.FromSeconds(45);
         client.DefaultRequestHeaders.UserAgent.ParseAdd(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ComicPos/1.0 (personal single-store inventory tool)");
         // comics.org's API is Django REST Framework, which by default
@@ -433,6 +433,40 @@ public class GcdService : IGcdService
         return found;
     }
 
+    // See IGcdService.FindSeriesUpcBase. Name match ignores case, a leading
+    // "The" and punctuation ("MAGIK" = "Magik", "X-FORCE" = "X-Force").
+    public (string Upc12, string GcdName, int YearBegan)? FindSeriesUpcBase(string seriesName, int yearFrom, int yearTo, float issueNumber,
+        Action<string>? onProgress = null)
+    {
+        static string Digits(string? s) => new((s ?? "").Where(char.IsAsciiDigit).ToArray());
+        static string Key(string s) => new(Regex.Replace(s, @"^\s*the\s+", "", RegexOptions.IgnoreCase).Where(char.IsLetterOrDigit).Select(char.ToUpperInvariant).ToArray());
+        var want = Key(seriesName);
+        var runs = new List<GcdSeriesListItem>();
+        string? listUrl = $"{BaseUrl}/series/name/{Uri.EscapeDataString(seriesName)}/";
+        for (var page = 0; listUrl != null && page < 5; page++)
+        {
+            var list = GetJson<GcdSeriesListResponse>(listUrl);
+            runs.AddRange(list?.results ?? new List<GcdSeriesListItem>());
+            listUrl = list?.next;
+        }
+        foreach (var run in runs.Where(r => r.api_url != null && r.name != null && Key(r.name) == want
+                     && r.year_began is int y && y >= yearFrom && y <= yearTo)
+                     .OrderByDescending(r => r.year_began))
+        {
+            var descs = run.issue_descriptors ?? new List<string>();
+            var issues = run.active_issues ?? new List<string>();
+            var idx = descs.FindIndex(d => !d.Contains('[') && LeadingNumber(d) == issueNumber);
+            if (idx < 0 || idx >= issues.Count) continue;
+            onProgress?.Invoke($"GCD: barcode of {run.name} ({run.year_began}) #{descs[idx]}...");
+            var barcode = Digits(GetJson<GcdIssueDetailDto>(issues[idx])?.barcode);
+            // A direct-market single is 12-digit UPC + 5-digit add-on; the add-on's
+            // first 3 digits must be this issue number or it's someone else's copy.
+            if (barcode.Length == 17 && int.Parse(barcode.Substring(12, 3)) == (int)issueNumber)
+                return (barcode[..12], run.name!, run.year_began!.Value);
+        }
+        return null;
+    }
+
     // "23 (987)" -> 23 (the run's own number, not the legacy one in brackets).
     internal static float? LeadingNumber(string descriptor)
     {
@@ -447,9 +481,16 @@ public class GcdService : IGcdService
         for (var attempt = 1; ; attempt++)
         {
             Thread.Sleep(GapFillDelay);
-            using var resp = Http.GetAsync(url).GetAwaiter().GetResult();
+            HttpResponseMessage resp;
+            // GCD is a volunteer site and sometimes answers slowly: a timeout
+            // waits 30s and retries (3 tries) instead of ending a long run.
+            try { resp = Http.GetAsync(url).GetAwaiter().GetResult(); }
+            catch (TaskCanceledException) when (attempt < 3) { Thread.Sleep(TimeSpan.FromSeconds(30)); continue; }
+            using var _ = resp;
             if ((int)resp.StatusCode == 429 && attempt < 3) { Thread.Sleep(TimeSpan.FromMinutes(1)); continue; }
             if ((int)resp.StatusCode == 429) throw new InvalidOperationException("GCD is rate-limiting (HTTP 429) - try again later");
+            // 5xx (GCD's own or its Cloudflare front, e.g. 525) is usually brief.
+            if ((int)resp.StatusCode >= 500 && attempt < 3) { Thread.Sleep(TimeSpan.FromSeconds(30)); continue; }
             resp.EnsureSuccessStatusCode();
             return JsonSerializer.Deserialize<T>(resp.Content.ReadAsStringAsync().GetAwaiter().GetResult(), JsonOptions);
         }
