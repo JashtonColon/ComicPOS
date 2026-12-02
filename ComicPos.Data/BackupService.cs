@@ -24,7 +24,7 @@ public class BackupService : IBackupService
 
     public string BackupNow()
     {
-        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ComicPos", "Backups");
+        var folder = Path.Combine(ComicPos.Core.ComicPosPaths.DataFolder, "Backups");
         Directory.CreateDirectory(folder);
 
         var fullPath = Path.Combine(folder, $"comic_pos_backup_{DateTime.Now:yyyyMMdd_HHmmss}.db");

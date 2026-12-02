@@ -2,6 +2,23 @@ using ComicPos.Core.Models;
 
 namespace ComicPos.Core.Services;
 
+// One row of the Repair Catalog preview: real counts from the database
+// compared against the archived Lunar/PRH files.
+public class CatalogRepairLine
+{
+    public string Problem { get; set; } = "";
+    public int Detected { get; set; }
+    public int Repairable { get; set; }
+    public string? Note { get; set; }
+}
+
+public class CatalogScan
+{
+    public DateTime At { get; set; }
+    public List<CatalogRepairLine> Lines { get; } = new();
+    public string Trace { get; set; } = "";
+}
+
 public class AutoFetchResult
 {
     public int SeriesChecked;
@@ -265,6 +282,42 @@ public interface IAutoFetchService
     // inside the app. See AutoFetchService.MergeDuplicateSeries's own doc
     // comment for exactly how a conflicting issue number is handled.
     AutoFetchResult MergeDuplicateSeries(Action<string>? onProgress = null);
+
+    // Cleans up catalog rows imported before the 2026-11-27 parser/import
+    // fixes: variant-named one-shot series, facsimiles filed under the
+    // current volume, Lunar trades PRH already has with a real ISBN, and a
+    // Cover A that isn't the main first printing. dryRun = report only;
+    // result.Added has one line per step that found something. See
+    // AutoFetchService.RepairCatalogData.
+    AutoFetchResult RepairCatalogData(bool dryRun, Action<string>? onProgress = null);
+
+    // Compares downloaded Lunar/PRH source files (lunar_*.xlsx, prh_*.xlsx in
+    // folder) against the database: rows missing, filed under the wrong
+    // issue number, or issues dated later than the original printing
+    // shipped. reimport = run just the files with discrepancies back through
+    // the normal imports. Ends with FindIssueNumberGaps.
+    AutoFetchResult ReconcileWithSourceFiles(string folder, bool reimport, Action<string>? onProgress = null);
+
+    // ---- Lunar/PRH distributor archive (AutoFetchService.Archive.cs) ----
+    // The archived originals' folder (older SourceFiles are moved in first).
+    string ArchiveSourcesFolder { get; }
+    // Lunar recent + upcoming weeks and every PRH catalog, local-first; what
+    // the weekly automatic check now runs instead of ComicList/Comic Vine.
+    AutoFetchResult SyncDistributors(Action<string>? onProgress = null);
+    // Repair Catalog: Scan is read-only (real counts); Repair backs up the DB,
+    // then fixes what the scan says is repairable, resumably.
+    CatalogScan ScanCatalog(Action<string>? onProgress = null);
+    AutoFetchResult RepairCatalog(Action<string>? onProgress = null, CancellationToken cancel = default);
+    // Full-size image for the cover popup, fetched once and archived; null = none better than the thumbnail.
+    string? GetHiResCoverPath(int coverId);
+
+    // Report of numbering holes per single-issue series (e.g. a run on file
+    // as #23-#35). Read-only.
+    string FindIssueNumberGaps();
+
+    // Fills one series' numbering gaps from GCD, pinned by barcode so only
+    // issues of this exact run (same base UPC) are added. Slow - minutes.
+    AutoFetchResult FillGapsFromGcd(int seriesId, Action<string>? onProgress = null);
 
     // Hand-picked one-time cleanup, added 2026-11-24 - hardcoded to the
     // exact two duplicate series found on the user's own real data that

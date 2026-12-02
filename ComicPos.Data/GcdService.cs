@@ -289,7 +289,7 @@ public class GcdService : IGcdService
 
         try
         {
-            var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ComicPos", "CoverImages");
+            var folder = Path.Combine(ComicPos.Core.ComicPosPaths.DataFolder, "CoverImages");
             Directory.CreateDirectory(folder);
 
             var ext = Path.GetExtension(new Uri(detail.cover).LocalPath);
@@ -347,6 +347,112 @@ public class GcdService : IGcdService
             try { return new DateOnly(y, mo, 1); } catch { return null; }
         }
         return null;
+    }
+
+    // See IGcdService.FindRunIssuesByBarcode.
+    private static readonly TimeSpan GapFillDelay = TimeSpan.FromSeconds(4);
+
+    public List<GcdRunIssue> FindRunIssuesByBarcode(string seriesName, float knownIssueNumber, string knownUpcBase,
+        IReadOnlyCollection<float> wanted, Action<string>? onProgress = null)
+    {
+        static string Digits(string? s) => new((s ?? "").Where(char.IsAsciiDigit).ToArray());
+
+        // 1. Which GCD series is our run? Check base copies of the known issue, newest series first.
+        var candidates = new List<GcdIssueDto>();
+        string? url = $"{BaseUrl}/series/name/{Uri.EscapeDataString(seriesName)}/issue/{knownIssueNumber.ToString("0.##", CultureInfo.InvariantCulture)}/";
+        for (var page = 0; url != null && page < 10; page++)
+        {
+            var list = GetJson<GcdIssueListResponse>(url);
+            candidates.AddRange(list?.results?.Where(r => r.variant_of == null && r.api_url != null) ?? Enumerable.Empty<GcdIssueDto>());
+            url = list?.next;
+        }
+        static int SeriesYear(GcdIssueDto d) => int.TryParse(Regex.Match(d.series_name ?? "", @"\((\d{4})").Groups[1].Value, out var y) ? y : 0;
+        string? seriesUrl = null, gcdName = null;
+        foreach (var c in candidates.OrderByDescending(SeriesYear).Take(12))
+        {
+            onProgress?.Invoke($"GCD: checking {c.series_name} #{c.descriptor} barcode...");
+            var detail = GetJson<GcdIssueDetailDto>(c.api_url!);
+            if (Digits(detail?.barcode).StartsWith(knownUpcBase, StringComparison.Ordinal))
+            {
+                seriesUrl = c.series; gcdName = c.series_name;
+                break;
+            }
+        }
+        // 1b. GCD files some runs with dual numbering ("23 (987)" - The Amazing
+        // Spider-Man 2025), which its issue-number lookup above never returns.
+        // Fall back to its series-name search and check the same known issue's
+        // barcode in each candidate run's own descriptor list, newest first.
+        var runsChecked = 0;
+        if (seriesUrl == null)
+        {
+            var runs = new List<GcdSeriesListItem>();
+            string? listUrl = $"{BaseUrl}/series/name/{Uri.EscapeDataString(seriesName)}/";
+            for (var page = 0; listUrl != null && page < 10; page++)
+            {
+                var list = GetJson<GcdSeriesListResponse>(listUrl);
+                runs.AddRange(list?.results ?? new List<GcdSeriesListItem>());
+                listUrl = list?.next;
+            }
+            foreach (var run in runs.Where(r => r.api_url != null).OrderByDescending(r => r.year_began ?? 0).Take(12))
+            {
+                var descs = run.issue_descriptors ?? new List<string>();
+                var issues = run.active_issues ?? new List<string>();
+                var idx = descs.FindIndex(d => !d.Contains('[') && LeadingNumber(d) == knownIssueNumber);
+                if (idx < 0 || idx >= issues.Count) continue;
+                runsChecked++;
+                onProgress?.Invoke($"GCD: checking {run.name} ({run.year_began}) #{descs[idx]} barcode...");
+                var detail = GetJson<GcdIssueDetailDto>(issues[idx]);
+                if (Digits(detail?.barcode).StartsWith(knownUpcBase, StringComparison.Ordinal))
+                {
+                    seriesUrl = run.api_url; gcdName = $"{run.name} ({run.year_began})";
+                    break;
+                }
+            }
+        }
+        if (seriesUrl == null)
+            throw new InvalidOperationException($"none of GCD's {candidates.Count} \"{seriesName}\" #{knownIssueNumber:0.##} entries (or {runsChecked} run(s) found by series name) has a barcode starting {knownUpcBase} - can't tell which GCD series is this run");
+
+        // 2. Read only the wanted issue numbers from that series.
+        var series = GetJson<GcdSeriesDetailDto>(seriesUrl)
+            ?? throw new InvalidOperationException($"couldn't read GCD series {seriesUrl}");
+        var found = new List<GcdRunIssue>();
+        var want = wanted.ToHashSet();
+        for (var i = 0; i < Math.Min(series.issue_descriptors?.Count ?? 0, series.active_issues?.Count ?? 0); i++)
+        {
+            var desc = series.issue_descriptors![i];
+            if (desc.Contains('[') || LeadingNumber(desc) is not float n || !want.Remove(n)) continue;
+            onProgress?.Invoke($"GCD: reading {gcdName} #{desc}...");
+            var d = GetJson<GcdIssueDetailDto>(series.active_issues![i]);
+            if (d == null) continue;
+            var price = Regex.Match(d.price ?? "", @"(\d+(?:\.\d+)?)\s*USD");
+            found.Add(new GcdRunIssue(n, desc, ParseApproximateDate(d.on_sale_date) ?? ParseApproximateDate(d.key_date),
+                Digits(d.barcode) is { Length: > 0 } bc ? bc : null,
+                price.Success ? decimal.Parse(price.Groups[1].Value, CultureInfo.InvariantCulture) : null,
+                gcdName!));
+        }
+        return found;
+    }
+
+    // "23 (987)" -> 23 (the run's own number, not the legacy one in brackets).
+    internal static float? LeadingNumber(string descriptor)
+    {
+        var m = Regex.Match(descriptor, @"^\s*(\d+(?:\.\d+)?)");
+        return m.Success && float.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? n : null;
+    }
+
+    // Polite GET for the gap filler: fixed delay, and a 429 waits a minute
+    // and retries (3 tries) instead of hammering.
+    private static T? GetJson<T>(string url)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            Thread.Sleep(GapFillDelay);
+            using var resp = Http.GetAsync(url).GetAwaiter().GetResult();
+            if ((int)resp.StatusCode == 429 && attempt < 3) { Thread.Sleep(TimeSpan.FromMinutes(1)); continue; }
+            if ((int)resp.StatusCode == 429) throw new InvalidOperationException("GCD is rate-limiting (HTTP 429) - try again later");
+            resp.EnsureSuccessStatusCode();
+            return JsonSerializer.Deserialize<T>(resp.Content.ReadAsStringAsync().GetAwaiter().GetResult(), JsonOptions);
+        }
     }
 
     private static List<GcdIssueDto> FetchOnSaleIssues(int year, int week)
@@ -422,6 +528,31 @@ public class GcdService : IGcdService
     private class GcdIssueDetailDto
     {
         public string? cover { get; set; }
+        public string? barcode { get; set; }
+        public string? on_sale_date { get; set; }
+        public string? key_date { get; set; }
+        public string? price { get; set; }
+    }
+
+    private class GcdSeriesDetailDto
+    {
+        public List<string>? issue_descriptors { get; set; }
+        public List<string>? active_issues { get; set; }
+    }
+
+    private class GcdSeriesListResponse
+    {
+        public string? next { get; set; }
+        public List<GcdSeriesListItem>? results { get; set; }
+    }
+
+    private class GcdSeriesListItem
+    {
+        public string? api_url { get; set; }
+        public string? name { get; set; }
+        public int? year_began { get; set; }
+        public List<string>? issue_descriptors { get; set; }
+        public List<string>? active_issues { get; set; }
     }
 
     private class GcdSeriesDto

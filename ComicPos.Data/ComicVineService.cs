@@ -357,7 +357,7 @@ public class ComicVineService : IComicVineService
     private static readonly object PublisherCacheLock = new();
 
     private static string PublisherCacheFilePath =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ComicPos", "publisher-ids-cache.json");
+        Path.Combine(ComicPos.Core.ComicPosPaths.DataFolder, "publisher-ids-cache.json");
 
     private static Dictionary<string, int> LoadPublisherIdCache()
     {
@@ -668,7 +668,7 @@ public class ComicVineService : IComicVineService
 
     private static string SaveBytesToCache(byte[] bytes, string fileNameHint, string extension)
     {
-        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ComicPos", "CoverImages");
+        var folder = Path.Combine(ComicPos.Core.ComicPosPaths.DataFolder, "CoverImages");
         Directory.CreateDirectory(folder);
 
         var invalid = Path.GetInvalidFileNameChars();

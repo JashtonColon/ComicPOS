@@ -33,4 +33,13 @@ public class Series{
     // a fresh Comic Vine API call on every single Check Now run, forever,
     // for a lookup that will never succeed. Null = never attempted yet.
     public DateTime? LastAutoLinkAttempt { get; set; }
+
+    // For a collected-edition series ("Absolute Batman Vol. 1: The Zoo",
+    // "BATMAN (2025) TP VOL 01 DAYLIGHT"): the ongoing single-issue series
+    // it collects, so Series Browse can list it under that series'
+    // Collected Editions. Null = not linked (no confident match - e.g. an
+    // Epic Collection reprinting a run that isn't on file). Set by
+    // AutoFetchService.LinkCollectedEditions, never guessed from a loose
+    // title match.
+    public int? CollectsSeriesId { get; set; }
 }

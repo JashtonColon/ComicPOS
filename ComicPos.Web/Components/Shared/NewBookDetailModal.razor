@@ -2,6 +2,7 @@
    Opened from a New Books row; editing covers/barcodes/stock happens on
    the Inventory page once a book has actually arrived, same as desktop. *@
 @namespace ComicPos.Web.Components.Shared
+@using ComicPos.Core
 @using ComicPos.Core.Models
 @using ComicPos.Core.Services
 @inject ICustomerService Customers
@@ -25,14 +26,27 @@
         <p style="font-size:13px;color:var(--text-muted);margin:4px 0 12px">@IssueDescription</p>
         <p class="list-row-title">@(Issue.Covers.Count == 1 ? "Cover" : $"Covers ({Issue.Covers.Count})")</p>
         <div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:8px">
-            @foreach (var cover in Issue.Covers.OrderBy(c => c.CoverLetter))
+            @foreach (var cover in CoverLabel.Ordered(Issue.Covers))
             {
                 <div class="panel" style="width:170px">
+                    @* Load-ahead (2026-12-01): the first zoom of a cover waited on the
+                       server fetching the large image from Lunar/PRH. Prefetching it as
+                       soon as the popup opens lets the browser (and the server's archive)
+                       have it ready before the click. Low priority, so it never slows the
+                       thumbnails; only covers that have a picture at all. *@
+                    @if (HasImage(cover))
+                    {
+                        <link rel="prefetch" href="@($"/api/cover-image/{cover.Id}/full")" />
+                    }
                     <img src="@(HasImage(cover) ? $"/api/cover-image/{cover.Id}" : "/img/no-cover.svg")"
                          class="cover-thumb-lg" style="cursor:pointer;width:100%;height:200px"
                          onerror="this.onerror=null;this.src='/img/no-cover.svg';"
                          @onclick="@(() => OpenZoom(cover))" />
-                    <p style="font-weight:600;margin:8px 0 2px">@(cover.CoverLetter == "A" ? "Cover A (main)" : $"Cover {cover.CoverLetter}")</p>
+                    <p style="font-weight:600;margin:8px 0 2px">@CoverLabel.Of(cover)</p>
+                    @if (CoverLabel.IsReprint(cover))
+                    {
+                        <p class="help-text" style="margin:0 0 2px">@cover.CoverArtist · code @cover.CoverLetter</p>
+                    }
                     <p class="help-text" style="margin:0 0 6px">@(cover.Price > 0 ? cover.Price.ToString("C") : "Price not set yet")</p>
                 </div>
             }
@@ -88,14 +102,14 @@
         Issue?.Covers.Select(c => c.Description).FirstOrDefault(d => !string.IsNullOrWhiteSpace(d))
         ?? "No description available yet.";
 
-    private static bool HasImage(Cover cover) => !string.IsNullOrWhiteSpace(cover.CoverImagePath) && File.Exists(cover.CoverImagePath);
+    private static bool HasImage(Cover cover) => !string.IsNullOrWhiteSpace(cover.CoverImagePath); // no File.Exists: the path can be stale - see NewBooks.ThumbnailSrc
 
     private async Task Close() => await OnClose.InvokeAsync();
 
     private void OpenZoom(Cover cover)
     {
-        _zoomSrc = HasImage(cover) ? $"/api/cover-image/{cover.Id}" : "/img/no-cover.svg";
-        _zoomTitle = cover.CoverLetter == "A" ? "Cover A (main)" : $"Cover {cover.CoverLetter}";
+        _zoomSrc = HasImage(cover) ? $"/api/cover-image/{cover.Id}/full" : "/img/no-cover.svg";
+        _zoomTitle = CoverLabel.Of(cover);
     }
 
     private void OpenAddToPullList()

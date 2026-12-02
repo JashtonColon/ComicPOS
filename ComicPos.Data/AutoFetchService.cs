@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ComicPos.Data;
 
-public class AutoFetchService : IAutoFetchService
+public partial class AutoFetchService : IAutoFetchService
 {
     private readonly ComicDbContext _db;
     private readonly IComicVineService _comicVine;
@@ -109,187 +109,20 @@ public class AutoFetchService : IAutoFetchService
     // catalog catches up, without hammering it for TP/GN noise meanwhile.
     private static readonly TimeSpan AutoLinkRetryCooldown = TimeSpan.FromHours(24);
 
+    // 2026-12-01: Lunar and PRH are the only catalog sources. This used to run
+    // ComicList, Extended Forecast, Comicade FOC and Comic Vine discovery plus
+    // a Comic Vine recheck of every series - the source of the coverless
+    // "CL-"/"CLF-" stand-in issues. Now it's the archive-first distributor sync.
     private void RunCheckForNewIssues(AutoFetchResult result, System.Text.StringBuilder trace)
     {
-        // ThenInclude(Covers) matters now, not just for display - CheckOneSeries'
-        // cover-image backfill (BackfillCoverImage, below) reads issue.Covers,
-        // and without this EF Core would hand back an empty collection for
-        // every issue (no lazy-loading proxies are configured), silently
-        // making the backfill a no-op.
-        var allSeries = _db.AllSeries.Include(s => s.Issues).ThenInclude(i => i.Covers).ToList();
-        trace.AppendLine($"Rechecking {allSeries.Count} series already in inventory...");
-
-        // A snapshot of what the store already carried BEFORE this run's
-        // discovery steps touch anything - the per-series auto-link/recheck
-        // loop further down iterates THIS, not the live allSeries list, so
-        // a series a discovery step creates moments from now doesn't also
-        // immediately eat a second round of Comic Vine calls in the very
-        // same run. It gets its own first look on the next run instead,
-        // same as always. allSeries itself keeps growing as discovery
-        // runs - DiscoverFromComicList/ExtendedForecast/ComicadeFoc/
-        // NewNumberOnes still need the full, growing list to dedupe
-        // against each other and against what's already in inventory.
-        var existingSeries = allSeries.ToList();
-
-        // allSeries only covers books the store already carries. A series
-        // that has never been carried has no row here at all, so it would
-        // never be found by the per-series loop below - this is what
-        // misses brand-new #1 launches and future solicitations. Four
-        // sources fill that gap, run in order, and run BEFORE the
-        // per-series loop below:
-        //
-        //  1. DiscoverFromComicList - the real WEEKLY shipping list from
-        //     comiclist.info (see ComicListService.GetThisWeeksMasterList).
-        //     What's physically shipping THIS Wednesday: real titles,
-        //     real prices, real variant covers. By the time something
-        //     shows up here, its FOC already passed 3 weeks ago - this
-        //     step is about catching current inventory, not FOC buying.
-        //     Any Series it creates gets added into allSeries here so the
-        //     later steps see it as already-known and don't duplicate it.
-        //  2. DiscoverFromExtendedForecast - comiclist.info's per-publisher
-        //     forward SOLICITATION data, ~10 months out (see
-        //     ComicListService.GetExtendedForecastEntries). This is the
-        //     one that actually matters for FOC buying decisions, since
-        //     it's the only source that knows about a book before its FOC
-        //     date arrives.
-        //  3. DiscoverFromComicadeFoc - comicade.com's FOC-cutoff catalogue
-        //     (see ComicadeFocService). Shorter horizon than Extended
-        //     Forecast (a couple of months, not ~10) but exact rather than
-        //     estimated: a real FOC date, real UPC, real price and a real
-        //     cover image per issue, not a guess. Entries from this source
-        //     already carry a real cover image, so they never need the
-        //     Comic Vine cover-backfill pass (BackfillCoverImage) the way
-        //     ComicList/Extended Forecast entries do.
-        //  4. DiscoverNewNumberOnes - Comic Vine-based discovery (either
-        //     targeted by Tracked Publishers or a global #1 scan). Runs
-        //     regardless, both to catch anything the other sources missed
-        //     and as the sole source if they're ever all unreachable
-        //     (every source here fails soft per-call - an error is caught
-        //     and reported, not thrown - so one breaking never breaks the
-        //     others).
-        //
-        // This whole block is now deliberately placed BEFORE the
-        // per-series loop, not after it. Comic Vine's free-tier rate
-        // limit is one shared, finite budget for the WHOLE run, and a
-        // store with hundreds of already-carried series can easily burn
-        // through all of it just rechecking/backfilling books it already
-        // has - which used to leave nothing left for this step, the one
-        // that actually finds brand-new launches and solicitations from
-        // the publishers the store told Settings > Tracked Publishers it
-        // cares about. Missing a new launch is a bigger loss for a
-        // buy-before-FOC report than a slightly stale recheck of a book
-        // already in the system, so discovery goes first and gets first
-        // claim on the budget.
-        //
-        // GCD (comics.org) discovery used to be a source here too but is
-        // now disabled: ComicList's scraper covers the whole week on its
-        // own, which made GCD purely redundant and its only contribution
-        // was noisy 429 rate-limit errors. DiscoverFromGcd/GcdService are
-        // left in the codebase, unused, in case ComicList ever needs a
-        // second source again.
-        var beforeComicList = result.NewIssuesAdded;
-        DiscoverFromComicList(allSeries, result);
-        trace.AppendLine($"ComicList: +{result.NewIssuesAdded - beforeComicList} issue(s).");
-
-        var beforeForecast = result.NewIssuesAdded;
-        DiscoverFromExtendedForecast(allSeries, result);
-        trace.AppendLine($"Extended Forecast: +{result.NewIssuesAdded - beforeForecast} issue(s).");
-
-        var beforeComicadeFoc = result.NewIssuesAdded;
-        DiscoverFromComicadeFoc(allSeries, result);
-        trace.AppendLine($"Comicade FOC: +{result.NewIssuesAdded - beforeComicadeFoc} issue(s).");
-
-        var beforeComicVine = result.NewIssuesAdded;
-        DiscoverNewNumberOnes(allSeries, result);
-        trace.AppendLine($"Comic Vine discovery: +{result.NewIssuesAdded - beforeComicVine} issue(s).");
-
-        var skippedCooldown = 0;
-        var skippedAutoLinkCooldown = 0;
-        foreach (var series in existingSeries)
-        {
-            try
-            {
-                if (series.ComicVineVolumeId == null)
-                {
-                    if (series.LastAutoLinkAttempt != null &&
-                        DateTime.Now - series.LastAutoLinkAttempt.Value < AutoLinkRetryCooldown)
-                    {
-                        skippedAutoLinkCooldown++;
-                        continue; // tried to link this one recently and it didn't match - don't retry yet
-                    }
-                    if (!TryAutoLink(series, result)) continue; // no confident match - leave unlinked, try again after the cooldown
-                }
-                else
-                {
-                    if (series.LastCheckedForNewIssues != null &&
-                        DateTime.Now - series.LastCheckedForNewIssues.Value < RecheckCooldown)
-                    {
-                        skippedCooldown++;
-                        continue; // checked too recently to be worth another Comic Vine call
-                    }
-
-                    // Re-examine an already-linked series' volume match
-                    // every time it's otherwise due for a normal recheck,
-                    // not just during RescanExistingBooks (which only
-                    // calls ReverifyVolumeLink for series that still have
-                    // a missing cover - see its own loop). Without this, a
-                    // series whose covers are already all filled in (like
-                    // Wonder Woman's, once Re-scan finished backfilling
-                    // them) never got its link reconsidered again, ever -
-                    // confirmed live: Wonder Woman stayed linked to the
-                    // wrong 1942 Comic Vine volume indefinitely because
-                    // nothing still called this for it once its covers
-                    // were complete.
-                    ReverifyVolumeLink(series, result);
-                }
-
-                CheckOneSeries(series, result);
-            }
-            catch (Exception ex) when (IsRateLimitError(ex))
-            {
-                // Comic Vine was already saturated by the discovery steps
-                // above (or by an earlier series this same loop) - every
-                // remaining series would just fail the exact same way, one
-                // at a time, for no new information. Stopping here instead
-                // of grinding through the rest leaves them completely
-                // untouched (no cooldown stamped), so they get a full,
-                // fair attempt on the next Check Now instead of one that
-                // was doomed before it started.
-                result.Errors.Add("Comic Vine's rate limit is still active - stopped rechecking the rest of this run's already-known series early; they'll get a full look on the next Check Now (or the next scheduled weekly check).");
-                break;
-            }
-        }
-        if (skippedAutoLinkCooldown > 0)
-            trace.AppendLine($"  ({skippedAutoLinkCooldown} unlinked series skipped - auto-link attempted within the last {AutoLinkRetryCooldown.TotalHours:0}h and didn't match, e.g. TPs/GNs that can never match a Comic Vine volume.)");
-        trace.AppendLine($"  done - linked {result.SeriesAutoLinked}, {result.NewIssuesAdded} issue(s) so far from existing series" +
-            (skippedCooldown > 0 ? $" ({skippedCooldown} skipped - checked within the last {RecheckCooldown.TotalHours:0}h)." : "."));
-
-
-        var saved = true;
-        try
-        {
-            _db.SaveChanges();
-            trace.AppendLine("SaveChanges: OK.");
-        }
-        catch (Exception ex)
-        {
-            saved = false;
-            result.Errors.Add($"Some changes could not be saved: {ex.Message}");
-            trace.AppendLine($"SaveChanges: FAILED - {ex.Message}");
-
-            // A failed SaveChanges does NOT roll back the change tracker -
-            // every Series/Issue/Cover added this run is still sitting in
-            // memory marked "Added". Left alone, the next unrelated
-            // SaveChanges() anywhere in the app (even a totally separate
-            // screen) would silently flush these half-built rows too,
-            // producing duplicates. Clear them out instead.
-            _db.ChangeTracker.Clear();
-        }
-
-        // Only mark the week's check "done" if it actually saved - if it
-        // failed, leave LastAutoFetchRun alone so the next check (manual or
-        // weekly) retries instead of silently skipping for another week.
-        if (saved)
+        var sub = SyncDistributors();
+        result.NewIssuesAdded += sub.NewIssuesAdded;
+        result.CoverVariantsAdded += sub.CoverVariantsAdded;
+        result.CoversBackfilled += sub.CoversBackfilled;
+        result.Added.AddRange(sub.Added);
+        result.Errors.AddRange(sub.Errors);
+        trace.AppendLine(sub.Trace);
+        if (sub.Errors.Count == 0)
         {
             var settings = _storeSettings.Load();
             settings.LastAutoFetchRun = DateTime.Now;
@@ -1776,11 +1609,15 @@ public class AutoFetchService : IAutoFetchService
 
         var allSeries = LoadAllSeriesForImport();
         var entries = new List<ComicListEntry>();
+        var source = ArchiveForImport(filePath, DistributorArchive.Lunar, parsed.Rows.Select(r => r.ReleaseDate), trace);
 
         foreach (var row in parsed.Rows)
         {
             entries.Add(new ComicListEntry
             {
+                Distributor = DistributorArchive.Lunar,
+                SourceFileId = source?.Id,
+                SourceRowKey = row.ProductCode,
                 Publisher = row.Publisher,
                 RawTitle = row.RawTitle,
                 SeriesName = row.SeriesName,
@@ -1792,10 +1629,13 @@ public class AutoFetchService : IAutoFetchService
                 Upc = row.Upc,
                 Description = row.Description,
                 CoverImageBytes = row.ImageBytes is { Length: > 0 } ? row.ImageBytes : null,
-                // A printing marker ("2ND Printing") is worth showing
-                // over a bare artist name when both are somehow present -
-                // see BuildCoversFromEntry's CoverArtist = e.VariantLabel.
-                VariantLabel = row.PrintingLabel ?? row.VariantText,
+                // Printing marker first (CoverLabel reads "Reprint #N" from
+                // it), then the artist text - keeping both tells a 10th
+                // printing's covers A/B/C apart instead of all reading
+                // "10th Printing". See BuildCoversFromEntry's CoverArtist.
+                VariantLabel = row.PrintingLabel != null && row.VariantText != null
+                    ? $"{row.PrintingLabel} {row.VariantText}"
+                    : row.PrintingLabel ?? row.VariantText,
                 // Only set when Lunar's own title carried a "(YYYY)"
                 // volume-year disambiguator (now stripped out of
                 // SeriesName itself - see LunarTitleParser.
@@ -1812,6 +1652,7 @@ public class AutoFetchService : IAutoFetchService
         AddEntriesAsIssues(allSeries, entries, DateOnly.FromDateTime(DateTime.Today), "LUN", result);
 
         var (imagesSaved, imagesFailed) = SavePendingCoverImages(result);
+        _lastImportSource = source;
         trace.AppendLine($"{imagesSaved} cover image(s) saved to disk for new covers, {imagesFailed} failed.");
 
         // Was a bare _db.SaveChanges() - confirmed live 2026-11-24 that a
@@ -1827,6 +1668,8 @@ public class AutoFetchService : IAutoFetchService
         // down with it.
         var (saved, saveError) = TrySaveChanges();
         result.Saved = saved;
+        MarkImportedSource(saved ? null : saveError, entries.Count);
+        if (saved) trace.Append(RemoveLunarTradeTwinsAfterImport());
         if (!saved)
         {
             var line = $"Matched {entries.Count} entr{(entries.Count == 1 ? "y" : "ies")} but FAILED TO SAVE: {saveError}";
@@ -1895,8 +1738,13 @@ public class AutoFetchService : IAutoFetchService
         onProgress?.Invoke($"Parsed {parsed.Rows.Count} row(s) from the file - matching against inventory...");
 
         var allSeries = LoadAllSeriesForImport();
+        var source = ArchiveForImport(filePath, DistributorArchive.Prh, parsed.Rows.Select(r => r.ReleaseDate), trace);
+        _lastImportSource = source;
         var entries = parsed.Rows.Select(row => new ComicListEntry
         {
+            Distributor = DistributorArchive.Prh,
+            SourceFileId = source?.Id,
+            SourceRowKey = row.Upc,
             Publisher = row.Publisher,
             RawTitle = row.RawTitle,
             SeriesName = row.SeriesName,
@@ -1922,6 +1770,8 @@ public class AutoFetchService : IAutoFetchService
         // gets imported next.
         var (saved, saveError) = TrySaveChanges();
         result.Saved = saved;
+        MarkImportedSource(saved ? null : saveError, entries.Count);
+        if (saved) trace.Append(RemoveLunarTradeTwinsAfterImport());
         if (!saved)
         {
             var line = $"Matched {entries.Count} entr{(entries.Count == 1 ? "y" : "ies")} but FAILED TO SAVE: {saveError}";
@@ -2012,39 +1862,43 @@ public class AutoFetchService : IAutoFetchService
     // FetchOneLunarFile's own return value.
     private bool FetchOnePrhCatalog(string catalogCode, AutoFetchResult result, System.Text.StringBuilder trace, Action<string>? onProgress)
     {
-        var tempPath = Path.Combine(Path.GetTempPath(), $"prh_{catalogCode.Replace('-', '_')}_{Guid.NewGuid():N}.xlsx");
+        // Local first: a past catalog that's archived and imported never changes,
+        // so there's nothing to download or redo (see DistributorArchive.IsSettled).
+        var archived = Archive.Latest(DistributorArchive.Prh, "catalog", catalogCode);
+        if (archived != null && archived.ImportedAt != null && DistributorArchive.IsSettled("catalog", catalogCode)
+            && File.Exists(Archive.FullPath(archived)))
+        {
+            trace.AppendLine($"Catalog {catalogCode}: archived copy already imported ({archived.OriginalName}) - not downloaded again.");
+            return true;
+        }
+
+        byte[] bytes;
         try
         {
-            byte[] bytes;
-            try
-            {
-                bytes = PrhWebsiteFetcher.DownloadCatalogXlsxAsync(catalogCode, onProgress).GetAwaiter().GetResult();
-            }
-            catch (Exception ex)
-            {
-                var line = $"Couldn't fetch the PRH {catalogCode} catalog from prhcomics.com: {ex.Message}";
-                result.Errors.Add(line);
-                trace.AppendLine(line);
-                return false;
-            }
-
-            File.WriteAllBytes(tempPath, bytes);
-            trace.AppendLine($"Downloaded catalog {catalogCode} ({bytes.Length:N0} bytes).");
-
-            var sub = ImportPrhCatalogRelease(tempPath, onProgress);
-            result.NewIssuesAdded += sub.NewIssuesAdded;
-            result.CoversBackfilled += sub.CoversBackfilled;
-            result.CoverVariantsAdded += sub.CoverVariantsAdded;
-            result.Added.AddRange(sub.Added);
-            result.Errors.AddRange(sub.Errors);
-            result.Saved = sub.Saved;
-            trace.AppendLine(sub.Trace);
-            return sub.Saved;
+            bytes = PrhWebsiteFetcher.DownloadCatalogXlsxAsync(catalogCode, onProgress).GetAwaiter().GetResult();
         }
-        finally
+        catch (Exception ex)
         {
-            try { File.Delete(tempPath); } catch { /* best-effort cleanup only */ }
+            if (archived != null && File.Exists(Archive.FullPath(archived)))
+            {
+                trace.AppendLine($"Couldn't download catalog {catalogCode} ({ex.Message}) - using the archived copy instead.");
+                return ImportArchived(archived, isLunar: false, result, trace, onProgress);
+            }
+            var line = $"Couldn't fetch the PRH {catalogCode} catalog from prhcomics.com: {ex.Message}";
+            result.Errors.Add(line);
+            trace.AppendLine(line);
+            return false;
         }
+
+        var (file, isNew) = Archive.Store(DistributorArchive.Prh, "catalog", catalogCode, bytes, $"prh_{catalogCode}.xlsx",
+            $"https://prhcomics.com/catalog-landing-page/?catalogCode={catalogCode}");
+        trace.AppendLine($"Downloaded catalog {catalogCode} ({bytes.Length:N0} bytes) - {(isNew ? "new or changed, archived" : "identical to the archived copy")}.");
+        if (!isNew && file.ImportedAt != null)
+        {
+            trace.AppendLine($"  unchanged since its last import - skipped.");
+            return true;
+        }
+        return ImportArchived(file, isLunar: false, result, trace, onProgress);
     }
 
     // Fetches every catalog prhcomics.com's own public archive currently
@@ -2261,34 +2115,48 @@ public class AutoFetchService : IAutoFetchService
     // download now. A failed download surfaces here either way.
     private bool FetchOneLunarFile(string kind, string dateVal, AutoFetchResult result, System.Text.StringBuilder trace, Action<string>? onProgress, Task<byte[]>? download = null)
     {
-        var tempPath = Path.Combine(Path.GetTempPath(), $"lunar_{kind}_{Guid.NewGuid():N}.xlsx");
+        var period = DateTime.TryParse(dateVal.Split(' ')[0], CultureInfo.InvariantCulture, DateTimeStyles.None, out var week)
+            ? week.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+            : dateVal.Split(' ')[0].Replace('/', '-');
+
+        // Local first - see FetchOnePrhCatalog. An already-started download
+        // (the history walk prefetches) is simply left to finish unused.
+        var archived = Archive.Latest(DistributorArchive.Lunar, kind, period);
+        if (archived != null && archived.ImportedAt != null && DistributorArchive.IsSettled(kind, period)
+            && File.Exists(Archive.FullPath(archived)))
+        {
+            trace.AppendLine($"{kind} file {period}: archived copy already imported - not downloaded again.");
+            return true;
+        }
+
+        var url = $"https://www.lunardistribution.com/home/productdatafile?{kind}={Uri.EscapeDataString(dateVal)}";
+        byte[] bytes;
         try
         {
-            onProgress?.Invoke($"Downloading this week's {kind} file ({dateVal})...");
-            var bytes = (download ?? StartLunarFileDownload(kind, dateVal)).GetAwaiter().GetResult();
-            File.WriteAllBytes(tempPath, bytes);
-            trace.AppendLine($"Downloaded {kind} file for {dateVal} ({bytes.Length:N0} bytes).");
-
-            var sub = ImportLunarDistributionRelease(tempPath, onProgress);
-            result.NewIssuesAdded += sub.NewIssuesAdded;
-            result.CoversBackfilled += sub.CoversBackfilled;
-            result.CoverVariantsAdded += sub.CoverVariantsAdded;
-            result.Added.AddRange(sub.Added);
-            result.Errors.AddRange(sub.Errors);
-            trace.AppendLine(sub.Trace);
-            return sub.Saved;
+            onProgress?.Invoke($"Downloading Lunar's {kind} file ({dateVal})...");
+            bytes = (download ?? StartLunarFileDownload(kind, dateVal)).GetAwaiter().GetResult();
         }
         catch (Exception ex)
         {
+            if (archived != null && File.Exists(Archive.FullPath(archived)))
+            {
+                trace.AppendLine($"Couldn't download {kind} file {period} ({ex.Message}) - using the archived copy instead.");
+                return ImportArchived(archived, isLunar: true, result, trace, onProgress);
+            }
             var line = $"{kind} file ({dateVal}) failed: {ex.Message}";
             result.Errors.Add(line);
             trace.AppendLine(line);
             return false;
         }
-        finally
+
+        var (file, isNew) = Archive.Store(DistributorArchive.Lunar, kind, period, bytes, $"lunar_{kind}_{period}.xlsx", url);
+        trace.AppendLine($"Downloaded {kind} file for {dateVal} ({bytes.Length:N0} bytes) - {(isNew ? "new or changed, archived" : "identical to the archived copy")}.");
+        if (!isNew && file.ImportedAt != null)
         {
-            try { File.Delete(tempPath); } catch { /* best-effort cleanup only */ }
+            trace.AppendLine("  unchanged since its last import - skipped.");
+            return true;
         }
+        return ImportArchived(file, isLunar: true, result, trace, onProgress);
     }
 
     // Full historical backfill, added 2026-11-24 after FetchLunarReleaseFromWebsite
@@ -3324,6 +3192,1023 @@ public class AutoFetchService : IAutoFetchService
         DebugLog.WriteCheckNowLog(result.Trace);
         onProgress?.Invoke($"Done - merged {groups.Count} duplicate group(s).{(skipped.Count > 0 ? $" {skipped.Count} different-format group(s) left for a manual look." : "")}");
         return result;
+    }
+
+    // Cleans up the series the old "no #N" title-parsing bug created (see
+    // ComicPos.Importers.CoverSuffix): "Godzilla Rivals Vs. Gigan Variant A
+    // (Su)", "WITCHBLADE SAMHAIN SPECIAL (ONE SHOT) CVR B ..." etc, each a
+    // one-issue Series holding a single cover wrongly lettered "A".
+    //
+    // Groups them by their clean name (SeriesNameKey, same key imports
+    // match on). In each group the keeper is an already-existing series
+    // with that clean name if there is one, else the oldest broken row,
+    // which gets renamed. Every cover gets the letter its old name said,
+    // then is moved onto the keeper's matching issue (ResolveCoverLetters
+    // re-letters only on a real collision); an issue the keeper doesn't
+    // have moves over whole. Holds and pull-list entries are re-pointed
+    // before anything is deleted.
+    //
+    // dryRun plans and reports without touching the DbContext at all - the
+    // plan is built first, as plain data, and only applied when !dryRun,
+    // so a dry run can never leave half-made changes for some later
+    // SaveChanges to persist.
+    private string RepairCoverSuffixSeries(bool dryRun, Action<string>? onProgress, out int found)
+    {
+        var trace = new System.Text.StringBuilder();
+        trace.AppendLine("1. Series named after one cover (\"... Variant A (Artist)\", \"... CVR B ...\")");
+        trace.AppendLine(new string('-', 60));
+
+        var allSeries = _db.AllSeries.Include(s => s.Issues).ThenInclude(i => i.Covers).ToList();
+
+        var broken = new List<(Series Series, string CleanName, string Letter)>();
+        foreach (var s in allSeries)
+            if (CoverSuffix.TrySplit(s.Name, out var clean, out var letter, out _))
+                broken.Add((s, clean, letter));
+        var brokenIds = broken.Select(b => b.Series.Id).ToHashSet();
+
+        // StartYear is part of the key: "The Rocketeer Cover A (Hughes)" is
+        // the 2023 one-shot, NOT another cover of the 2026 "The Rocketeer"
+        // #1 already on file - same name, different book.
+        var plan = broken
+            .GroupBy(b => (Key: SeriesNameKey.Normalize(b.CleanName).ToUpperInvariant(), b.Series.StartYear))
+            .Select(g =>
+            {
+                var members = g.OrderBy(b => b.Series.Id).ToList();
+                var existing = allSeries
+                    .Where(s => !brokenIds.Contains(s.Id) && s.StartYear == g.Key.StartYear
+                        && string.Equals(SeriesNameKey.Normalize(s.Name), g.Key.Key, StringComparison.OrdinalIgnoreCase))
+                    .OrderByDescending(s => s.Issues.Count).ThenBy(s => s.Id)
+                    .FirstOrDefault();
+                return (Keeper: existing ?? members[0].Series, RenameTo: existing == null ? members[0].CleanName : null, Members: members);
+            })
+            .ToList();
+
+        foreach (var p in plan)
+        {
+            trace.AppendLine();
+            trace.AppendLine(p.RenameTo != null
+                ? $"\"{p.RenameTo}\": renaming Series #{p.Keeper.Id} (was \"{p.Keeper.Name}\")"
+                : $"\"{p.Keeper.Name}\": merging into existing Series #{p.Keeper.Id}");
+            foreach (var m in p.Members)
+                trace.AppendLine($"  Series #{m.Series.Id} \"{m.Series.Name}\" -> Cover {m.Letter} ({m.Series.Issues.Sum(i => i.Covers.Count)} cover(s))");
+        }
+
+        var summary = $"{broken.Count} broken series -> {plan.Count} clean series ({plan.Count(p => p.RenameTo == null)} merged into ones that already existed).";
+        trace.AppendLine();
+        found = broken.Count;
+
+        if (dryRun || broken.Count == 0)
+        {
+            trace.AppendLine(broken.Count == 0 ? "Nothing to repair." : summary);
+            return trace.ToString();
+        }
+
+        int seriesRemoved = 0, coversRelettered = 0;
+        foreach (var p in plan)
+        {
+            onProgress?.Invoke($"Repairing \"{p.RenameTo ?? p.Keeper.Name}\"...");
+            if (p.RenameTo != null) p.Keeper.Name = p.RenameTo;
+
+            foreach (var m in p.Members)
+            {
+                // The old name is the only record of which cover this was.
+                // A series with several covers already got real letters from
+                // variant discovery, so those are left as they are.
+                var covers = m.Series.Issues.SelectMany(i => i.Covers).ToList();
+                if (covers.Count == 1 && covers[0].CoverLetter != m.Letter)
+                {
+                    covers[0].CoverLetter = m.Letter;
+                    coversRelettered++;
+                }
+
+                if (m.Series == p.Keeper) continue;
+
+                foreach (var issue in m.Series.Issues.ToList())
+                {
+                    var target = p.Keeper.Issues.FirstOrDefault(i =>
+                        Math.Abs(i.IssueNumber - issue.IssueNumber) < 0.01f && i.Type == issue.Type);
+                    if (target == null)
+                    {
+                        // Explicit collection moves, not just the FK, so EF's
+                        // cascade on the removed series can't take this issue.
+                        m.Series.Issues.Remove(issue);
+                        p.Keeper.Issues.Add(issue);
+                        continue;
+                    }
+
+                    var candidates = issue.Covers.Select(c => (Cover: c, IsGuess: covers.Count != 1)).ToList();
+                    ResolveCoverLetters(candidates, target.Covers.Select(c => c.CoverLetter).ToList());
+                    foreach (var (cover, _) in candidates)
+                    {
+                        issue.Covers.Remove(cover);
+                        target.Covers.Add(cover);
+                    }
+
+                    foreach (var hold in _db.IssueHolds.Where(h => h.IssueId == issue.Id).ToList())
+                        hold.IssueId = target.Id;
+                    m.Series.Issues.Remove(issue);
+                    _db.Issues.Remove(issue);
+                }
+
+                foreach (var pull in _db.PullListEntries.Where(e => e.SeriesId == m.Series.Id).ToList())
+                    pull.SeriesId = p.Keeper.Id;
+                _db.AllSeries.Remove(m.Series);
+                seriesRemoved++;
+            }
+        }
+
+        _db.SaveChanges();
+
+        trace.AppendLine($"Done: {summary} {seriesRemoved} series removed, {coversRelettered} cover letter(s) corrected.");
+        return trace.ToString();
+    }
+
+    // One button / one call for every catalog-data cleanup, run in order:
+    // later steps reload from the DB, so each sees what the earlier ones
+    // fixed. In a dry run nothing is saved, so steps 2-4 report against the
+    // data as it is now (a step-1 merge isn't reflected yet). Each step's
+    // import-side fix lives in the parsers / ResolveCoverLetters / the
+    // post-import RemoveLunarTradeTwins call; this is for rows already
+    // in the DB from before those fixes.
+    public AutoFetchResult RepairCatalogData(bool dryRun, Action<string>? onProgress = null)
+    {
+        var result = new AutoFetchResult();
+        var trace = new System.Text.StringBuilder();
+        trace.AppendLine($"Catalog data repair {(dryRun ? "(DRY RUN - nothing changed)" : "")} at {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+        trace.AppendLine(new string('=', 60));
+
+        onProgress?.Invoke("0/6 Checking for two covers sharing one letter...");
+        trace.AppendLine(RepairDuplicateCoverLetters(dryRun, out var n0));
+        onProgress?.Invoke("1/6 Checking for variant-named series...");
+        trace.AppendLine(RepairCoverSuffixSeries(dryRun, onProgress, out var n1));
+        onProgress?.Invoke("2/6 Checking for facsimiles filed under a current series...");
+        trace.AppendLine(RepairFacsimileCovers(dryRun, out var n2));
+        onProgress?.Invoke("3/6 Checking for Lunar trades PRH already has...");
+        trace.AppendLine(RemoveLunarTradeTwins(dryRun, out var n3));
+        onProgress?.Invoke("4/6 Checking cover letters that are really variant names...");
+        trace.AppendLine(RepairNamedCoverLetters(dryRun, out var n4a));
+        onProgress?.Invoke("4/6 Checking Cover A is the main first printing...");
+        trace.AppendLine(RepairMainCoverLetters(dryRun, out var n4));
+        onProgress?.Invoke("5/6 Checking for two volumes merged under one name...");
+        trace.AppendLine(SplitMergedVolumes(dryRun, out var n5));
+        onProgress?.Invoke("6/6 Linking collected editions to their series...");
+        trace.AppendLine(LinkCollectedEditions(dryRun, out var n6));
+        onProgress?.Invoke("7/7 Checking each series' start year against its own #1...");
+        trace.AppendLine(RepairStartYears(dryRun, out var n7));
+
+        if (n0 > 0) result.Added.Add($"{n0} duplicate cover letter(s)");
+        if (n1 > 0) result.Added.Add($"{n1} variant-named series");
+        if (n2 > 0) result.Added.Add($"{n2} facsimile cover(s) / leftover series");
+        if (n3 > 0) result.Added.Add($"{n3} Lunar trade(s) duplicated by PRH");
+        if (n4a > 0) result.Added.Add($"{n4a} cover(s) with a variant name in the letter slot");
+        if (n4 > 0) result.Added.Add($"{n4} issue(s) with the wrong Cover A");
+        if (n5 > 0) result.Added.Add($"{n5} volume(s) split out of a same-named series");
+        if (n6 > 0) result.Added.Add($"{n6} collected-edition link(s) to set");
+        if (n7 > 0) result.Added.Add($"{n7} series start year(s) taken from their own #1");
+        trace.AppendLine(result.Added.Count == 0 ? "Nothing to repair." : $"{(dryRun ? "Would fix" : "Fixed")}: {string.Join(", ", result.Added)}.");
+
+        result.Trace = trace.ToString();
+        DebugLog.WriteCheckNowLog(result.Trace);
+        onProgress?.Invoke(result.Added.Count == 0 ? "Nothing to repair." : $"Done - {string.Join(", ", result.Added)}.");
+        return result;
+    }
+
+    // Source-vs-database reconciliation. Parses every Lunar ("lunar_*.xlsx")
+    // and PRH ("prh_*.xlsx") file in a folder with the same parsers the
+    // imports use and checks each row that has a real barcode against the
+    // DB: missing outright, filed under a different issue number, or the
+    // issue dated LATER than an original-printing row says it shipped (the
+    // Absolute Batman 09/02/2026 symptom). Report only unless reimport is
+    // true, in which case exactly the files with discrepancies go back
+    // through the normal imports - safe to repeat, since an import only
+    // adds what isn't on file (barcode-matched) and never deletes. Ends
+    // with the DB-side numbering-gap report. Re-runnable for any
+    // publisher/series; nothing here is specific to one title.
+    public AutoFetchResult ReconcileWithSourceFiles(string folder, bool reimport, Action<string>? onProgress = null)
+    {
+        var result = new AutoFetchResult();
+        var trace = new System.Text.StringBuilder();
+        trace.AppendLine($"Source reconciliation {(reimport ? "with re-import" : "(report only)")} at {DateTime.Now:yyyy-MM-dd HH:mm:ss}, folder {folder}");
+        trace.AppendLine(new string('=', 60));
+
+        var byBarcode = _db.Covers.Include(c => c.Issue).ThenInclude(i => i.Series).ToList()
+            .GroupBy(c => BarcodeDigits(c.Barcode))
+            .ToDictionary(g => g.Key, g => g.First());
+
+        // Same filter the imports apply (Settings > Tracked Publishers):
+        // rows from other publishers are skipped on purpose, so they're
+        // counted, not reported as missing.
+        var tracked = (_storeSettings.Load().TrackedPublishers ?? "")
+            .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList();
+        bool IsTracked(string? publisher) => tracked.Count == 0 || string.IsNullOrWhiteSpace(publisher)
+            || tracked.Any(t => publisher.Contains(t, StringComparison.OrdinalIgnoreCase));
+        var untracked = 0;
+        var missing = new List<string>();
+        var wrongNumber = new List<string>();
+        var lateDate = new List<string>();
+        var filesToFix = new List<(string Path, bool IsLunar)>();
+
+        void Check(string file, bool isLunar, string? publisher, string rawTitle, string? upc, float? issueNumber, DateOnly? release, string? variant, IssueType? type)
+        {
+            if (upc == null || !IsRealBarcode(upc)) return;
+            if (!IsTracked(publisher)) { untracked++; return; }
+            var found = false;
+            if (!byBarcode.TryGetValue(BarcodeDigits(upc), out var cover))
+                missing.Add($"{Path.GetFileName(file)}: {rawTitle} ({upc})");
+            else if (type != IssueType.CollectedEdition && issueNumber is float n && Math.Abs(cover.Issue.IssueNumber - n) > 0.01f)
+                wrongNumber.Add($"{Path.GetFileName(file)}: {rawTitle} ({upc}) is on file as {cover.Issue.Series.Name} #{cover.Issue.IssueNumber:0.##}");
+            else if (release is DateOnly d && cover.Issue.ReleaseDate > d && d <= DateOnly.FromDateTime(DateTime.Today)
+                     && !ReprintLabel.IsMatch(variant ?? "") && !ReprintLabel.IsMatch(rawTitle))
+                lateDate.Add($"{Path.GetFileName(file)}: {cover.Issue.Series.Name} #{cover.Issue.IssueNumber:0.##} on file {cover.Issue.ReleaseDate:MM/dd/yyyy}, source says {d:MM/dd/yyyy}");
+            else found = true;
+            if (!found && (filesToFix.Count == 0 || filesToFix[^1].Path != file)) filesToFix.Add((file, isLunar));
+        }
+
+        var lunarFiles = Directory.GetFiles(folder, "lunar_*.xlsx", SearchOption.AllDirectories).OrderBy(f => f).ToList();
+        var prhFiles = Directory.GetFiles(folder, "prh_*.xlsx", SearchOption.AllDirectories).OrderBy(f => f).ToList();
+        int rows = 0;
+        foreach (var f in lunarFiles)
+        {
+            onProgress?.Invoke($"Checking {Path.GetFileName(f)}...");
+            foreach (var r in ComicPos.Importers.LunarDistributionParser.Parse(f).Rows)
+            { rows++; Check(f, true, r.Publisher, r.RawTitle, r.Upc, r.IssueNumber, r.ReleaseDate, r.PrintingLabel ?? r.VariantText, null); }
+        }
+        foreach (var f in prhFiles)
+        {
+            onProgress?.Invoke($"Checking {Path.GetFileName(f)}...");
+            foreach (var r in ComicPos.Importers.PrhCatalogParser.Parse(f).Rows)
+            { rows++; Check(f, false, r.Publisher, r.RawTitle, r.Upc, r.IssueNumber, r.ReleaseDate, r.VariantText, r.TypeHint); }
+        }
+
+        void Section(string title, List<string> lines)
+        {
+            trace.AppendLine();
+            trace.AppendLine($"{title}: {lines.Count}");
+            foreach (var l in lines.Take(400)) trace.AppendLine("  " + l);
+            if (lines.Count > 400) trace.AppendLine($"  ... and {lines.Count - 400} more");
+        }
+        trace.AppendLine($"{lunarFiles.Count} Lunar file(s), {prhFiles.Count} PRH file(s), {rows} row(s) read; {untracked} with a real barcode skipped as not in Tracked Publishers.");
+        Section("Source rows missing from the database", missing);
+        Section("Source rows filed under a different issue number", wrongNumber);
+        Section("Issues dated later than their original printing shipped", lateDate);
+
+        if (reimport && filesToFix.Count > 0)
+        {
+            trace.AppendLine();
+            trace.AppendLine($"Re-importing {filesToFix.Count} file(s) that had discrepancies...");
+            WithSharedSeriesGraph(() =>
+            {
+                foreach (var (path, isLunar) in filesToFix)
+                {
+                    onProgress?.Invoke($"Re-importing {Path.GetFileName(path)}...");
+                    var sub = isLunar ? ImportLunarDistributionRelease(path, onProgress) : ImportPrhCatalogRelease(path, onProgress);
+                    result.NewIssuesAdded += sub.NewIssuesAdded;
+                    result.Errors.AddRange(sub.Errors);
+                    trace.AppendLine($"  {Path.GetFileName(path)}: {sub.NewIssuesAdded} new issue(s), {sub.Added.Count} change line(s){(sub.Saved ? "" : " - SAVE FAILED")}");
+                    foreach (var line in sub.Added.Where(a => a.Contains("release date") || a.Contains("new cover variant")).Take(50))
+                        trace.AppendLine("     " + line);
+                }
+                return 0;
+            });
+        }
+
+        trace.AppendLine();
+        trace.AppendLine(FindIssueNumberGaps());
+        result.Added.Add($"{missing.Count} missing, {wrongNumber.Count} under a different issue number, {lateDate.Count} dated too late");
+        result.Trace = trace.ToString();
+        DebugLog.WriteCheckNowLog(result.Trace);
+        return result;
+    }
+
+    // Fills one series' numbering gaps from GCD (comics.org) - for runs whose
+    // early issues predate what Lunar/PRH still serve (PRH's catalogs only
+    // list Marvel single issues from its 2026-01 catalog on, so current
+    // Amazing Spider-Man #1-#22 exist in neither). The GCD series is pinned
+    // by barcode (IGcdService.FindRunIssuesByBarcode), and an issue is only
+    // added when GCD's barcode carries this run's base UPC - so it gets a
+    // real, scannable barcode and can't land in the wrong volume. Goes
+    // through the normal AddEntriesAsIssues path, so nothing already on
+    // file is duplicated. Slow (GCD rate limits): minutes, not seconds.
+    public AutoFetchResult FillGapsFromGcd(int seriesId, Action<string>? onProgress = null)
+    {
+        var result = new AutoFetchResult();
+        var trace = new System.Text.StringBuilder();
+        trace.AppendLine($"Fill gaps from GCD at {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+        trace.AppendLine(new string('=', 60));
+        void Done() { result.Trace = trace.ToString(); DebugLog.WriteCheckNowLog(result.Trace); }
+
+        var allSeries = LoadAllSeriesFromDb();
+        var series = allSeries.FirstOrDefault(s => s.Id == seriesId);
+        var anchor = series?.Issues.Where(i => i.Type == IssueType.SingleIssue && VolumeUpcOf(i) != null).OrderBy(i => i.IssueNumber).FirstOrDefault();
+        if (series == null || anchor == null)
+        {
+            trace.AppendLine("This series has no single issue with a real barcode to identify the run by - nothing to look up.");
+            Done();
+            return result;
+        }
+        var upcBase = VolumeUpcOf(anchor)!;
+        var nums = series.Issues.Where(i => i.Type == IssueType.SingleIssue && i.IssueNumber >= 1 && i.IssueNumber % 1 == 0)
+            .Select(i => (int)i.IssueNumber).Distinct().OrderBy(n => n).ToList();
+        var wanted = new List<float>();
+        if (nums[0] < 200) wanted.AddRange(Enumerable.Range(1, nums[0] - 1).Select(n => (float)n));
+        for (var k = 1; k < nums.Count; k++)
+            if (nums[k] - nums[k - 1] < 50) wanted.AddRange(Enumerable.Range(nums[k - 1] + 1, nums[k] - nums[k - 1] - 1).Select(n => (float)n));
+        trace.AppendLine($"{series.Name} ({series.StartYear}): run identified by {anchor.Series.Name} #{anchor.IssueNumber:0.##}, base UPC {upcBase}; looking for {wanted.Count} missing issue(s).");
+        if (wanted.Count == 0) { Done(); return result; }
+
+        List<GcdRunIssue> found;
+        try
+        {
+            found = _gcd.FindRunIssuesByBarcode(series.Name, anchor.IssueNumber, upcBase, wanted, onProgress);
+        }
+        catch (Exception ex)
+        {
+            result.Errors.Add(ex.Message);
+            trace.AppendLine($"GCD lookup failed: {ex.Message}");
+            Done();
+            return result;
+        }
+
+        var entries = new List<ComicListEntry>();
+        foreach (var g in found.OrderBy(f => f.IssueNumber))
+        {
+            if (g.Barcode == null || VolumeUpcOf(g.Barcode) != upcBase)
+            {
+                trace.AppendLine($"  #{g.IssueNumber:0.##}: on GCD ({g.GcdSeriesName}) but its barcode ({g.Barcode ?? "none"}) doesn't confirm this run - not added.");
+                continue;
+            }
+            trace.AppendLine($"  #{g.IssueNumber:0.##}: found on GCD, on sale {g.OnSaleDate:MM/dd/yyyy}, barcode {g.Barcode}.");
+            entries.Add(new ComicListEntry
+            {
+                Publisher = anchor.Publisher,
+                RawTitle = $"{series.Name} #{g.IssueNumber:0.##} (GCD: {g.GcdSeriesName} #{g.Descriptor})",
+                SeriesName = series.Name,
+                IssueNumber = g.IssueNumber,
+                CoverLetter = "A",
+                Price = g.Price,
+                ReleaseDate = g.OnSaleDate,
+                FocDate = g.OnSaleDate?.AddDays(-21),
+                Upc = g.Barcode,
+                TypeHint = IssueType.SingleIssue
+            });
+        }
+        foreach (var n in wanted.Except(found.Select(f => f.IssueNumber)))
+            trace.AppendLine($"  #{n:0.##}: not on GCD for this run.");
+
+        if (entries.Count > 0)
+        {
+            AddEntriesAsIssues(allSeries, entries, DateOnly.FromDateTime(DateTime.Today), "GCD", result);
+            var (saved, error) = TrySaveChanges();
+            if (!saved) { result.Errors.Add(error ?? "save failed"); trace.AppendLine($"FAILED TO SAVE: {error}"); }
+        }
+        trace.AppendLine($"Done: {result.NewIssuesAdded} issue(s) added.");
+        Done();
+        return result;
+    }
+
+    // Numbering holes per single-issue series, worst first: a run on file
+    // as #23-#35 is missing #1-#22 (or started at #23 in the sources'
+    // reach). Whole-number issues only; .1/.5 specials don't count as gaps.
+    public string FindIssueNumberGaps()
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("Issue-number gaps in single-issue series (whole numbers between #1 and the highest on file)");
+        sb.AppendLine(new string('-', 60));
+        // Facsimile series are scattered reprints by nature - skipped. A jump
+        // of 50+ (ASM #35 -> #1000, a legacy-numbered anniversary issue)
+        // starts a new segment instead of counting #36-#999 as missing; only
+        // the first segment counts the issues below it as missing (#1-#22),
+        // and a legacy-numbered first segment (#1029+) doesn't.
+        var rows = _db.AllSeries.Include(s => s.Issues)
+            .Where(s => s.Issues.Count(i => i.Type == IssueType.SingleIssue) >= 3)
+            .ToList()
+            .Where(s => !s.Name.Contains("Facsimile", StringComparison.OrdinalIgnoreCase))
+            .Select(s =>
+            {
+                var nums = s.Issues.Where(i => i.Type == IssueType.SingleIssue && i.IssueNumber >= 1 && i.IssueNumber % 1 == 0)
+                    .Select(i => (int)i.IssueNumber).Distinct().OrderBy(n => n).ToList();
+                var missing = new List<int>();
+                if (nums.Count > 0 && nums[0] < 200) missing.AddRange(Enumerable.Range(1, nums[0] - 1));
+                for (var k = 1; k < nums.Count; k++)
+                    if (nums[k] - nums[k - 1] < 50) missing.AddRange(Enumerable.Range(nums[k - 1] + 1, nums[k] - nums[k - 1] - 1));
+                return (Series: s, Nums: nums, Missing: missing);
+            })
+            .Where(x => x.Missing.Count > 0)
+            .OrderByDescending(x => x.Missing.Count)
+            .ToList();
+        foreach (var x in rows.Take(150))
+            sb.AppendLine($"  {x.Series.Name} ({x.Series.StartYear}, #{x.Series.Id}): on file #{x.Nums[0]}-#{x.Nums[^1]}, missing {x.Missing.Count}: {CompactRanges(x.Missing)}");
+        sb.AppendLine($"{rows.Count} series with gaps.");
+        return sb.ToString();
+    }
+
+    private static string CompactRanges(List<int> n)
+    {
+        var parts = new List<string>();
+        for (int i = 0; i < n.Count;)
+        {
+            int j = i;
+            while (j + 1 < n.Count && n[j + 1] == n[j] + 1) j++;
+            parts.Add(i == j ? $"#{n[i]}" : $"#{n[i]}-#{n[j]}");
+            i = j + 1;
+        }
+        return string.Join(", ", parts);
+    }
+
+    // Lunar: "BATMAN (2025) TP VOL 01 DAYLIGHT", "BATMAN 89 TP" - the run's
+    // name, an optional "(YYYY)", then the format word. Trailing tags after
+    // the format word ("ROYALS TP (MR)", "SPAWN VIOLATOR TP (2024)") used to
+    // fail the whole match - ~100 trades stayed unlinked (2026-12-01).
+    private static readonly Regex LunarTradeName = new(@"^(?<base>.+?)(?:\s*\((?:19|20)\d{2}\))?\s+(?:HC|TP|SC|GN|OHC|TPB)(?:\s+(?:VOL|BOOK)\s*\d+\b.*|(?:\s+\([^)]*\))+)?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    // PRH: "Absolute Batman Vol. 1: The Zoo", "Amazing Spider-Man Vol. 2: Through The Gates Of Hell".
+    private static readonly Regex PrhTradeName = new(@"^(?<base>.+?)\s+Vol(?:ume)?\.?\s*\d+\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    // A reprint line or creator collection says nothing about WHICH run it
+    // collects ("Amazing Spider-Man Epic Collection: Venom" is 1980s
+    // issues), so those never link even if the name matches.
+    private static readonly Regex ReprintLineName = new(@"\b(?:EPIC COLLECTION|MASTERWORKS|OMNIBUS|COMPENDIUM|ARCHIVE|TREASURY|FACSIMILE|BY\s)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    // Points each collected-edition series at the ongoing series it collects
+    // (Series.CollectsSeriesId). Deliberately strict - the trade's name must
+    // reduce to EXACTLY a single-issue series' name (format words, "(YYYY)",
+    // "Vol N: Subtitle" removed), same publisher, and the volume is chosen
+    // by date: the latest same-named volume that already had an issue out
+    // before the trade's release (a trade collects what's been published,
+    // and "BATMAN (2022) TP VOL 01" is Zdarsky's run of the 2016 volume, so
+    // DC's "(YYYY)" can't be trusted as a volume year). Anything that
+    // doesn't pass stays unlinked and is listed, rather than guessed.
+    // Re-evaluated every time, so a link also corrects itself once missing
+    // issues arrive. Runs as repair step 6 and after every import.
+    private string LinkCollectedEditions(bool dryRun, out int changed)
+    {
+        var trace = new System.Text.StringBuilder();
+        trace.AppendLine("6. Collected editions linked to the series they collect");
+        trace.AppendLine(new string('-', 60));
+
+        var all = _db.AllSeries.Include(s => s.Issues).ToList();
+        var ongoing = all
+            .Where(s => s.Issues.Any(i => i.Type == IssueType.SingleIssue))
+            .GroupBy(s => SeriesNameKey.Normalize(s.Name).ToUpperInvariant())
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        changed = 0;
+        int linked = 0, unlinked = 0;
+        foreach (var trade in all.Where(s => s.Issues.Count > 0 && s.Issues.All(i => i.Type == IssueType.CollectedEdition)))
+        {
+            Series? parent = null;
+            var m = LunarTradeName.Match(trade.Name);
+            if (!m.Success) m = PrhTradeName.Match(trade.Name);
+            if (m.Success && !ReprintLineName.IsMatch(trade.Name))
+            {
+                var key = SeriesNameKey.Normalize(m.Groups["base"].Value).ToUpperInvariant();
+                var release = trade.Issues.Min(i => i.ReleaseDate) ?? DateOnly.MaxValue;
+                var publisher = trade.Issues.First().Publisher;
+                parent = ongoing.GetValueOrDefault(key)?
+                    .Where(s => s.Issues.Any(i => i.Type == IssueType.SingleIssue && i.Publisher == publisher && i.ReleaseDate < release))
+                    .OrderByDescending(s => s.Issues.Where(i => i.Type == IssueType.SingleIssue).Min(i => i.ReleaseDate))
+                    .FirstOrDefault();
+            }
+
+            if (parent != null) linked++; else unlinked++;
+            if (trade.CollectsSeriesId == parent?.Id) continue;
+            changed++;
+            trace.AppendLine(parent != null
+                ? $"  \"{trade.Name}\" -> \"{parent.Name}\" ({parent.StartYear}, #{parent.Id})"
+                : $"  \"{trade.Name}\": link to #{trade.CollectsSeriesId} removed (no longer a confident match)");
+            if (!dryRun) trade.CollectsSeriesId = parent?.Id;
+        }
+
+        if (!dryRun && changed > 0) _db.SaveChanges();
+        trace.AppendLine($"{linked} collected-edition series linked, {unlinked} left unlinked (reprint lines, creator collections, runs not on file); {changed} {(dryRun ? "to change" : "changed")}.");
+        return trace.ToString();
+    }
+
+    // A series' displayed year is its volume's start year. Comic Vine used to
+    // stamp it (SyncStartYear), and for a long-running name it stamped the
+    // ORIGINAL run's year: "BATMAN (1940)" holding the 2025 relaunch #1-18,
+    // "SUPERMAN (1987)" holding the 2023 #1-47 (found 2026-12-01). Distributor
+    // files only reach back to ~2021, so a #1 on file is always this volume's
+    // own #1 - its release year is the real start year.
+    private string RepairStartYears(bool dryRun, out int found)
+    {
+        var trace = new System.Text.StringBuilder();
+        trace.AppendLine("7. Series start year taken from its own #1");
+        trace.AppendLine(new string('-', 60));
+        found = 0;
+        var early = _db.Issues
+            .Where(i => i.Type == IssueType.SingleIssue && (i.IssueNumber == 1 || i.IssueNumber == 2) && i.ReleaseDate != null)
+            .Select(i => new { i.SeriesId, i.IssueNumber, Date = i.ReleaseDate!.Value })
+            .ToList();
+        var firsts = new Dictionary<int, int>();
+        foreach (var g in early.GroupBy(x => x.SeriesId))
+        {
+            var one = g.Where(x => x.IssueNumber == 1).Select(x => x.Date).DefaultIfEmpty().Min();
+            if (one == default) continue;
+            // A #1 dated well after #2 carries a later printing's date (VOID
+            // RIVALS #1 read 2025, its run began 2023) - that's no start year.
+            var two = g.Where(x => x.IssueNumber == 2).Select(x => x.Date).DefaultIfEmpty().Min();
+            if (two != default && one > two.AddDays(60)) continue;
+            firsts[g.Key] = one.Year;
+        }
+        foreach (var s in _db.AllSeries.Where(s => firsts.Keys.Contains(s.Id)).ToList())
+        {
+            if (s.Name.Contains("Facsimile", StringComparison.OrdinalIgnoreCase)) continue;
+            var year = firsts[s.Id];
+            if (s.StartYear == year) continue;
+            found++;
+            if (found <= 300) trace.AppendLine($"  {s.Name} #{s.Id}: ({s.StartYear}) -> ({year})");
+            if (!dryRun) s.StartYear = year;
+        }
+        if (!dryRun && found > 0) _db.SaveChanges();
+        trace.AppendLine(found == 0 ? "Nothing to repair." : $"{found} series {(dryRun ? "to re-date" : "re-dated")}.");
+        return trace.ToString();
+    }
+
+    // Imports used to match a series by name alone, so "BATMAN" holds the
+    // 2016 run (#106-163, UPC 761941341828) AND the 2025 relaunch (#1-15,
+    // UPC 761941391632). Splits each same-named series by its issues'
+    // volume UPC (VolumeUpcOf). The volume with the most recent release
+    // keeps the existing row - so pull lists keep following the current
+    // run - and every other volume moves to a new series of the same name
+    // with its own start year. Issues with no readable UPC stay put. The
+    // import side (PickVolume) keeps them apart from now on.
+    private string SplitMergedVolumes(bool dryRun, out int found)
+    {
+        var trace = new System.Text.StringBuilder();
+        trace.AppendLine("5. Two or more volumes merged under one series name");
+        trace.AppendLine(new string('-', 60));
+
+        found = 0;
+        var allLoaded = _db.AllSeries.Include(s => s.Issues).ThenInclude(i => i.Covers).ToList();
+        var siblingsByKey = allLoaded.GroupBy(s => SeriesNameKey.Normalize(s.Name).ToUpperInvariant()).ToDictionary(g => g.Key, g => g.ToList());
+        // Not split: facsimile series (every facsimile has its own UPC by
+        // nature) and fractional issues (Radiant Black #26.5 has its own
+        // UPC but belongs to the run). A "volume" needs 3+ issues under one
+        // UPC - a lone issue with its own UPC is a special (GI JOE #14), so
+        // it joins whichever volume's number range it falls in (Batman #158,
+        // a 2016-run issue whose main cover carries a special UPC) or stays.
+        foreach (var series in allLoaded.Where(s => !s.Name.Contains("Facsimile", StringComparison.OrdinalIgnoreCase)).ToList())
+        {
+            var tagged = series.Issues
+                .Where(i => i.IssueNumber % 1 == 0)
+                .Select(i => (Issue: i, Upc: VolumeUpcOf(i)))
+                .Where(x => x.Upc != null)
+                .ToList();
+            var volumes = tagged.GroupBy(x => x.Upc!)
+                .Where(g => g.Count() >= 3)
+                .Select(g => (Upc: g.Key, Issues: g.Select(x => x.Issue).ToList()))
+                .ToList();
+            if (volumes.Count < 2) continue;
+
+            var keep = volumes.OrderByDescending(v => v.Issues.Max(i => i.ReleaseDate ?? DateOnly.MinValue)).First();
+            foreach (var stray in tagged.Where(x => volumes.All(v => v.Upc != x.Upc)).Select(x => x.Issue))
+            {
+                var home = volumes.Where(v => stray.IssueNumber >= v.Issues.Min(i => i.IssueNumber) && stray.IssueNumber <= v.Issues.Max(i => i.IssueNumber)).ToList();
+                if (home.Count == 1) home[0].Issues.Add(stray);
+            }
+
+            // A run that changes UPC but keeps counting (ASM #1000 -> #1001,
+            // I Hate Fairyland #43 -> #44) is one run, not two volumes.
+            static bool Continues(List<Issue> a, List<Issue> b) =>
+                Math.Abs(b.Min(i => i.IssueNumber) - (a.Max(i => i.IssueNumber) + 1)) < 0.01f;
+            foreach (var v in volumes.Where(v => v.Upc != keep.Upc
+                         && !volumes.Any(w => w.Upc != v.Upc && (Continues(w.Issues, v.Issues) || Continues(v.Issues, w.Issues)))))
+            {
+                var first = v.Issues.Min(i => i.ReleaseDate);
+                var nums = v.Issues.Select(i => i.IssueNumber).OrderBy(n => n).ToList();
+                trace.AppendLine($"  \"{series.Name}\" #{series.Id}: moving {v.Issues.Count} issue(s) #{nums[0]:0.##}-#{nums[^1]:0.##} (UPC {v.Upc}, from {first:MM/dd/yyyy}) to their own series; keeping #{keep.Issues.Min(i => i.IssueNumber):0.##}-#{keep.Issues.Max(i => i.IssueNumber):0.##} (UPC {keep.Upc})");
+                found++;
+                // An earlier split may already have given this volume its own
+                // series - join it rather than making a third "BATMAN".
+                var existing = siblingsByKey[SeriesNameKey.Normalize(series.Name).ToUpperInvariant()]
+                    .FirstOrDefault(s => s != series && s.Issues.Select(VolumeUpcOf).Contains(v.Upc));
+                if (existing != null) trace.AppendLine($"    (into existing series #{existing.Id}, which already has that UPC)");
+                if (dryRun) continue;
+
+                var split = existing ?? new Series { Name = series.Name, StartYear = first?.Year ?? series.StartYear };
+                if (existing == null) _db.AllSeries.Add(split);
+                foreach (var issue in v.Issues.Where(i => !split.Issues.Any(x => Math.Abs(x.IssueNumber - i.IssueNumber) < 0.01f && x.Type == i.Type)))
+                {
+                    series.Issues.Remove(issue);
+                    split.Issues.Add(issue);
+                }
+            }
+            if (!dryRun)
+                series.StartYear = keep.Issues.Min(i => i.ReleaseDate)?.Year ?? series.StartYear;
+        }
+
+        if (!dryRun && found > 0) _db.SaveChanges();
+
+        // Second pass, across same-named series: an issue with no readable
+        // volume UPC (placeholder barcode, or no main cover on file) stays
+        // behind above. Move it to the sibling whose numbering range holds
+        // it when its own series' range doesn't (BATMAN #106 - a 2016-run
+        // issue - left in the 2025 relaunch). Ranges come from issues whose
+        // volume IS known, so a series can't "claim" by its own strays.
+        var moved = 0;
+        var sameName = _db.AllSeries.Include(s => s.Issues).ThenInclude(i => i.Covers).ToList()
+            .Where(s => !s.Name.Contains("Facsimile", StringComparison.OrdinalIgnoreCase))
+            .GroupBy(s => SeriesNameKey.Normalize(s.Name).ToUpperInvariant())
+            .Where(g => g.Count() > 1);
+        foreach (var g in sameName)
+        {
+            var ranges = g.Select(s => (Series: s, Known: s.Issues.Where(i => i.Type == IssueType.SingleIssue && VolumeUpcOf(i) != null).Select(i => i.IssueNumber).ToList()))
+                .Where(x => x.Known.Count >= 3)
+                .Select(x => (x.Series, Min: x.Known.Min(), Max: x.Known.Max()))
+                .ToList();
+            if (ranges.Count < 2) continue;
+            var upcsOf = g.ToDictionary(s => s, s => s.Issues.Select(VolumeUpcOf).OfType<string>().GroupBy(u => u).Where(x => x.Count() >= 3).Select(x => x.Key).ToHashSet());
+            foreach (var s in g)
+            foreach (var issue in s.Issues.Where(i => i.Type == IssueType.SingleIssue).ToList())
+            {
+                // Its UPC is a sibling's volume (and not one of its own): that's home.
+                var upc = VolumeUpcOf(issue);
+                if (upc != null && !upcsOf[s].Contains(upc))
+                {
+                    var owner = g.Where(x => x != s && upcsOf[x].Contains(upc)).ToList();
+                    if (owner.Count == 1 && !owner[0].Issues.Any(i => Math.Abs(i.IssueNumber - issue.IssueNumber) < 0.01f && i.Type == issue.Type))
+                    {
+                        trace.AppendLine($"  \"{s.Name}\" #{issue.IssueNumber:0.##} (UPC {upc}) -> series #{owner[0].Id} ({owner[0].StartYear}), which is that volume");
+                        moved++;
+                        if (!dryRun) { s.Issues.Remove(issue); owner[0].Issues.Add(issue); }
+                    }
+                    continue;
+                }
+                if (upc != null) continue;
+                // Distance from the run's numbering (0 = inside it). Nearest run
+                // within 5 issues wins, if it's closer than the issue's own.
+                float Dist((Series Series, float Min, float Max) r) =>
+                    issue.IssueNumber < r.Min ? r.Min - issue.IssueNumber : issue.IssueNumber > r.Max ? issue.IssueNumber - r.Max : 0;
+                var own = ranges.Where(r => r.Series == s).Select(Dist).DefaultIfEmpty(float.MaxValue).Min();
+                var home = ranges.Where(r => r.Series != s && Dist(r) <= 5 && Dist(r) < own).OrderBy(Dist).Take(2).ToList();
+                if (home.Count == 0 || (home.Count == 2 && Dist(home[1]) == Dist(home[0]))
+                    || home[0].Series.Issues.Any(i => Math.Abs(i.IssueNumber - issue.IssueNumber) < 0.01f && i.Type == issue.Type)) continue;
+                trace.AppendLine($"  \"{s.Name}\" #{issue.IssueNumber:0.##} (no volume UPC) -> series #{home[0].Series.Id} ({home[0].Series.StartYear}), whose run is #{home[0].Min:0.##}-#{home[0].Max:0.##}");
+                moved++;
+                if (dryRun) continue;
+                s.Issues.Remove(issue);
+                home[0].Series.Issues.Add(issue);
+            }
+        }
+        if (!dryRun && moved > 0) _db.SaveChanges();
+        found += moved;
+
+        trace.AppendLine(found == 0 ? "Nothing to repair." : $"{found} volume split(s)/issue move(s) {(dryRun ? "to make" : "made")}.");
+        return trace.ToString();
+    }
+
+    // Two covers on one issue with the same letter. Created 2026-11-27 by
+    // the first version of AddMissingCoverVariants' "different product"
+    // check, which re-added a cover already on the issue under another
+    // letter ("X#A" + "X#A2"). A later cover that exactly repeats another
+    // cover on the issue (same barcode digits, label, price) and has no
+    // stock, sale or hold is removed; anything else just gets a free letter.
+    private string RepairDuplicateCoverLetters(bool dryRun, out int found)
+    {
+        var trace = new System.Text.StringBuilder();
+        trace.AppendLine("0. Two covers on one issue sharing a letter");
+        trace.AppendLine(new string('-', 60));
+        found = 0;
+        foreach (var issue in _db.Issues.Include(i => i.Series).Include(i => i.Covers).ToList())
+        {
+            var dupes = issue.Covers.GroupBy(c => c.CoverLetter ?? "", StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).ToList();
+            if (dupes.Count == 0) continue;
+            var used = issue.Covers.Select(c => c.CoverLetter ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var g in dupes)
+            foreach (var c in g.OrderBy(c => c.Id).Skip(1))
+            {
+                found++;
+                var twin = issue.Covers.FirstOrDefault(o => o.Id < c.Id && BarcodeDigits(o.Barcode) == BarcodeDigits(c.Barcode)
+                    && o.CoverArtist == c.CoverArtist && o.Price == c.Price);
+                var inUse = c.StockQuantity != 0 || _db.SaleLines.Any(sl => sl.CoverId == c.Id);
+                if (twin != null && !inUse)
+                {
+                    trace.AppendLine($"  {issue.Series.Name} #{issue.IssueNumber:0.##}: removing cover {c.CoverLetter} ({c.Barcode}) - exact repeat of cover {twin.CoverLetter} ({twin.Barcode})");
+                    if (!dryRun) { issue.Covers.Remove(c); _db.Covers.Remove(c); }
+                }
+                else
+                {
+                    var next = NextFreeLetter(used, skipA: true);
+                    used.Add(next);
+                    trace.AppendLine($"  {issue.Series.Name} #{issue.IssueNumber:0.##}: cover {c.CoverLetter} ({c.Barcode}) re-lettered {next}");
+                    if (!dryRun) c.CoverLetter = next;
+                }
+            }
+        }
+        if (!dryRun && found > 0) _db.SaveChanges();
+        trace.AppendLine(found == 0 ? "Nothing to repair." : $"{found} cover(s) {(dryRun ? "to fix" : "fixed")}.");
+        return trace.ToString();
+    }
+
+    // "AMAZING SPIDER-MAN" #14 holding three "FACSIMILE EDITION" covers is
+    // the 1964 reprint, not the current volume's #14 - PRH's parser used
+    // to have no facsimile rule (Lunar's did). Moves those covers to
+    // "<Series> (Facsimile Edition)", the same name Lunar already uses,
+    // creating it if needed. A whole-facsimile issue moves as is; a mixed
+    // one gives up only its facsimile covers. Holds stay with whatever
+    // issue keeps its regular covers.
+    private string RepairFacsimileCovers(bool dryRun, out int found)
+    {
+        var trace = new System.Text.StringBuilder();
+        trace.AppendLine("2. Facsimile covers filed under a current series");
+        trace.AppendLine(new string('-', 60));
+
+        var allSeries = _db.AllSeries.Include(s => s.Issues).ThenInclude(i => i.Covers).ToList();
+        var facsimileSeries = allSeries
+            .Where(s => s.Name.Contains("(Facsimile Edition)", StringComparison.OrdinalIgnoreCase))
+            .GroupBy(s => SeriesNameKey.Normalize(s.Name).ToUpperInvariant())
+            .ToDictionary(g => g.Key, g => g.OrderBy(s => s.Id).First());
+
+        found = 0;
+        foreach (var series in allSeries.Where(s => !s.Name.Contains("Facsimile", StringComparison.OrdinalIgnoreCase)).ToList())
+        foreach (var issue in series.Issues.ToList())
+        {
+            var fax = issue.Covers.Where(c => c.CoverArtist?.Contains("FACSIMILE", StringComparison.OrdinalIgnoreCase) == true).ToList();
+            if (fax.Count == 0) continue;
+
+            var targetName = $"{series.Name} (Facsimile Edition)";
+            var whole = fax.Count == issue.Covers.Count;
+            trace.AppendLine($"{series.Name} #{issue.IssueNumber:0.##}: {fax.Count} facsimile cover(s) -> \"{targetName}\"{(whole ? " (whole issue)" : "")}");
+            found += fax.Count;
+            if (dryRun) continue;
+
+            var key = SeriesNameKey.Normalize(targetName).ToUpperInvariant();
+            if (!facsimileSeries.TryGetValue(key, out var target))
+            {
+                target = new Series { Name = targetName, StartYear = issue.ReleaseDate?.Year ?? series.StartYear };
+                _db.AllSeries.Add(target);
+                facsimileSeries[key] = target;
+            }
+
+            var targetIssue = target.Issues.FirstOrDefault(i =>
+                Math.Abs(i.IssueNumber - issue.IssueNumber) < 0.01f && i.Type == issue.Type);
+            if (whole && targetIssue == null)
+            {
+                series.Issues.Remove(issue);
+                target.Issues.Add(issue);
+                continue;
+            }
+            if (targetIssue == null)
+            {
+                targetIssue = new Issue
+                {
+                    IssueNumber = issue.IssueNumber, Publisher = issue.Publisher, Type = issue.Type,
+                    ReleaseDate = issue.ReleaseDate, FocDate = issue.FocDate
+                };
+                target.Issues.Add(targetIssue);
+            }
+
+            // Keep each cover's letter unless it collides in the target issue.
+            var candidates = fax.Select(c => (Cover: c, IsGuess: false)).ToList();
+            ResolveCoverLetters(candidates, targetIssue.Covers.Select(c => c.CoverLetter).ToList());
+            foreach (var cover in fax)
+            {
+                issue.Covers.Remove(cover);
+                targetIssue.Covers.Add(cover);
+            }
+            if (issue.Covers.Count == 0)
+            {
+                foreach (var hold in _db.IssueHolds.Where(h => h.IssueId == issue.Id).ToList())
+                    hold.IssueId = targetIssue.Id;
+                series.Issues.Remove(issue);
+                _db.Issues.Remove(issue);
+            }
+        }
+
+        // A series that only ever held facsimiles (PRH's "SILVER SURFER",
+        // "JLA/AVENGERS") is left empty once they move - remove it, pointing
+        // any pull-list entry at the facsimile series instead. Issues are
+        // fully loaded here (allSeries includes them), so Count is real.
+        // (A facsimile series created in this same run has no Id yet to point
+        // pull lists at - its emptied original is cleaned up on the next run.)
+        var emptied = allSeries.Where(s => s.Issues.Count == 0 && s.Id != 0
+            && facsimileSeries.TryGetValue(SeriesNameKey.Normalize($"{s.Name} (Facsimile Edition)").ToUpperInvariant(), out var fs)
+            && fs.Id != 0).ToList();
+        foreach (var s in emptied)
+        {
+            trace.AppendLine($"  removing now-empty \"{s.Name}\" (its books are under \"{s.Name} (Facsimile Edition)\")");
+            if (dryRun) continue;
+            var target = facsimileSeries[SeriesNameKey.Normalize($"{s.Name} (Facsimile Edition)").ToUpperInvariant()];
+            foreach (var pull in _db.PullListEntries.Where(e => e.SeriesId == s.Id).ToList())
+                pull.SeriesId = target.Id;
+            _db.AllSeries.Remove(s);
+        }
+        found += emptied.Count;
+
+        if (!dryRun && found > 0) _db.SaveChanges();
+        trace.AppendLine(found == 0 ? "Nothing to repair." : $"{found} facsimile cover(s)/empty series {(dryRun ? "to fix" : "fixed")}.");
+        return trace.ToString();
+    }
+
+    // Lunar and PRH both solicit the same DC/Oni trades; Lunar's copy has
+    // no ISBN (a "LUN-" placeholder barcode), PRH's has the real one, so
+    // they land as two series ("ABSOLUTE BATMAN HC VOL 01 THE ZOO" vs
+    // "Absolute Batman Vol. 1: The Zoo"). Names alone can't be trusted to
+    // pair them, so a Lunar trade is only dropped when PRH has a confirmed
+    // twin: same publisher, same release date, same price, AND each is the
+    // other's single best name match (TradeTitleSimilarity >= 0.5, no
+    // tie). A Lunar trade with no such twin is kept - PRH's catalog doesn't
+    // reach back before mid-2021 and misses some books, so "PRH carries
+    // this publisher" alone would lose real stock (~900 trades, checked
+    // 2026-11-27). Never touches a Lunar row with stock, a sale or a hold;
+    // pull-list entries move to the PRH series. Also runs after every
+    // Lunar/PRH import, so whichever source arrives second cleans up.
+    private string RemoveLunarTradeTwins(bool dryRun, out int found)
+    {
+        var trace = new System.Text.StringBuilder();
+        trace.AppendLine("3. Lunar trades that PRH already has (with the real ISBN)");
+        trace.AppendLine(new string('-', 60));
+
+        static bool IsIsbn(string barcode) => barcode.Length == 13 && (barcode.StartsWith("978") || barcode.StartsWith("979")) && barcode.All(char.IsAsciiDigit);
+
+        var trades = _db.Issues.Include(i => i.Series).Include(i => i.Covers)
+            .Where(i => i.Type == IssueType.CollectedEdition).ToList();
+        var lunar = trades.Where(i => i.Covers.Count == 1 && i.Covers.First().Barcode.StartsWith("LUN-", StringComparison.OrdinalIgnoreCase)).ToList();
+        var prhByKey = trades
+            .Select(i => (Issue: i, Isbn: i.Covers.FirstOrDefault(c => IsIsbn(c.Barcode))))
+            .Where(x => x.Isbn != null)
+            .ToLookup(x => (x.Issue.Publisher, x.Issue.ReleaseDate, x.Isbn!.Price), x => x.Issue);
+
+        var best = new List<(Issue Lunar, Issue Prh, double Score)>();
+        foreach (var l in lunar)
+        {
+            var ranked = prhByKey[(l.Publisher, l.ReleaseDate, l.Covers.First().Price)]
+                .Select(p => (Prh: p, Score: TradeTitleSimilarity(l.Series.Name, p.Series.Name)))
+                .OrderByDescending(x => x.Score).ToList();
+            if (ranked.Count == 0 || ranked[0].Score < 0.5 || (ranked.Count > 1 && ranked[1].Score == ranked[0].Score)) continue;
+            best.Add((l, ranked[0].Prh, ranked[0].Score));
+        }
+        // Mutual: a PRH book picked by two Lunar rows is ambiguous - skip both.
+        var twins = best.GroupBy(b => b.Prh.Id).Where(g => g.Count() == 1).Select(g => g.First()).ToList();
+
+        found = 0;
+        foreach (var (l, p, score) in twins.OrderBy(t => t.Lunar.Series.Name))
+        {
+            var cover = l.Covers.First();
+            if (cover.StockQuantity > 0 || _db.SaleLines.Any(s => s.CoverId == cover.Id) || _db.IssueHolds.Any(h => h.IssueId == l.Id))
+            {
+                trace.AppendLine($"  KEPT \"{l.Series.Name}\" - has stock/sales/holds; twin of \"{p.Series.Name}\" needs a manual look.");
+                continue;
+            }
+
+            found++;
+            trace.AppendLine($"  \"{l.Series.Name}\" = \"{p.Series.Name}\" ({l.ReleaseDate:MM/dd/yyyy}, ${cover.Price:0.00}, match {score:0.00})");
+            if (dryRun) continue;
+
+            var prhCover = p.Covers.First(c => IsIsbn(c.Barcode));
+            if (string.IsNullOrWhiteSpace(prhCover.CoverImagePath) && !string.IsNullOrWhiteSpace(cover.CoverImagePath))
+                prhCover.CoverImagePath = cover.CoverImagePath; // keep Lunar's embedded photo if PRH has none
+
+            var series = l.Series;
+            // Ask the DB, not series.Issues: only trades were loaded, so the
+            // in-memory list can look empty while single issues still exist -
+            // and deleting the series would cascade-delete them.
+            var seriesHasOtherIssues = _db.Issues.Any(i => i.SeriesId == series.Id && i.Id != l.Id);
+            series.Issues.Remove(l);
+            _db.Covers.Remove(cover);
+            _db.Issues.Remove(l);
+            if (!seriesHasOtherIssues)
+            {
+                foreach (var pull in _db.PullListEntries.Where(e => e.SeriesId == series.Id).ToList())
+                    pull.SeriesId = p.SeriesId;
+                _db.AllSeries.Remove(series);
+            }
+        }
+
+        if (!dryRun && found > 0) _db.SaveChanges();
+        trace.AppendLine(found == 0 ? "Nothing to repair." : $"{found} duplicate Lunar trade(s) {(dryRun ? "to remove" : "removed")}.");
+        return trace.ToString();
+    }
+
+    // Post-import hook for ImportLunarDistributionRelease/ImportPrhCatalogRelease.
+    // Best-effort: a failure here must never fail the import that just saved.
+    private string RemoveLunarTradeTwinsAfterImport()
+    {
+        try
+        {
+            var text = RemoveLunarTradeTwins(dryRun: false, out var removed);
+            var links = LinkCollectedEditions(dryRun: false, out var relinked);
+            return (removed > 0 ? Environment.NewLine + text : "") + (relinked > 0 ? Environment.NewLine + links : "");
+        }
+        catch (Exception ex)
+        {
+            return $"{Environment.NewLine}Couldn't check for Lunar/PRH duplicate trades: {ex.Message}{Environment.NewLine}";
+        }
+    }
+
+    private static readonly string[] TradeNumberWords =
+        { "ZERO", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE", "TEN",
+          "ELEVEN", "TWELVE", "THIRTEEN", "FOURTEEN", "FIFTEEN", "SIXTEEN", "SEVENTEEN", "EIGHTEEN", "NINETEEN", "TWENTY" };
+    private static readonly Dictionary<string, string> TradeRomanNumerals = new()
+        { ["I"] = "1", ["II"] = "2", ["III"] = "3", ["IV"] = "4", ["V"] = "5", ["VI"] = "6", ["VII"] = "7", ["VIII"] = "8", ["IX"] = "9", ["X"] = "10" };
+    // Format/packaging words that differ between Lunar's and PRH's wording
+    // of the same book ("HC VOL 02" vs "Vol. 2") and so mustn't count.
+    private static readonly HashSet<string> TradeStopWords = new()
+        { "HC", "TP", "SC", "GN", "OHC", "TPB", "THE", "A", "AN", "AND", "OF", "EDITION", "DIRECT", "MARKET",
+          "DM", "MR", "NEW", "BY", "VOL", "VOLUME", "BOOK", "PART", "S" };
+
+    // Jaccard overlap of normalized title words: "ZATANNA & THE RIPPER TP
+    // VOL 04" and "Zatanna & The Ripper Volume Four" both become
+    // {ZATANNA, RIPPER, 4} -> 1.0.
+    private static double TradeTitleSimilarity(string a, string b)
+    {
+        static HashSet<string> Tokens(string name)
+        {
+            var cleaned = Regex.Replace(name.ToUpperInvariant().Replace("&", " AND ").Replace("'", ""), "[^A-Z0-9 ]", " ");
+            var set = new HashSet<string>();
+            foreach (var raw in cleaned.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var t = raw;
+                var word = Array.IndexOf(TradeNumberWords, t);
+                if (word >= 0) t = word.ToString();
+                else if (TradeRomanNumerals.TryGetValue(t, out var roman)) t = roman;
+                if (t.All(char.IsAsciiDigit)) t = t.TrimStart('0') is { Length: > 0 } n ? n : "0";
+                if (!TradeStopWords.Contains(t)) set.Add(t);
+            }
+            return set;
+        }
+        var ta = Tokens(a);
+        var tb = Tokens(b);
+        var union = ta.Union(tb).Count();
+        return union == 0 ? 0 : ta.Intersect(tb).Count() / (double)union;
+    }
+
+    // Cover A should be the main, first-printing cover. Imports used to let
+    // a PRH variant whose title had no letter default to "A" (Amazing
+    // Spider-Man #23's A was the McKone Doom homage variant) and let a
+    // Lunar reprint's "CVR A" take it (Absolute Batman #1's A was the
+    // Twelfth Printing). ResolveCoverLetters now prevents both on import;
+    // this re-letters existing issues: the real main cover (barcode
+    // "...11") moves onto A if the issue has one, the impostor moves to a
+    // free letter, and an issue with no main cover on file is left with
+    // no A until the real one arrives. Long "letters" like "RI (25)" are
+    // deliberate (PRH incentive ratios) and are left alone. Letters only -
+    // no cover rows change, so sales and stock are untouched.
+    // Covers whose CoverLetter holds a variant's name ("RI (10)", "TONY
+    // PARKER") - left by the PRH book-page scraper before 2026-12-01 (see
+    // IsCoverLetterCode). The name moves to CoverArtist when that's empty
+    // (it's what the label shows), the cover gets the next free letter, and a
+    // hold on that cover follows it. Runs before the Cover A check, so a
+    // freed-up main cover can then take A.
+    private string RepairNamedCoverLetters(bool dryRun, out int found)
+    {
+        var trace = new System.Text.StringBuilder();
+        trace.AppendLine("4a. Cover letters that are really variant names");
+        trace.AppendLine(new string('-', 60));
+        found = 0;
+        var issues = _db.Issues.Include(i => i.Series).Include(i => i.Covers)
+            .Where(i => i.Covers.Any(c => c.CoverLetter.Length > 3 || c.CoverLetter.Contains(' ') || c.CoverLetter.Contains('(')))
+            .ToList();
+        foreach (var issue in issues)
+        {
+            var used = issue.Covers.Select(c => c.CoverLetter).Where(IsCoverLetterCode).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var c in issue.Covers.Where(c => !IsCoverLetterCode(c.CoverLetter)).OrderBy(c => c.Id))
+            {
+                found++;
+                var next = NextFreeLetter(used, skipA: true);
+                used.Add(next);
+                if (found <= 300) trace.AppendLine($"  {issue.Series.Name} #{issue.IssueNumber:0.##}: \"{c.CoverLetter}\" -> cover {next}");
+                if (dryRun) continue;
+                foreach (var hold in _db.IssueHolds.Where(h => h.IssueId == issue.Id && h.CoverLetter == c.CoverLetter))
+                    hold.CoverLetter = next;
+                if (string.IsNullOrWhiteSpace(c.CoverArtist)) c.CoverArtist = c.CoverLetter;
+                c.CoverLetter = next;
+            }
+        }
+        if (!dryRun && found > 0) _db.SaveChanges();
+        trace.AppendLine($"{found} cover(s) {(dryRun ? "to re-letter" : "re-lettered")} on {issues.Count} issue(s).");
+        return trace.ToString();
+    }
+
+    private string RepairMainCoverLetters(bool dryRun, out int found)
+    {
+        var trace = new System.Text.StringBuilder();
+        trace.AppendLine("4. Cover A that isn't the main first printing");
+        trace.AppendLine(new string('-', 60));
+
+        found = 0;
+        foreach (var issue in _db.Issues.Include(i => i.Series).Include(i => i.Covers).ToList())
+        {
+            var a = issue.Covers.FirstOrDefault(c => string.Equals(c.CoverLetter, "A", StringComparison.OrdinalIgnoreCase));
+            if (a == null) continue;
+            if (!ClearlyNotMainCover(a, issue.Covers)) continue;
+            var main = RealMainOf(a, issue.Covers);
+
+            var redo = new[] { a, main }.OfType<Cover>().ToList();
+            var before = string.Join(", ", redo.Select(c => $"{c.CoverLetter}={c.CoverArtist ?? c.Barcode}"));
+            var impostor = a;
+
+            found++;
+            if (!dryRun)
+            {
+                var kept = issue.Covers.Except(redo).Select(c => c.CoverLetter).ToList();
+                ResolveCoverLetters(redo.Select(c => (c, true)).ToList(), kept);
+            }
+            trace.AppendLine($"  {issue.Series.Name} #{issue.IssueNumber:0.##}: {before}{(main == null && impostor != null ? " (no main cover on file - A left free)" : "")}");
+        }
+
+        if (!dryRun && found > 0) _db.SaveChanges();
+        trace.AppendLine(found == 0 ? "Nothing to repair." : $"{found} issue(s) {(dryRun ? "to re-letter" : "re-lettered")}.");
+        return trace.ToString();
     }
 
     // Hand-picked one-time cleanup, added 2026-11-24 - hardcoded to the
@@ -4374,9 +5259,12 @@ public class AutoFetchService : IAutoFetchService
         // raw seriesName typed in for a genuinely new one) - only the
         // MATCHING key is normalized, so this never renames an existing,
         // already-linked series out from under itself.
+        // Every same-named series, not just the first: "BATMAN" is two
+        // volumes (2016 run #106-163, 2025 relaunch #1-) that must stay apart.
         var seriesByName = allSeries
             .GroupBy(s => SeriesNameKey.Normalize(s.Name), StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            .ToDictionary(g => g.Key, g => g.OrderBy(s => s.Id).ToList(), StringComparer.OrdinalIgnoreCase);
+        var volumeUpcsBySeries = allSeries.ToDictionary(s => s, s => s.Issues.Select(VolumeUpcOf).OfType<string>().ToHashSet());
 
         // Metron's own volume id is a precise identity with no name/year
         // guessing involved at all (see Series.MetronSeriesId) - checked
@@ -4446,11 +5334,13 @@ public class AutoFetchService : IAutoFetchService
             var metronSeriesId = group.First().MetronSeriesId;
             var startYearHint = group.First().SeriesStartYearHint;
 
+            var groupVolumeUpc = VolumeUpcOf(group);
+
             Series? series = null;
             if (metronSeriesId.HasValue)
                 seriesByMetronId.TryGetValue(metronSeriesId.Value, out series);
-            if (series == null)
-                seriesByName.TryGetValue(seriesKey, out series);
+            if (series == null && seriesByName.TryGetValue(seriesKey, out var sameName))
+                series = PickVolume(sameName, groupVolumeUpc, startYearHint, volumeUpcsBySeries);
 
             if (series == null)
             {
@@ -4479,7 +5369,9 @@ public class AutoFetchService : IAutoFetchService
                     MetronSeriesId = metronSeriesId
                 };
                 _db.AllSeries.Add(series);
-                seriesByName[seriesKey] = series;
+                if (!seriesByName.TryGetValue(seriesKey, out var list)) seriesByName[seriesKey] = list = new List<Series>();
+                list.Add(series);
+                volumeUpcsBySeries[series] = new HashSet<string>();
                 if (metronSeriesId.HasValue) seriesByMetronId[metronSeriesId.Value] = series;
                 allSeries.Add(series); // so later discovery steps see it as already-known
             }
@@ -4499,9 +5391,13 @@ public class AutoFetchService : IAutoFetchService
                     series.MetronSeriesId = metronSeriesId;
                     seriesByMetronId[metronSeriesId.Value] = series;
                 }
-                if (startYearHint is int y && y > 0 && series.StartYear != y && series.ComicVineVolumeId == null)
+                // Re-year only a series with no known volume yet - otherwise a
+                // "(2025)" title would re-date the 2016 run it doesn't belong to.
+                if (startYearHint is int y && y > 0 && series.StartYear != y && series.ComicVineVolumeId == null
+                    && volumeUpcsBySeries.GetValueOrDefault(series)?.Count is null or 0)
                     series.StartYear = y;
             }
+            if (groupVolumeUpc != null) volumeUpcsBySeries.GetValueOrDefault(series)?.Add(groupVolumeUpc);
 
             // Used to just skip the whole group here whenever the issue
             // number was already known - but a later week's scrape of the
@@ -4516,6 +5412,15 @@ public class AutoFetchService : IAutoFetchService
             var existingIssue = series.Issues.FirstOrDefault(i => i.IssueNumber == issueNumber);
             if (existingIssue != null)
             {
+                // PRH's Format column (CB vs TR/HC) is the distributor's own word on
+                // what a product is; a title-based guess from another source loses
+                // to it (Lunar's "BATMAN BLACK AND WHITE BOX SET" was a single issue).
+                if (group.Any(e => e.Distributor == DistributorArchive.Prh && e.TypeHint == IssueType.CollectedEdition)
+                    && existingIssue.Type == IssueType.SingleIssue)
+                {
+                    existingIssue.Type = IssueType.CollectedEdition;
+                    result.Added.Add($"{seriesName}: now a collected edition (PRH format).");
+                }
                 AddMissingCoverVariants(existingIssue, group, seriesName, barcodePrefix, result, batchClaimedBarcodes);
                 continue;
             }
@@ -4651,6 +5556,11 @@ public class AutoFetchService : IAutoFetchService
             };
 
             _db.Issues.Add(issue);
+            // A new #1 dates its volume - see RepairStartYears.
+            if (issueNumber == 1 && issue.Type == IssueType.SingleIssue
+                && !series.Name.Contains("Facsimile", StringComparison.OrdinalIgnoreCase)
+                && !series.Issues.Any(i => i.IssueNumber == 2 && i.ReleaseDate < entryReleaseDate.AddDays(-60)))
+                series.StartYear = entryReleaseDate.Year;
 
             result.NewIssuesAdded++;
             result.Added.Add($"{seriesName} #{issueNumber:0.##} ({covers.Count} cover(s), {entryReleaseDate:MM/dd/yyyy})");
@@ -4767,11 +5677,14 @@ public class AutoFetchService : IAutoFetchService
             // description (EnrichIssueDetails above) - this is what the
             // New Books detail popup shows as the issue's description.
             // Null for every other source.
-            Description = string.IsNullOrWhiteSpace(e.Description) ? null : e.Description
+            Description = string.IsNullOrWhiteSpace(e.Description) ? null : e.Description,
+            Distributor = e.Distributor,
+            SourceFileId = e.SourceFileId,
+            SourceRowKey = e.SourceRowKey
         };
 
         if (e.CoverImageBytes != null)
-            _pendingCoverImages[primary] = (e.CoverImageBytes, $"{seriesName}_{issueNumber:0.##}_{e.CoverLetter}_{Guid.NewGuid():N}".Replace(" ", "_"));
+            _pendingCoverImages[primary] =(e.CoverImageBytes, $"{seriesName}_{issueNumber:0.##}_{e.CoverLetter}_{Guid.NewGuid():N}".Replace(" ", "_"));
 
         var results = new List<(Cover, bool)> { (primary, e.CoverLetterIsGuess) };
 
@@ -4841,9 +5754,14 @@ public class AutoFetchService : IAutoFetchService
     private (int Saved, int Failed) SavePendingCoverImages(AutoFetchResult result)
     {
         int saved = 0, failed = 0;
+        // Added covers, plus an existing placeholder a distributor row just
+        // upgraded (AddMissingCoverVariants hands its image over) - those used
+        // to be skipped, so an upgraded ComicList placeholder never got its picture.
         var added = _db.ChangeTracker.Entries<Cover>()
-            .Where(x => x.State == EntityState.Added)
-            .Select(x => x.Entity);
+            .Where(x => x.State == EntityState.Added
+                || (x.State != EntityState.Detached && string.IsNullOrWhiteSpace(x.Entity.CoverImagePath)))
+            .Select(x => x.Entity)
+            .ToList();
         foreach (var cover in added)
         {
             if (!_pendingCoverImages.TryGetValue(cover, out var img)) continue;
@@ -4866,26 +5784,138 @@ public class AutoFetchService : IAutoFetchService
     {
         var used = new HashSet<string>(alreadyUsedLetters, StringComparer.OrdinalIgnoreCase);
         var pending = new List<Cover>();
+        var batch = candidates.Select(c => c.Cover).ToList();
 
         foreach (var (cover, isGuess) in candidates)
         {
             var letter = cover.CoverLetter?.Trim();
-            if (!isGuess && !string.IsNullOrEmpty(letter) && used.Add(letter))
+            // Cover A is the main first printing. A 12th printing that Lunar
+            // calls "CVR A", or a PRH variant that just defaulted to "A",
+            // can't take that slot - see ClearlyNotMainCover.
+            var barredFromA = string.Equals(letter, "A", StringComparison.OrdinalIgnoreCase) && ClearlyNotMainCover(cover, batch);
+            if (!isGuess && !string.IsNullOrEmpty(letter) && !barredFromA && used.Add(letter))
                 continue; // confidently-known letter, slot claimed
             pending.Add(cover); // a guess, or a confident letter that collided
         }
 
-        foreach (var cover in pending)
+        // The real main cover (if one is pending) gets first pick, so it lands on A.
+        foreach (var cover in pending.OrderByDescending(c => IsMainFirstPrinting(c.Barcode) == true))
         {
-            var next = NextFreeLetter(used);
+            var next = NextFreeLetter(used, skipA: ClearlyNotMainCover(cover, batch));
             cover.CoverLetter = next;
             used.Add(next);
         }
     }
 
-    private static string NextFreeLetter(HashSet<string> used)
+    // Comic barcodes are a 12-digit UPC plus a 5-digit add-on: issue (3),
+    // cover (1), printing (1). "...00111" is issue 1, cover 1, 1st printing
+    // - the main cover. True/false from that add-on; null when there's no
+    // add-on to read (ISBN, placeholder LUN-/MTR- codes), i.e. "unknown -
+    // don't apply the rule". A "#B" suffix (sibling variants sharing one
+    // barcode - see AddEntriesAsIssues) is ignored.
+    internal static bool? IsMainFirstPrinting(string? barcode)
     {
-        for (var c = 'A'; c <= 'Z'; c++)
+        var digits = barcode?.Split('#')[0];
+        if (digits is not { Length: 17 } || !digits.All(char.IsAsciiDigit)) return null;
+        return digits[15] == '1' && digits[16] == '1';
+    }
+
+    // A volume's identity: the 12-digit base UPC of its issues' main cover.
+    // Marvel/DC give each run its own (BATMAN 2016 run 761941341828, 2025
+    // relaunch 761941391632). Taken from the real "...11" main cover, else
+    // Cover A; null when the issue only has placeholder/ISBN barcodes.
+    private static string? VolumeUpcOf(Issue issue)
+    {
+        if (issue.Type != IssueType.SingleIssue) return null;
+        var main = issue.Covers.FirstOrDefault(IsRealMainCover)
+            ?? issue.Covers.FirstOrDefault(c => string.Equals(c.CoverLetter, "A", StringComparison.OrdinalIgnoreCase));
+        if (main != null) return VolumeUpcOf(main.Barcode);
+        // No main cover on file (lost to the old letter-collision bug, e.g.
+        // BATMAN #106): if every real cover shares one base UPC, that's it.
+        var bases = issue.Covers.Select(c => VolumeUpcOf(c.Barcode)).OfType<string>().Distinct().ToList();
+        return bases.Count == 1 ? bases[0] : null;
+    }
+
+    private static string? VolumeUpcOf(IEnumerable<ComicListEntry> group)
+    {
+        var rows = group.Where(e => e.TypeHint != IssueType.CollectedEdition && e.Upc != null && VolumeUpcOf(e.Upc) != null).ToList();
+        var main = rows.FirstOrDefault(e => IsMainFirstPrinting(e.Upc) == true && !NonMainCoverLabel.IsMatch(e.VariantLabel ?? ""))
+            ?? rows.FirstOrDefault(e => string.Equals(e.CoverLetter, "A", StringComparison.OrdinalIgnoreCase));
+        return main == null ? null : VolumeUpcOf(main.Upc!);
+    }
+
+    private static string? VolumeUpcOf(string barcode)
+    {
+        var d = BarcodeDigits(barcode);
+        return d.Length == 17 && d.All(char.IsAsciiDigit) ? d[..12] : null;
+    }
+
+    // Which same-named series an incoming issue belongs to. Known volume UPC:
+    // the series that has it; else a series with no known volume yet; else
+    // none (null -> caller creates a new series = a new volume). No UPC to
+    // go on: same as before (start-year hint, then the oldest).
+    private static Series? PickVolume(List<Series> sameName, string? volumeUpc, int? startYearHint, Dictionary<Series, HashSet<string>> volumeUpcs)
+    {
+        if (volumeUpc != null)
+        {
+            var known = sameName.FirstOrDefault(s => volumeUpcs.GetValueOrDefault(s)?.Contains(volumeUpc) == true);
+            if (known != null) return known;
+            var unknown = sameName.Where(s => volumeUpcs.GetValueOrDefault(s)?.Count is null or 0).ToList();
+            return unknown.FirstOrDefault(s => s.StartYear == startYearHint) ?? unknown.FirstOrDefault();
+        }
+        return sameName.FirstOrDefault(s => s.StartYear == startYearHint) ?? sameName.First();
+    }
+
+    private static readonly Regex ReprintLabel = new(@"\b(?:PRINTING|PRINT|PTG)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static string BarcodeDigits(string barcode) => barcode.Split('#')[0];
+
+    // A real UPC/EAN/ISBN, not a generated "LUN-"/"MTR-"/"PRH-..." placeholder.
+    private static bool IsRealBarcode(string barcode)
+    {
+        var d = BarcodeDigits(barcode);
+        return d.Length >= 12 && d.All(char.IsAsciiDigit);
+    }
+
+    private static bool IsRealMainCover(Cover c) =>
+        !c.Barcode.Contains('#') && IsMainFirstPrinting(c.Barcode) == true
+        && !NonMainCoverLabel.IsMatch(c.CoverArtist ?? "") && !LabelNamesItsOwnLetter(c);
+
+    private static readonly Regex NonMainCoverLabel = new(@"\b(?:VARIANTS?|VAR|INCV|INC|PRINTING|PRINT|PTG|POSTER|FACSIMILE|RI)\b|\b\d+:\d+\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    // The barcode alone isn't proof: DC puts "...12" on what is sometimes
+    // the real main cover ("TEEN TITANS #1 ... Daniele di Nicuolo"). So a
+    // non-"...11" cover only counts as "not the main cover" with a second
+    // signal - its label says printing/variant/incentive/poster, or a
+    // sibling cover is the real "...11" main of the SAME 12-digit UPC (GI
+    // JOE #25's "...11" die-cut is its own UPC, not the main cover).
+    // Measured on 2026-11-27 data: ~750 issues fixed, ~120 ambiguous left.
+    private static bool ClearlyNotMainCover(Cover cover, IEnumerable<Cover> siblings) =>
+        IsMainFirstPrinting(cover.Barcode) == false
+        && (RealMainOf(cover, siblings) != null || NonMainCoverLabel.IsMatch(cover.CoverArtist ?? ""));
+
+    private static Cover? RealMainOf(Cover cover, IEnumerable<Cover> siblings)
+    {
+        var upc = cover.Barcode.Split('#')[0][..Math.Min(12, cover.Barcode.Length)];
+        // A "...11" ending isn't enough on its own: past 10 covers Oni/BOOM!
+        // overflow the cover number into the issue digits, so incentive
+        // cover K is "...01111". Its label ("INC 1:50 ... VAR") gives it
+        // away. A "#K" barcode is a sibling copying the main's digits.
+        return siblings.FirstOrDefault(s => s != cover && IsRealMainCover(s)
+            && s.Barcode.StartsWith(upc, StringComparison.Ordinal));
+    }
+
+    // BOOM! labels lead with the cover's letter ("K Unlimited", "K FOC
+    // Reveal"); one that names a letter other than A is that variant.
+    private static bool LabelNamesItsOwnLetter(Cover c)
+    {
+        var m = Regex.Match(c.CoverArtist ?? "", @"^([B-Z])\s");
+        return m.Success && (c.CoverLetter ?? "").StartsWith(m.Groups[1].Value, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string NextFreeLetter(HashSet<string> used, bool skipA = false)
+    {
+        for (var c = skipA ? 'B' : 'A'; c <= 'Z'; c++)
         {
             var s = c.ToString();
             if (!used.Contains(s)) return s;
@@ -4922,7 +5952,25 @@ public class AutoFetchService : IAutoFetchService
     // below) - a Lunar row with no real UPC column value gets this same
     // generated-fallback barcode (see LunarDistributionParser.Parse), so
     // it deserves the same later-upgrade treatment as an MTR-/LOCG- one.
+    // ComicList ("CL-"/"CLF-") and Comic Vine ("CV-") barcodes are random
+    // GUIDs, never a real product, whatever price the list quoted - they used
+    // to be missing here, so a real Lunar/PRH cover arriving later was added
+    // NEXT to the stand-in instead of upgrading it (2026-12-01: 167 December
+    // issues left showing only coverless ComicList rows; Iron Man #12 had 5
+    // real covers plus 4 dead ones).
+    // A real cover-letter code ("A", "B", "AA") as opposed to a variant name
+    // that ended up in the letter slot.
+    internal static bool IsCoverLetterCode(string? letter) =>
+        !string.IsNullOrEmpty(letter) && letter.Length <= 3
+        && (letter.All(char.IsAsciiLetterUpper) || Regex.IsMatch(letter, @"^V\d+$")); // V2.. = NextFreeLetter past Z
+
+    private static bool IsGeneratedListBarcode(string barcode) =>
+        barcode.StartsWith("CL-", StringComparison.OrdinalIgnoreCase)
+        || barcode.StartsWith("CLF-", StringComparison.OrdinalIgnoreCase)
+        || barcode.StartsWith("CV-", StringComparison.OrdinalIgnoreCase);
+
     private static bool LooksLikePlaceholderCover(Cover cover) =>
+        IsGeneratedListBarcode(cover.Barcode) ||
         cover.Price == 0 && (cover.Barcode.StartsWith("MTR-", StringComparison.OrdinalIgnoreCase)
             || cover.Barcode.StartsWith("LOCG-", StringComparison.OrdinalIgnoreCase)
             || cover.Barcode.StartsWith("LUN-", StringComparison.OrdinalIgnoreCase));
@@ -5028,6 +6076,16 @@ public class AutoFetchService : IAutoFetchService
                         string.Equals(c.CoverLetter, cover.CoverLetter, StringComparison.OrdinalIgnoreCase));
                     if (alreadyExactlyOnFile)
                     {
+                        // Same cover seen again in a distributor file: record where
+                        // it came from if nothing has yet (older imports never did).
+                        var same = existingIssue.Covers.First(c =>
+                            string.Equals(c.Barcode, cover.Barcode, StringComparison.OrdinalIgnoreCase));
+                        if (same.Distributor == null && cover.Distributor != null)
+                        {
+                            same.Distributor = cover.Distributor;
+                            same.SourceFileId = cover.SourceFileId;
+                            same.SourceRowKey = cover.SourceRowKey;
+                        }
                         continue;
                     }
                     // A sibling variant legitimately shares this barcode -
@@ -5062,7 +6120,24 @@ public class AutoFetchService : IAutoFetchService
                     thisGroupBarcodes.Add(cover.Barcode);
                 }
 
-                if (!isGuess && existingLetters.Contains(cover.CoverLetter))
+                // Same letter but a DIFFERENT real barcode is a different
+                // product, not a re-scrape. Lunar's history walk runs
+                // newest-first, so Absolute Batman #1 was created from its
+                // 2026 Twelfth Printing (letters A-D taken) and the real
+                // 2024 CVR A-D rows were then thrown away here as "already
+                // on file". Fall through and add it; ResolveCoverLetters
+                // sorts out the letter.
+                var sameLetter = existingIssue.Covers.FirstOrDefault(c =>
+                    string.Equals(c.CoverLetter, cover.CoverLetter, StringComparison.OrdinalIgnoreCase));
+                // ...and only if that barcode isn't already on this issue under
+                // ANOTHER letter - that's the same cover again, not a new one
+                // (adding it anyway made "X#A"/"X#A2" duplicate pairs).
+                var differentProduct = sameLetter != null && !LooksLikePlaceholderCover(sameLetter)
+                    && IsRealBarcode(cover.Barcode) && IsRealBarcode(sameLetter.Barcode)
+                    && BarcodeDigits(cover.Barcode) != BarcodeDigits(sameLetter.Barcode)
+                    && !existingIssue.Covers.Any(c => BarcodeDigits(c.Barcode) == BarcodeDigits(cover.Barcode))
+                    && !candidates.Any(c => BarcodeDigits(c.Cover.Barcode) == BarcodeDigits(cover.Barcode));
+                if (!isGuess && existingLetters.Contains(cover.CoverLetter) && !differentProduct)
                 {
                     // Not a genuinely new variant - this is a richer
                     // re-scrape of a letter already on file. Used to just
@@ -5082,13 +6157,23 @@ public class AutoFetchService : IAutoFetchService
                     // whatever the next source happens to say.
                     var existingCover = existingIssue.Covers.First(c =>
                         string.Equals(c.CoverLetter, cover.CoverLetter, StringComparison.OrdinalIgnoreCase));
-                    if (LooksLikePlaceholderCover(existingCover))
+                    // A Lunar SKU stand-in ("LUN-0122DC092": Lunar listed it with no
+                    // UPC) also yields to a real UPC/ISBN for the same letter - it used
+                    // to block it, so PRH's ISBN for 8 DC box sets was never recorded.
+                    var lunarSkuOnly = existingCover.Barcode.StartsWith("LUN-", StringComparison.OrdinalIgnoreCase)
+                        && IsRealBarcode(cover.Barcode) && existingIssue.Covers.Count(c => string.Equals(c.CoverLetter, cover.CoverLetter, StringComparison.OrdinalIgnoreCase)) == 1;
+                    if (LooksLikePlaceholderCover(existingCover) || lunarSkuOnly)
                     {
                         existingCover.Barcode = cover.Barcode;
                         existingCover.Price = cover.Price;
                         if (string.IsNullOrWhiteSpace(existingCover.Description)) existingCover.Description = cover.Description;
                         if (string.IsNullOrWhiteSpace(existingCover.CoverArtist)) existingCover.CoverArtist = cover.CoverArtist;
                         if (string.IsNullOrWhiteSpace(existingCover.CoverImagePath)) existingCover.CoverImagePath = cover.CoverImagePath;
+                        if (string.IsNullOrWhiteSpace(existingCover.CoverImagePath) && _pendingCoverImages.Remove(cover, out var pendingImage))
+                            _pendingCoverImages[existingCover] = pendingImage;
+                        existingCover.Distributor = cover.Distributor;
+                        existingCover.SourceFileId = cover.SourceFileId;
+                        existingCover.SourceRowKey = cover.SourceRowKey;
                         // Claim it now, not just at the top of the method -
                         // this is the actual fix (see claimedBarcodes' own
                         // doc comment above): a later row in this same
@@ -5107,10 +6192,43 @@ public class AutoFetchService : IAutoFetchService
 
         if (candidates.Count > 0)
         {
+            // The real main first printing has arrived but a reprint/variant
+            // is sitting on A (it got here first): move that one aside so
+            // the main can take A.
+            var incomingMain = candidates.Select(c => c.Cover).FirstOrDefault(IsRealMainCover);
+            var currentA = existingIssue.Covers.FirstOrDefault(c => string.Equals(c.CoverLetter, "A", StringComparison.OrdinalIgnoreCase));
+            if (incomingMain != null && currentA != null
+                && ClearlyNotMainCover(currentA, existingIssue.Covers.Concat(candidates.Select(c => c.Cover))))
+            {
+                var used = existingLetters.Concat(candidates.Select(c => c.Cover.CoverLetter)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                currentA.CoverLetter = NextFreeLetter(used, skipA: true);
+                existingLetters.Remove("A");
+                existingLetters.Add(currentA.CoverLetter);
+            }
+
             ResolveCoverLetters(candidates, existingLetters);
             foreach (var (cover, _) in candidates)
                 existingIssue.Covers.Add(cover);
             result.Added.Add($"{seriesName} #{existingIssue.IssueNumber:0.##}: +{candidates.Count} new cover variant(s) found on a later scrape.");
+        }
+
+        // An issue's date is set when it's created - from whichever row got
+        // there first. Newest-first walks mean that can be a reprint (all of
+        // Absolute Batman #1-20 dated 09/02/2026). When an original-printing
+        // row turns up with an earlier date that has already happened, that's
+        // when the book really came out. Past dates only: a future
+        // solicitation must not override a real ship date.
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var original = group
+            .Where(e => e.ReleaseDate is { } d && d <= today && d < (existingIssue.ReleaseDate ?? DateOnly.MaxValue)
+                && !ReprintLabel.IsMatch(e.VariantLabel ?? "") && !ReprintLabel.IsMatch(e.RawTitle ?? ""))
+            .OrderBy(e => e.ReleaseDate)
+            .FirstOrDefault();
+        if (original != null)
+        {
+            result.Added.Add($"{seriesName} #{existingIssue.IssueNumber:0.##}: release date {existingIssue.ReleaseDate:MM/dd/yyyy} -> {original.ReleaseDate:MM/dd/yyyy} (original printing found).");
+            existingIssue.ReleaseDate = original.ReleaseDate;
+            if (original.FocDate != null) existingIssue.FocDate = original.FocDate;
         }
 
         if (enrichedCovers > 0)
@@ -5289,7 +6407,10 @@ public class AutoFetchService : IAutoFetchService
     // ceiling underneath it.
     public List<Issue> GetNewBooks()
     {
-        return _db.Issues
+        // AsNoTracking: always read fresh. A tracked query hands back the copies
+        // this tab's DbContext already holds, so changes made elsewhere (Repair
+        // runs on its own scope) never showed up until a page reload.
+        return _db.Issues.AsNoTracking()
             .Include(i => i.Series)
             .Include(i => i.Covers)
             .ToList();
@@ -5811,8 +6932,11 @@ public class AutoFetchService : IAutoFetchService
                 ? ""
                 : SeriesNameKey.Normalize(row.SeriesName).ToUpperInvariant();
             var seriesLooksUnrelated = seriesKeyScraped.Length > 0
-                && !seriesKeyScraped.Contains(seriesKeyExpected, StringComparison.Ordinal)
-                && !seriesKeyExpected.Contains(seriesKeyScraped, StringComparison.Ordinal);
+                && ((!seriesKeyScraped.Contains(seriesKeyExpected, StringComparison.Ordinal)
+                    && !seriesKeyExpected.Contains(seriesKeyScraped, StringComparison.Ordinal))
+                    // A facsimile reprint is never a variant of the current
+                    // volume's same-numbered issue, or vice versa.
+                    || seriesKeyScraped.Contains("FACSIMILE") != seriesKeyExpected.Contains("FACSIMILE"));
 
             if (seriesLooksUnrelated || (row.IssueNumber.HasValue && Math.Abs(row.IssueNumber.Value - issue.IssueNumber) > 0.01f))
             {
@@ -5889,7 +7013,19 @@ public class AutoFetchService : IAutoFetchService
                 decimal.TryParse(priceDigits, NumberStyles.Number, CultureInfo.InvariantCulture, out price);
             }
 
-            var existingCover = issue.Covers.FirstOrDefault(c => string.Equals(c.CoverLetter, coverLetter, StringComparison.OrdinalIgnoreCase));
+            // A carousel item with no real letter ("RI (10)", "Tony Parker
+            // Variant") used to have that whole phrase stored AS the cover
+            // letter (2026-12-01: 3,374 covers on 1,368 issues, 59 of them with
+            // no Cover A at all). The phrase is the variant's label; the
+            // letter is the next free one. Matched against both on re-scrape.
+            string? variantName = IsCoverLetterCode(coverLetter) ? null : coverLetter;
+            if (variantName != null) carouselVariantArtist ??= variantName;
+            var existingCover = variantName == null
+                ? issue.Covers.FirstOrDefault(c => string.Equals(c.CoverLetter, coverLetter, StringComparison.OrdinalIgnoreCase))
+                : issue.Covers.FirstOrDefault(c => string.Equals(c.CoverLetter, variantName, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(c.CoverArtist, variantName, StringComparison.OrdinalIgnoreCase));
+            if (variantName != null && existingCover == null)
+                coverLetter = NextFreeLetter(issue.Covers.Select(c => c.CoverLetter).ToHashSet(StringComparer.OrdinalIgnoreCase), skipA: true);
             if (existingCover != null)
             {
                 // Already have this letter - only worth touching if

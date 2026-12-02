@@ -74,4 +74,9 @@ public class LunarDistributionRow
     // right alongside the data. Null when this particular row had no
     // image anchored to it.
     public byte[]? ImageBytes { get; set; }
+
+    // Lunar's own SKU ("1026IM0331") - the cover's source-row key, and what
+    // its hi-res image is named after (media.lunardistribution.com/images/
+    // covers/hires/{ProductCode}.jpg; the embedded picture is only 180px).
+    public string? ProductCode { get; set; }
 }

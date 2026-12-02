@@ -26,7 +26,7 @@ public static class PlaceholderImageRegistry
     private static readonly object Lock = new();
 
     private static string FilePath =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ComicPos", "placeholder-image-hashes.json");
+        Path.Combine(ComicPos.Core.ComicPosPaths.DataFolder, "placeholder-image-hashes.json");
 
     public static bool IsKnownPlaceholder(string sha256Hex)
     {

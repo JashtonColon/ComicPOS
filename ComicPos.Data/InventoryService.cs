@@ -46,10 +46,31 @@ public class InventoryService : IInventoryService
             .ToList();
     }
 
+    public List<Issue> GetSingleIssuesForSeries(int seriesId) =>
+        _db.Issues.Include(i => i.Series).Include(i => i.Covers)
+            .Where(i => i.SeriesId == seriesId && i.Type == IssueType.SingleIssue)
+            .ToList();
+
+    public List<Issue> GetCollectedEditionsForSeries(int seriesId) =>
+        _db.Issues.Include(i => i.Series).Include(i => i.Covers)
+            .Where(i => i.Type == IssueType.CollectedEdition
+                && (i.SeriesId == seriesId || i.Series.CollectsSeriesId == seriesId))
+            .ToList();
+
     public List<Series> GetAllSeriesForDisplay()
     {
         return _db.AllSeries.ToList();
     }
+    public List<Series> SearchSeriesForBrowse(string text)
+    {
+        var searching = !string.IsNullOrWhiteSpace(text);
+        return _db.AllSeries
+            .Where(s => EF.Functions.Like(s.Name, $"%{text}%")
+                && s.CollectsSeriesId == null
+                && (searching || s.Issues.Any(i => i.Type == IssueType.SingleIssue)))
+            .ToList();
+    }
+
     public List<Series> SearchSeriesForDisplay(string text)
     {
         return _db.AllSeries

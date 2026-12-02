@@ -47,29 +47,13 @@
              minutes - so the confirm() below says so plainly. Only ever
              adds/updates inventory; nothing is deleted. -->
         <button class="btn-primary btn-sm" disabled="@_checking" @onclick="RunFetchAllHistoryBothDistributors" title="Runs Backfill All Lunar History, then Fetch All Available PRH Catalogs, then retries any PRH cover-variant checks that did not finish (e.g. a Wi-Fi drop), one after another, as one combined operation - everything both distributors have, back to the start of each one's own available history. Can take a long time (potentially hours). Only ever adds/updates inventory; nothing is deleted.">Fetch Everything (Lunar + PRH, Full History)</button>
-        <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunRescan">Re-scan Existing</button>
-        <!-- Metron is now the primary discovery source (2026-11-22),
-             replacing LOCG in that role - a plain token-authenticated
-             REST API with no Cloudflare check to click through and a
-             far gentler, documented rate limit than LOCG's own ~4-5
-             minute AJAX quota window. Pulls a rolling window (recent
-             past through several months out) so FOC deadlines surface
-             with real lead time, not just this week's shipping books.
-             Re-scan Existing (Comic Vine/Metron/GCD) still runs
-             separately as the cover-art/volume-link fallback for
-             already-known series. RunCheckNow/AutoFetch.
-             CheckForNewIssues (the original ComicList-based path) and
-             RunLocgBackfill are both still here in code, just not the
-             primary button any more - LOCG is kept as a manual fallback
-             underneath for whatever Metron doesn't have on file. -->
-        <button class="btn-primary btn-sm" disabled="@_checking" @onclick="RunMetronCheckNow" title="Pulls every issue Metron has on file with a street date from 2 weeks ago through 4 months out - recent misses plus enough lead time to see FOC deadlines coming. A plain REST API call, no browser window needed.">Check Now (Metron)</button>
-        <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunMetronBackfillYear" title="Pulls all of @DateTime.Today.Year from Metron in one go - for rebuilding history after a catalog reset, not routine use.">Backfill @DateTime.Today.Year (Metron)</button>
-        <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunLocgBackfill" title="Fallback only - pulls every week of @DateTime.Today.Year from League of Comic Geeks. Opens a real Chrome window and needs an occasional manual Cloudflare click; LOCG only lets a request through every few minutes, so a full year can take several hours.">Check Now (LOCG, fallback)</button>
-        <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunCheckForNewIssues" title="A second fallback, independent of BOTH Metron and LOCG - checks comiclist.info's weekly list, its Extended Forecast, comicade.com's FOC catalogue, and Comic Vine's new-#1 discovery. All four are plain HTTP/REST calls - no Cloudflare, no browser window, nothing to click through. This was the original Check Now before Metron existed; still fully wired up, just not the default anymore.">Check Now (no Cloudflare)</button>
-        <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunRetryMetronEnrichment" title="One-time catch-up for issues Metron already added whose price/UPC/description never came through (a detail-call failure when they were first added) - fills those in and pulls in any cover variants that were missed too. Only needs running once per affected batch, not routine.">Retry Metron Enrichment</button>
-        <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunRetryMetronEnrichmentTest" title="Same as Retry Metron Enrichment, but stops after 5 issues - use this first to sanity-check a change (like the Metron API retry/diagnostics fix) in under a minute instead of committing to the full multi-hour run blind.">Retry Metron Enrichment (Test 5)</button>
-        <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunRetryLocgEnrichmentTest" title="Same job as Retry Metron Enrichment, but sourced from LOCG instead - use this while Metron is blocked. Stops after 2 issues so you can check the result against LOCG's own site before running the full batch. Each issue needing a new LOCG week can take several minutes (LOCG's own rate limit), so this is slower per-issue than the Metron version - kept small on purpose.">Retry LOCG Enrichment (Test 2)</button>
-        <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunRetryComicadeEnrichmentSpecific" title="Hand-picked check, not a random sample - runs comicade.com's FOC catalogue (one of the no-Cloudflare sources, real UPC included) against exactly two known issues (Absolute Wonder Woman #26, Absolute Flash #21) so you can compare the result by hand. Updates whatever's on file for these two either way. Comicade's own catalogue is forward-looking only - if either issue already shipped, it may not be found there.">Check Comicade (Wonder Woman #26 + Flash #21)</button>
+        <!-- 2026-12-01: Lunar and PRH are the only catalog sources. The
+             Metron / LOCG / ComicList / Comicade / Comic Vine buttons that
+             used to sit here are gone (their services are no longer called
+             by any workflow); Check Now is now the archive-first Lunar + PRH
+             sync, the same one the weekly automatic check runs. -->
+        <button class="btn-primary btn-sm" disabled="@_checking" @onclick="RunCheckForNewIssues" title="Lunar's recent and upcoming weeks plus every PRH catalog. Files already archived for past periods are reused, never downloaded again; current/future ones are downloaded and only re-imported if their contents changed.">Sync Lunar &amp; PRH</button>
+        <a class="btn-primary btn-sm" href="/repair-catalog" title="Scan the catalog against the archived Lunar/PRH files, preview what's wrong with real counts, then repair it.">Repair Catalog</a>
         <!-- Added 2026-11-24 - a distributor's own weekly release file
              (real UPC/price/publisher/description/FOC date/street date,
              PLUS a real embedded cover photo per row) read directly, with
@@ -143,6 +127,9 @@
              and meant to be run only after checking Find's own output. -->
         <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunFindDuplicateSeries" title="Read-only - lists any series that look like they got split into two rows (e.g. by the 2026-11-24 Lunar '(YYYY)' title-parsing bug), with issue counts for each, so you can see what's there before merging anything.">Find Duplicate Series</button>
         <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunMergeDuplicateSeries" title="Actually merges whatever Find Duplicate Series turns up - combines issues/covers onto whichever row looks most established and deletes the now-empty duplicate. Asks for confirmation first; not reversible from inside the app, so run Find Duplicate Series first and check its output.">Merge Duplicate Series</button>
+        <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunRepairCatalogData" title="Finds and fixes catalog data older imports got wrong: one-shots split into one series per cover, facsimiles filed under the current volume, Lunar trades that duplicate a PRH one, and a variant or reprint sitting in the Cover A slot. Shows what it found first and asks before changing anything.">Repair Catalog Data</button>
+        <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunReconcileWithSources" title="Compares every saved Lunar weekly file and PRH catalog (kept automatically by each import) against the catalog: rows missing, filed under the wrong issue number, or dated later than the original printing shipped. Shows the report first, then asks before re-importing just the files with problems.">Reconcile With Sources</button>
+        <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunGapReport" title="Read-only: lists series with holes in their issue numbering (e.g. on file as #23-#35, missing #1-#22).">Issue-Number Gaps</button>
         <!-- Hand-picked one-time cleanup, added 2026-11-24 right after -
              the user's real Find Duplicate Series scan turned up exactly
              these two rows (Darkness, Zatanna) and asked for a plain
@@ -192,8 +179,6 @@
              Comic Vine - never deletes or guesses, just swaps in a higher-
              resolution copy where a confident one exists. See
              AutoFetchService.UpgradeLowResolutionCovers. -->
-        <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunUpgradeLowResolutionCovers" title="Checks every cover's actual saved image size and re-fetches a higher-resolution copy from Comic Vine for any that are low-res - auto-links the series to Comic Vine first if it isn't already, then only swaps the cover when an exact issue match is found there. Never deletes anything; a cover with no confident match is left untouched.">Upgrade Low-Res Covers</button>
-        <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunUpgradeLowResolutionCoversTest" title="Same as Upgrade Low-Res Covers, but stops after 5 covers - use this first to confirm it's picking the right ones before running it against the whole catalog.">Upgrade Low-Res Covers (Test 5)</button>
         <!-- Added 2026-11-25/26 - see AutoFetchService.
              BackfillCoversFromPrhImageCdn's own doc comment. Different from
              Upgrade Low-Res Covers above: that one only swaps in a BETTER
@@ -254,18 +239,23 @@
        one (or neither) picked just falls back to "All months", same as
        before. *@
     <div class="toolbar" style="margin-top:-8px">
-        <select value="@SelectedMonthNamePart" @onchange="@(e => OnMonthNameChanged(e.Value?.ToString()))">
-            <option value="">All months</option>
-            @foreach (var monthName in MonthNameOptions)
+        @* selected= on each option, not value= on the select: these option
+           lists are rebuilt on every RefreshGrid, and when Blazor re-inserts
+           them it does not re-apply an unchanged select value - the browser
+           then shows "All months" while the grid is still filtered to the
+           current month (2026-12-01 bug: had to toggle away and back). *@
+        <select @onchange="@(e => OnMonthNameChanged(e.Value?.ToString()))">
+            <option value="" selected="@(_selMonth == null)">All months</option>
+            @foreach (var monthName in _monthOptions)
             {
-                <option value="@monthName">@monthName</option>
+                <option value="@monthName" selected="@(monthName == _selMonth)">@monthName</option>
             }
         </select>
-        <select value="@SelectedYearPart" @onchange="@(e => OnYearChanged(e.Value?.ToString()))">
-            <option value="">All years</option>
-            @foreach (var year in AvailableYears)
+        <select @onchange="@(e => OnYearChanged(e.Value?.ToString()))">
+            <option value="" selected="@(_selYear == null)">All years</option>
+            @foreach (var year in _yearOptions)
             {
-                <option value="@year">@year</option>
+                <option value="@year" selected="@(year == _selYear)">@year</option>
             }
         </select>
         @if (_selectedMonthLabel != _currentMonthLabel && _monthTabs.Contains(_currentMonthLabel))
@@ -299,7 +289,7 @@
 
 @if (_displayRows.Count == 0)
 {
-    <p class="empty-state">No new books found in the current window.</p>
+    <p class="empty-state">@EmptyStateText</p>
 }
 else
 {
@@ -406,7 +396,14 @@ else
 
     private bool _showMonthTabs;
     private List<string> _monthTabs = new();
-    private string? _selectedMonthLabel;
+    // Month and year are independent filters (either, both, or neither),
+    // always applied as picked - see RefreshGrid. _selectedMonthLabel is
+    // just "both picked" in the "Month Year" form the week pills key off.
+    private string? _selMonth;
+    private string? _selYear;
+    private string? _selectedMonthLabel => _selMonth != null && _selYear != null ? $"{_selMonth} {_selYear}" : null;
+    private List<string> _monthOptions = new();
+    private List<string> _yearOptions = new();
     private bool _monthFilterInitialized;
     private readonly string _currentMonthLabel = DateTime.Today.ToString("MMMM yyyy", CultureInfo.InvariantCulture);
 
@@ -443,6 +440,11 @@ else
     private void OnSearchInput(ChangeEventArgs e)
     {
         _search = e.Value?.ToString() ?? "";
+        // A search spans every month it matches; keeping the current-month
+        // default would hide most results behind an empty state.
+        _selMonth = _selYear = null;
+        _monthFilterInitialized = true;
+        _selectedWeekStart = null;
         _currentPage = 1;
         RefreshGrid();
     }
@@ -452,7 +454,7 @@ else
         // A month label from one sort (e.g. a FOC month) has no meaning
         // under another (e.g. sorted by Publisher) - drop back to "All".
         _sortBy = e.Value?.ToString() ?? SortRelease;
-        _selectedMonthLabel = null;
+        _selMonth = _selYear = null;
         _monthFilterInitialized = false;
         _selectedWeekStart = null;
         _currentPage = 1;
@@ -472,48 +474,48 @@ else
         "July", "August", "September", "October", "November", "December"
     };
 
-    // The two dropdowns' own displayed values, parsed back out of
-    // _selectedMonthLabel (the one "Month Year" string everything else on
-    // this page already keys off - SelectMonth, the filtering above, the
-    // week pills) instead of tracked as separate fields, so there's only
-    // ever one source of truth and nothing can drift out of sync with it
-    // (e.g. right after "Jump to current month" changes _selectedMonthLabel
-    // directly, without going through either dropdown at all).
-    private string SelectedMonthNamePart =>
-        string.IsNullOrEmpty(_selectedMonthLabel) ? "" : _selectedMonthLabel.Split(' ', 2)[0];
 
-    private string SelectedYearPart =>
-        !string.IsNullOrEmpty(_selectedMonthLabel) && _selectedMonthLabel.Split(' ', 2).Length == 2
-            ? _selectedMonthLabel.Split(' ', 2)[1]
-            : "";
-
-    // Only the years _monthTabs actually has an entry for, so the Year
-    // dropdown always matches whichever sort (Release date vs FOC date) is
-    // active right now, same as _monthTabs itself.
-    private List<string> AvailableYears =>
-        _monthTabs
-            .Select(label => label.Split(' ', 2))
-            .Where(parts => parts.Length == 2 && int.TryParse(parts[1], out _))
-            .Select(parts => parts[1])
-            .Distinct()
-            .OrderBy(year => year)
-            .ToList();
-
-    private Task OnMonthNameChanged(string? monthName) =>
-        ApplyMonthYear(string.IsNullOrEmpty(monthName) ? null : monthName, string.IsNullOrEmpty(SelectedYearPart) ? null : SelectedYearPart);
-
-    private Task OnYearChanged(string? year) =>
-        ApplyMonthYear(string.IsNullOrEmpty(SelectedMonthNamePart) ? null : SelectedMonthNamePart, string.IsNullOrEmpty(year) ? null : year);
-
-    // Needs BOTH a month name and a year before there's anything specific
-    // to filter to - picking just one (the other still "All") falls back
-    // to "All months", same as picking "All months" directly always has.
-    private Task ApplyMonthYear(string? monthName, string? year) =>
-        SelectMonth(monthName != null && year != null ? $"{monthName} {year}" : null);
-
-    private async Task SelectMonth(string? label)
+    private string EmptyStateText
     {
-        _selectedMonthLabel = label;
+        get
+        {
+            var period = string.Join(" ", new[] { _selMonth, _selYear }.Where(x => x != null));
+            var search = _search.Trim();
+            if (period.Length == 0)
+                return search.Length > 0 ? $"No results found for \"{search}\"." : "No new books found in the current window.";
+            return $"No results found for {period}{(search.Length > 0 ? $" matching \"{search}\"" : "")}.";
+        }
+    }
+
+    private Task OnMonthNameChanged(string? monthName)
+    {
+        _selMonth = string.IsNullOrEmpty(monthName) ? null : monthName;
+        return AfterPeriodChanged();
+    }
+
+    private Task OnYearChanged(string? year)
+    {
+        _selYear = string.IsNullOrEmpty(year) ? null : year;
+        return AfterPeriodChanged();
+    }
+
+    private void SelectMonthParts(string label)
+    {
+        var parts = label.Split(' ', 2);
+        _selMonth = parts[0];
+        _selYear = parts.Length == 2 ? parts[1] : null;
+    }
+
+    // "Jump to current month" - label is "Month Year", or null for all.
+    private Task SelectMonth(string? label)
+    {
+        _selMonth = _selYear = null;
+        if (label != null) SelectMonthParts(label);
+        return AfterPeriodChanged();
+    }
+
+    private async Task AfterPeriodChanged()
+    {
         _monthFilterInitialized = true;
         // A week pill from the PREVIOUS month has no meaning under a new
         // one (or under "All months") - drop back to "All weeks".
@@ -585,7 +587,11 @@ else
 
     private static string ThumbnailSrc(Issue issue)
     {
-        var coverWithImage = issue.Covers.FirstOrDefault(c => !string.IsNullOrWhiteSpace(c.CoverImagePath) && File.Exists(c.CoverImagePath));
+        // No File.Exists here: this page's copy of the path can be stale (Repair
+        // moved every image into the series folders on 2026-12-01 and every open
+        // tab showed "no cover"). The endpoint reads the path fresh; the <img>
+        // onerror falls back to no-cover.svg if there's really nothing.
+        var coverWithImage = issue.Covers.FirstOrDefault(c => !string.IsNullOrWhiteSpace(c.CoverImagePath));
         return coverWithImage != null ? $"/api/cover-image/{coverWithImage.Id}" : "/img/no-cover.svg";
     }
 
@@ -650,16 +656,30 @@ else
                 // the current month instead of "All", so old months stay
                 // out of sight until explicitly asked for. Falls back to
                 // "All" only if there's genuinely nothing for this month.
-                _selectedMonthLabel = _monthTabs.Contains(_currentMonthLabel) ? _currentMonthLabel : null;
+                if (_monthTabs.Contains(_currentMonthLabel)) SelectMonthParts(_currentMonthLabel);
                 _monthFilterInitialized = true;
             }
-            else if (_selectedMonthLabel != null && !_monthTabs.Contains(_selectedMonthLabel))
-            {
-                _selectedMonthLabel = null;
-            }
 
-            if (_selectedMonthLabel != null)
-                orderedList = orderedList.Where(i => GroupLabelFor(i, _sortBy) == _selectedMonthLabel).ToList();
+            // Options come from what THIS search actually returned (each
+            // narrowed by the other dropdown's pick), so a search with two
+            // release months offers just those two. No silent reset: the
+            // current pick stays listed and applied even when the search
+            // has nothing for it, which shows an empty state instead of
+            // jumping back to "All" (that used to show every month the
+            // search matched, as if they were the selected one).
+            var periods = _monthTabs.Select(l => l.Split(' ', 2)).Where(p => p.Length == 2 && int.TryParse(p[1], out _)).ToList();
+            _monthOptions = MonthNameOptions
+                .Where(m => m == _selMonth || periods.Any(p => p[0] == m && (_selYear == null || p[1] == _selYear)))
+                .ToList();
+            _yearOptions = periods.Where(p => _selMonth == null || p[0] == _selMonth).Select(p => p[1])
+                .Append(_selYear).OfType<string>().Distinct().OrderBy(y => y).ToList();
+
+            if (_selMonth != null || _selYear != null)
+                orderedList = orderedList.Where(i =>
+                {
+                    var p = GroupLabelFor(i, _sortBy).Split(' ', 2);
+                    return p.Length == 2 && (_selMonth == null || p[0] == _selMonth) && (_selYear == null || p[1] == _selYear);
+                }).ToList();
 
             // Task #85: week pills, computed from whatever's left in the
             // currently-selected month only (so "weeks" always means
@@ -689,6 +709,8 @@ else
         else
         {
             _monthTabs = new List<string>();
+            _monthOptions = new List<string>();
+            _yearOptions = new List<string>();
             _weekStarts = new List<DateOnly>();
             _selectedWeekStart = null;
         }
@@ -1668,6 +1690,109 @@ else
         }
 
         RefreshGrid();
+    }
+
+    // Report first, then confirm, then re-import only the files with
+    // discrepancies - see AutoFetchService.ReconcileWithSourceFiles.
+    private async Task RunReconcileWithSources()
+    {
+        if (_checking) return;
+        _checking = true;
+        _resultMessage = null;
+        _resultTrace = null;
+        _status = "Comparing saved source files with the catalog...";
+        var folder = AutoFetch.ArchiveSourcesFolder;
+        try
+        {
+            if (!Directory.Exists(folder) || Directory.GetFiles(folder, "*.xlsx").Length == 0)
+            {
+                _resultMessage = "No saved source files yet - they're kept from now on by every Lunar/PRH fetch (run a backfill to collect history).";
+                return;
+            }
+            var report = await Task.Run(() => AutoFetch.ReconcileWithSourceFiles(folder, reimport: false, line =>
+                InvokeAsync(() => { _status = line; StateHasChanged(); })));
+            _resultTrace = report.Trace;
+            _resultMessage = $"Reconciliation: {string.Join(", ", report.Added)}. Review the log below.";
+            StateHasChanged();
+            var confirmed = await JS.InvokeAsync<bool>("confirm",
+                $"{string.Join(", ", report.Added)}.\n\nRe-import just the source files with problems? Imports only ever add what's missing or correct dates; nothing is deleted.");
+            if (!confirmed) return;
+            _resultMessage = null;
+            var result = await Task.Run(() => AutoFetch.ReconcileWithSourceFiles(folder, reimport: true, line =>
+                InvokeAsync(() => { _status = line; StateHasChanged(); })));
+            _resultMessage = $"Re-import done - {result.NewIssuesAdded} new issue(s). Run Reconcile again to confirm what's left.";
+            _resultTrace = result.Trace;
+        }
+        catch (Exception ex)
+        {
+            _resultMessage = $"Reconcile failed: {ex.Message}";
+        }
+        finally
+        {
+            _checking = false;
+            RefreshGrid();
+        }
+    }
+
+    private async Task RunGapReport()
+    {
+        if (_checking) return;
+        _checking = true;
+        try
+        {
+            _resultTrace = await Task.Run(() => AutoFetch.FindIssueNumberGaps());
+            _resultMessage = "Issue-number gap report - see the log below.";
+        }
+        finally { _checking = false; }
+    }
+
+    // Dry run first, then confirm, then the real repair - see
+    // AutoFetchService.RepairCatalogData.
+    private async Task RunRepairCatalogData()
+    {
+        if (_checking) return;
+        _checking = true;
+        _resultMessage = null;
+        _resultTrace = null;
+        _status = "Checking catalog data...";
+
+        try
+        {
+            var preview = await Task.Run(() => AutoFetch.RepairCatalogData(dryRun: true, line =>
+                InvokeAsync(() => { _status = line; StateHasChanged(); })));
+            _resultTrace = preview.Trace;
+            if (preview.Added.Count == 0)
+            {
+                _resultMessage = "Catalog data looks clean - nothing to repair.";
+                return;
+            }
+
+            // Render the dry-run log behind the dialog so it can be read first.
+            _resultMessage = $"Dry run found: {string.Join(", ", preview.Added)}. Review the log below.";
+            StateHasChanged();
+            var confirmed = await JS.InvokeAsync<bool>("confirm",
+                $"Found: {string.Join(", ", preview.Added)}.\n\nThe full list is in the log on the page. This merges/re-letters covers and deletes the duplicate rows, and can't be undone from inside the app.\n\nRepair now?");
+            if (!confirmed)
+            {
+                _resultMessage = "Repair cancelled - the log below shows what it would have done.";
+                return;
+            }
+
+            _resultMessage = null;
+            var result = await Task.Run(() => AutoFetch.RepairCatalogData(dryRun: false, line =>
+                InvokeAsync(() => { _status = line; StateHasChanged(); })));
+            _resultMessage = "Catalog data repaired - see the log below.";
+            _resultTrace = result.Trace;
+        }
+        catch (Exception ex)
+        {
+            _resultMessage = $"Repair failed: {ex.Message}";
+        }
+        finally
+        {
+            _checking = false;
+            RefreshGrid();
+        }
     }
 
     // One-time cleanup button - see AutoFetchService.

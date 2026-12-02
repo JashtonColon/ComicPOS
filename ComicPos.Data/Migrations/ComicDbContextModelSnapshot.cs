@@ -40,10 +40,25 @@ namespace ComicPos.Data.Migrations
                     b.Property<string>("Description")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Distributor")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("HiResImagePath")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("HiResWidth")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("IssueId")
                         .HasColumnType("INTEGER");
 
                     b.Property<decimal>("Price")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("SourceFileId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SourceRowKey")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("StockQuantity")
@@ -55,6 +70,10 @@ namespace ComicPos.Data.Migrations
                         .IsUnique();
 
                     b.HasIndex("IssueId");
+
+                    b.HasIndex("SourceFileId");
+
+                    b.HasIndex("SourceRowKey");
 
                     b.ToTable("Covers");
                 });
@@ -133,7 +152,7 @@ namespace ComicPos.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("SeriesId");
+                    b.HasIndex("SeriesId", "IssueNumber");
 
                     b.ToTable("Issues");
                 });
@@ -279,6 +298,9 @@ namespace ComicPos.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("CollectsSeriesId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int?>("ComicVineVolumeId")
                         .HasColumnType("INTEGER");
 
@@ -301,6 +323,64 @@ namespace ComicPos.Data.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("AllSeries");
+                });
+
+            modelBuilder.Entity("ComicPos.Core.Models.SourceFile", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Distributor")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("DownloadedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ImportError")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ImportedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OriginalName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Period")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RelativePath")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("RowCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SourceUrl")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Sha256");
+
+                    b.HasIndex("Distributor", "Period", "Sha256")
+                        .IsUnique();
+
+                    b.ToTable("SourceFiles");
                 });
 
             modelBuilder.Entity("ComicPos.Core.Models.StoreCreditTransaction", b =>
@@ -364,7 +444,14 @@ namespace ComicPos.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("ComicPos.Core.Models.SourceFile", "SourceFile")
+                        .WithMany()
+                        .HasForeignKey("SourceFileId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("Issue");
+
+                    b.Navigation("SourceFile");
                 });
 
             modelBuilder.Entity("ComicPos.Core.Models.Issue", b =>

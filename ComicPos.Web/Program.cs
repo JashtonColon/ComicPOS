@@ -165,6 +165,24 @@ app.MapGet("/api/cover-image/{coverId:int}", async (int coverId, ComicDbContext 
     return Results.File(bytes, contentType, lastModified: lastModified, enableRangeProcessing: true);
 });
 
+// Full-size cover for the zoom popup (2026-12-01 blurry-popup fix): the
+// zoom CSS scales the image up to ~1200px, and every stored cover was a
+// 180-300px distributor thumbnail. Serves the archived hi-res copy, fetching
+// it from Lunar/PRH the first time (then local forever); falls back to the
+// thumbnail when the distributor has nothing bigger.
+app.MapGet("/api/cover-image/{coverId:int}/full", async (int coverId, IAutoFetchService autoFetch, ComicDbContext db) =>
+{
+    var path = await Task.Run(() => autoFetch.GetHiResCoverPath(coverId));
+    if (path == null)
+    {
+        var cover = await db.Covers.FindAsync(coverId);
+        path = cover?.CoverImagePath;
+    }
+    if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return Results.NotFound();
+    var contentType = path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? "image/png" : "image/jpeg";
+    return Results.File(await File.ReadAllBytesAsync(path), contentType, lastModified: File.GetLastWriteTimeUtc(path));
+});
+
 // Same idea as the cover-image endpoint above, but for
 // StoreSettings.LogoPath - used on printed/on-screen receipts and
 // (later) the Settings page's logo preview.

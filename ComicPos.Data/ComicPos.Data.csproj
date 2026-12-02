@@ -29,4 +29,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="ComicPos.Tests" />
+  </ItemGroup>
 </Project>

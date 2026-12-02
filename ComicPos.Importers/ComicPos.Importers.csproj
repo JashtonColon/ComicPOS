@@ -13,6 +13,7 @@
          commercial license for exactly this use - a for-profit store's
          own software - see LunarDistributionParser's own doc comment). -->
     <PackageReference Include="ClosedXML" Version="0.105.1" />
+    <PackageReference Include="PdfPig" Version="0.1.16" />
   </ItemGroup>
 
   <PropertyGroup>

@@ -130,6 +130,12 @@
         <label>Tracked Publishers:</label>
         <input type="text" value="@_trackedPublishers" @oninput="e => _trackedPublishers = e.Value?.ToString() ?? string.Empty" />
     </div>
+    <p class="help-text">Since 2026-12-01 this filters Lunar and PRH imports: each name is matched as text inside the row's publisher / PRH imprint (e.g. "Dark Horse" matches both "Dark Horse Comics" and "Dark Horse Books"; "IDW" matches "IDW Dark").</p>
+    <div class="form-row">
+        <label>Archive Folder:</label>
+        <input type="text" value="@_archiveFolder" placeholder="@ComicPos.Data.DistributorArchive.DefaultRoot" @oninput="e => _archiveFolder = e.Value?.ToString() ?? string.Empty" />
+    </div>
+    <p class="help-text">Where original Lunar/PRH files and per-series cover folders are kept. Blank = the default shown. Move the folder's contents yourself before changing this.</p>
     <p class="help-text">
         Comma-separated (e.g. Marvel, DC Comics, Image Comics) - must match Comic Vine's exact publisher name.
         Strongly recommended: makes the weekly search faster and relevant. Leave blank to search ALL publishers on
@@ -263,6 +269,7 @@
 
     private string _comicVineApiKey = "";
     private string _trackedPublishers = "";
+    private string _archiveFolder = "";
     private string _metronApiToken = "";
     private bool _autoBackup = true;
 
@@ -288,6 +295,7 @@
         _logoPath = store.LogoPath;
         _comicVineApiKey = store.ComicVineApiKey ?? "";
         _trackedPublishers = store.TrackedPublishers ?? "";
+        _archiveFolder = store.ArchiveFolder ?? "";
         _metronApiToken = store.MetronApiToken ?? "";
         _autoBackup = store.AutoBackupEnabled;
         _workers = WorkerService.GetAllWorkers();
@@ -379,6 +387,7 @@
             LogoPath = _logoPath,
             ComicVineApiKey = string.IsNullOrWhiteSpace(_comicVineApiKey) ? null : _comicVineApiKey.Trim(),
             TrackedPublishers = string.IsNullOrWhiteSpace(_trackedPublishers) ? null : _trackedPublishers.Trim(),
+            ArchiveFolder = string.IsNullOrWhiteSpace(_archiveFolder) ? null : _archiveFolder.Trim(),
             MetronApiToken = string.IsNullOrWhiteSpace(_metronApiToken) ? null : _metronApiToken.Trim(),
             AutoBackupEnabled = _autoBackup,
             LastAutoFetchRun = currentStore.LastAutoFetchRun,

@@ -48,7 +48,15 @@ public static class ImageDimensionReader
             // the same marker-scanning logic used for the rest of the file, so
             // this works even on a stream that can't seek.
             if (header[0] == 0xFF && header[1] == 0xD8)
+            {
+                // The 8-byte read above also swallowed bytes 4-7 (the first
+                // segment's length), so the JPEG walk started misaligned and
+                // returned null for ordinary JFIF files (found 2026-12-01: every
+                // Lunar/PRH cover read as "unknown size"). Step back to byte 4.
+                if (!stream.CanSeek) return null;
+                stream.Seek(-4, SeekOrigin.Current);
                 return ReadJpegDimensions(stream, header[2], header[3]);
+            }
 
             return null; // unrecognized format
         }
