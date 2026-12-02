@@ -60,6 +60,13 @@ public class PrhPreviewsParserTests
     }
 
     [Theory]
+    [InlineData("32 PGS./RATED T …$3.99 ORDER USING UPC 75960609600802111 STAR WARS: CRIMSON REIGN", "STAR WARS: CRIMSON REIGN")]
+    [InlineData("32 PAGES • $4.99 • DECEMBER 2025 UPC 73238818144500411 VALIANT BEYOND: THE X-O MANOWAR", "VALIANT BEYOND: THE X-O MANOWAR")]
+    [InlineData("AGENT CUPCAKE TP", "AGENT CUPCAKE TP")]
+    public void CleansInfoLineTextOutOfATitle(string raw, string clean) =>
+        Assert.Equal(clean, PrhPreviewsParser.CleanTitle(raw));
+
+    [Theory]
     [InlineData("INTERIOR ART FROM IMPERIAL #1")]
     [InlineData("AMAZING SPIDER-MAN: THE 8 DEATHS OF SPIDER-MAN TPB")]
     [InlineData("DISNEY WHAT IF? FANTASTIC FOUR HOMAGE VARIANT COVER FOR FANTASTIC FOUR #33 BY CHIARA DI FRANCIA")]

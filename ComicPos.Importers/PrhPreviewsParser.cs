@@ -113,11 +113,21 @@ public static class PrhPreviewsParser
         for (var k = best - 1; k >= Math.Max(0, best - 3); k--)
         {
             var l = lines[k];
-            if (l.Any(char.IsLower) || l.All(c => char.IsDigit(c) || c == ' ') || l == "COMICS" || l.Contains('#')) break;
+            if (l.Any(char.IsLower) || l.All(c => char.IsDigit(c) || c == ' ') || l == "COMICS" || l.Contains('#') || CleanTitle(l) != l) break;
             parts.Insert(0, l);
         }
-        var title = Regex.Replace(string.Join(" ", parts), @"\s+", " ").Trim(' ', ':');
-        return title.Length == 0 ? null : title;
+        return CleanTitle(Regex.Replace(string.Join(" ", parts), @"\s+", " "));
+    }
+
+    // The text extractor sometimes runs the previous book's info line into a
+    // title: "32 PGS./RATED T …$3.99 ORDER USING UPC 75960609600802111 STAR
+    // WARS: CRIMSON REIGN" (found live 2026-12-02). Everything up to the last
+    // barcode, price or page count isn't the title.
+    private static readonly Regex InfoPrefix = new(@"^.*(?:\d{17}|\$\d+\.\d\d|\bPGS\.|\bPAGES\b)\S*\s*", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    public static string? CleanTitle(string? title)
+    {
+        var t = InfoPrefix.Replace(title ?? "", "").Trim(' ', ':', '•', '…');
+        return t.Length == 0 ? null : t;
     }
 
     private static int? MonthOf(string word)
