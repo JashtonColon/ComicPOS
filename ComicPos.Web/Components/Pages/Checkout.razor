@@ -44,7 +44,7 @@
                         <tr>
                             <td>@row.SeriesLabel</td>
                             <td>@row.Line.Cover.Issue.IssueNumber.ToString("0.##")</td>
-                            <td>@row.Line.Cover.CoverLetter</td>
+                            <td>@ComicPos.Core.CoverLabel.Of(row.Line.Cover)</td>
                             <td><input type="text" style="width:50px" value="@row.Quantity" @onchange="e => SaveQuantity(row, e.Value?.ToString() ?? string.Empty)" /></td>
                             <td><input type="text" style="width:70px" value="@row.PriceEach" @onchange="e => SavePriceEach(row, e.Value?.ToString() ?? string.Empty)" /></td>
                             <td><input type="text" style="width:60px" value="@row.Discount" @onchange="e => SaveDiscount(row, e.Value?.ToString() ?? string.Empty)" /></td>
@@ -577,7 +577,7 @@
 
         foreach (var line in sale.Lines)
         {
-            var name = Esc($"{line.Cover.Issue.Series.Name} #{line.Cover.Issue.IssueNumber:0.##} [{line.Cover.CoverLetter}]");
+            var name = Esc($"{line.Cover.Issue.Series.Name} #{line.Cover.Issue.IssueNumber:0.##} [{ComicPos.Core.CoverLabel.Of(line.Cover)}]");
             var lineTotal = line.PriceEach * line.Quantity * (1 - line.DiscountPercent / 100);
             sb.Append("<tr>");
             sb.Append($"<td class=\"col-qty\">{line.Quantity}</td>");

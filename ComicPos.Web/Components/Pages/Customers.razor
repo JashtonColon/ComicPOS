@@ -219,7 +219,7 @@ else if (_screen == Screen.HistoryLines)
                 @foreach (var line in _historyLines)
                 {
                     <tr style="@(line.Sale.IsVoided ? "color:var(--text-muted)" : "")">
-                        <td>@line.Cover.CoverLetter</td>
+                        <td>@ComicPos.Core.CoverLabel.Of(line.Cover)</td>
                         <td>@line.Quantity</td>
                         <td>@line.PriceEach.ToString("0.00")</td>
                         <td>@line.DiscountPercent.ToString("0.00")</td>

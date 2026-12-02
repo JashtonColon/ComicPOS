@@ -85,7 +85,7 @@ else if (_level == 2)
                 @foreach (var line in _saleLines)
                 {
                     <tr style="@(line.Sale.IsVoided ? "color:var(--text-muted)" : "")">
-                        <td>@line.Cover.CoverLetter</td>
+                        <td>@ComicPos.Core.CoverLabel.Of(line.Cover)</td>
                         <td>@line.Quantity</td>
                         <td>@line.PriceEach.ToString("C")</td>
                         <td>@line.DiscountPercent.ToString("0.0")%</td>
