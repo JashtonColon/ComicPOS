@@ -368,7 +368,7 @@ public class MetronService : IMetronService
 
         try
         {
-            var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ComicPos", "CoverImages");
+            var folder = Path.Combine(ComicPos.Core.ComicPosPaths.DataFolder, "CoverImages");
             Directory.CreateDirectory(folder);
 
             var ext = Path.GetExtension(new Uri(imageUrl).LocalPath);

@@ -16,7 +16,7 @@ public class EmailSettingsService : IEmailSettingsService
 
     public EmailSettingsService()
     {
-        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ComicPos");
+        var folder = Path.Combine(ComicPos.Core.ComicPosPaths.DataFolder);
         Directory.CreateDirectory(folder);
         _path = Path.Combine(folder, "email-settings.json");
     }

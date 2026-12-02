@@ -274,9 +274,7 @@ public class LocgService : ILocgService, IDisposable
         // remember a passed challenge persist here across app
         // restarts, so a later run tomorrow doesn't necessarily have to
         // clear the challenge again from scratch.
-        var profileDir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "ComicPos", "LocgBrowserProfile");
+        var profileDir = Path.Combine(ComicPos.Core.ComicPosPaths.DataFolder, "LocgBrowserProfile");
         Directory.CreateDirectory(profileDir);
 
         _context = await _playwright.Chromium.LaunchPersistentContextAsync(profileDir, new BrowserTypeLaunchPersistentContextOptions
