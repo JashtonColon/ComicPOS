@@ -12,6 +12,10 @@ namespace ComicPos.Core.Services;
 // on the issue itself - each one costs two extra lookups (issue -> series
 // -> publisher) to resolve. Kept as a third, lowest-priority discovery
 // source behind ComicList and Comic Vine, not a replacement for either.
+// One base issue (not a variant) of a GCD series. Barcode is digits only,
+// or null when GCD has none on file.
+public record GcdRunIssue(float IssueNumber, string Descriptor, DateOnly? OnSaleDate, string? Barcode, decimal? Price, string GcdSeriesName);
+
 public interface IGcdService
 {
     // Throws InvalidOperationException with a specific, readable reason if
@@ -22,6 +26,17 @@ public interface IGcdService
     // run fail, so a real problem is diagnosable instead of silently
     // showing up as "added 0."
     ComicListWeek GetThisWeeksOnSaleIssues();
+
+    // Fills numbering gaps for ONE run we already carry. GCD lists every
+    // volume that ever used a name ("The Amazing Spider-Man (1963/1999/
+    // 2014/2022/2025 series)"), so the run is pinned by barcode, not name:
+    // GCD's copies of knownIssueNumber are checked until one's barcode
+    // starts with knownUpcBase (the 12-digit base UPC of our copy). Then
+    // just the wanted issue numbers are read from that exact GCD series.
+    // Slow on purpose (GCD rate-limits hard) - a few seconds per call.
+    // Throws InvalidOperationException with a readable reason on failure.
+    List<GcdRunIssue> FindRunIssuesByBarcode(string seriesName, float knownIssueNumber, string knownUpcBase,
+        IReadOnlyCollection<float> wanted, Action<string>? onProgress = null);
 
     // Fallback cover-art source for RescanExistingBooks - tried only after
     // Metron and Comic Vine have already been asked and the issue is
