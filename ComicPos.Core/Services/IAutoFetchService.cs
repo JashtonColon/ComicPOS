@@ -70,6 +70,11 @@ public class AutoFetchResult
 // by hand from a link/unlink screen.
 public interface IAutoFetchService
 {
+    // Back issues from GCD's downloaded database, on sale 2020 to now: fills
+    // gaps only (never overwrites Lunar/PRH), images from PRH when it has
+    // them. dryRun = count only. See AutoFetchService.Gcd.cs.
+    AutoFetchResult ImportFromGcd(bool dryRun, Action<string>? onProgress = null, CancellationToken cancel = default);
+
     // True if it's been 7+ days since the last check (or none has ever run).
     bool IsWeeklyCheckDue();
 
