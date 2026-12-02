@@ -433,6 +433,40 @@ public class GcdService : IGcdService
         return found;
     }
 
+    // See IGcdService.FindSeriesUpcBase. Name match ignores case, a leading
+    // "The" and punctuation ("MAGIK" = "Magik", "X-FORCE" = "X-Force").
+    public (string Upc12, string GcdName, int YearBegan)? FindSeriesUpcBase(string seriesName, int yearFrom, int yearTo, float issueNumber,
+        Action<string>? onProgress = null)
+    {
+        static string Digits(string? s) => new((s ?? "").Where(char.IsAsciiDigit).ToArray());
+        static string Key(string s) => new(Regex.Replace(s, @"^\s*the\s+", "", RegexOptions.IgnoreCase).Where(char.IsLetterOrDigit).Select(char.ToUpperInvariant).ToArray());
+        var want = Key(seriesName);
+        var runs = new List<GcdSeriesListItem>();
+        string? listUrl = $"{BaseUrl}/series/name/{Uri.EscapeDataString(seriesName)}/";
+        for (var page = 0; listUrl != null && page < 5; page++)
+        {
+            var list = GetJson<GcdSeriesListResponse>(listUrl);
+            runs.AddRange(list?.results ?? new List<GcdSeriesListItem>());
+            listUrl = list?.next;
+        }
+        foreach (var run in runs.Where(r => r.api_url != null && r.name != null && Key(r.name) == want
+                     && r.year_began is int y && y >= yearFrom && y <= yearTo)
+                     .OrderByDescending(r => r.year_began))
+        {
+            var descs = run.issue_descriptors ?? new List<string>();
+            var issues = run.active_issues ?? new List<string>();
+            var idx = descs.FindIndex(d => !d.Contains('[') && LeadingNumber(d) == issueNumber);
+            if (idx < 0 || idx >= issues.Count) continue;
+            onProgress?.Invoke($"GCD: barcode of {run.name} ({run.year_began}) #{descs[idx]}...");
+            var barcode = Digits(GetJson<GcdIssueDetailDto>(issues[idx])?.barcode);
+            // A direct-market single is 12-digit UPC + 5-digit add-on; the add-on's
+            // first 3 digits must be this issue number or it's someone else's copy.
+            if (barcode.Length == 17 && int.Parse(barcode.Substring(12, 3)) == (int)issueNumber)
+                return (barcode[..12], run.name!, run.year_began!.Value);
+        }
+        return null;
+    }
+
     // "23 (987)" -> 23 (the run's own number, not the legacy one in brackets).
     internal static float? LeadingNumber(string descriptor)
     {
