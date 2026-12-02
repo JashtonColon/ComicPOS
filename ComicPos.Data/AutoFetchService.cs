@@ -3353,8 +3353,12 @@ public partial class AutoFetchService : IAutoFetchService
         trace.AppendLine(SplitMergedVolumes(dryRun, out var n5));
         onProgress?.Invoke("6/6 Linking collected editions to their series...");
         trace.AppendLine(LinkCollectedEditions(dryRun, out var n6));
-        onProgress?.Invoke("7/7 Checking each series' start year against its own #1...");
+        onProgress?.Invoke("6b/8 Checking PDF issues against their barcode's on-sale month...");
+        trace.AppendLine(RepairPdfIssueDates(dryRun, out var n6b)); // before 7: a re-dated #1 moves the start year
+        onProgress?.Invoke("7/8 Checking each series' start year against its own #1...");
         trace.AppendLine(RepairStartYears(dryRun, out var n7));
+        onProgress?.Invoke("8/8 Checking for series named with PDF text...");
+        trace.AppendLine(RepairPdfTextSeriesNames(dryRun, out var n8));
 
         if (n0 > 0) result.Added.Add($"{n0} duplicate cover letter(s)");
         if (n1 > 0) result.Added.Add($"{n1} variant-named series");
@@ -3364,7 +3368,9 @@ public partial class AutoFetchService : IAutoFetchService
         if (n4 > 0) result.Added.Add($"{n4} issue(s) with the wrong Cover A");
         if (n5 > 0) result.Added.Add($"{n5} volume(s) split out of a same-named series");
         if (n6 > 0) result.Added.Add($"{n6} collected-edition link(s) to set");
+        if (n6b > 0) result.Added.Add($"{n6b} PDF issue(s) re-dated from their own listing");
         if (n7 > 0) result.Added.Add($"{n7} series start year(s) taken from their own #1");
+        if (n8 > 0) result.Added.Add($"{n8} series renamed from PDF text");
         trace.AppendLine(result.Added.Count == 0 ? "Nothing to repair." : $"{(dryRun ? "Would fix" : "Fixed")}: {string.Join(", ", result.Added)}.");
 
         result.Trace = trace.ToString();

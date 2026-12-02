@@ -408,6 +408,66 @@ public partial class AutoFetchService
     private static string NameKey(string name) =>
         SeriesNameKey.Normalize(Regex.Replace(name, @"^THE\s+", "", RegexOptions.IgnoreCase)).ToUpperInvariant();
 
+    // Repair for issues added before GcdDump.Find checked on-sale months
+    // (2026-12-02 Repair: 74 issues): a same-named run's listing gave them
+    // its date, writer and description - Deadpool (2022) #1 dated 2024. Their
+    // barcode and covers are right. Each is re-dated from the PDF listing of
+    // that issue whose month matches GCD's on-sale month for the barcode; GCD
+    // only picks the listing, everything written comes from the PDF.
+    private string RepairPdfIssueDates(bool dryRun, out int found)
+    {
+        var trace = new StringBuilder();
+        trace.AppendLine("6b. PDF issues dated from another volume's listing");
+        trace.AppendLine(new string('-', 60));
+        found = 0;
+        var gcd = GcdDump.Load(null);
+        if (gcd == null) { trace.AppendLine("No GCD database downloaded - skipped."); return trace.ToString(); }
+        static int Months(DateOnly a, DateOnly b) => (b.Year - a.Year) * 12 + b.Month - a.Month;
+
+        var wrong = _db.Issues.Include(i => i.Series).Include(i => i.Covers)
+            .Where(i => i.ReleaseDate != null && i.Covers.Any(c => c.Distributor == DistributorArchive.Prh && c.SourceRowKey!.StartsWith("pdf ")))
+            .ToList()
+            .Select(i => (Issue: i, OnSale: VolumeUpcOf(i) is string u && gcd.SeriesOf(u)?.Issues.GetValueOrDefault((int)i.IssueNumber) is DateOnly d ? d : (DateOnly?)null))
+            .Where(x => x.OnSale is DateOnly d && Months(d, x.Issue.ReleaseDate!.Value) is < -4 or > 2) // same window as OnSaleAround
+            .ToList();
+        if (wrong.Count == 0) { trace.AppendLine("Nothing to repair."); return trace.ToString(); }
+
+        var listings = LoadPreviewsPdfs(trace)
+            .SelectMany(p => p.Pdf.Entries.Select(e => (Key: GcdService.SeriesKey(e.SeriesName), e.IssueNumber, Entry: e, p.File.Id, Month: MonthOf(p.File))))
+            .ToLookup(l => (l.Key, l.IssueNumber));
+        int manual = 0;
+        foreach (var (issue, onSale) in wrong)
+        {
+            var d = onSale!.Value;
+            var pick = listings[(GcdService.SeriesKey(issue.Series!.Name), issue.IssueNumber)]
+                .Where(l => Months(d, l.Month) is >= -4 and <= 2).OrderBy(l => Math.Abs(Months(d, l.Month))).FirstOrDefault();
+            if (pick.Entry == null)
+            {
+                manual++;
+                trace.AppendLine($"  {issue.Series.Name} #{issue.IssueNumber:0}: on file {issue.ReleaseDate:MM/yyyy}, barcode's issue went on sale {d:MM/yyyy}; no PDF listing that month - needs a manual look");
+                continue;
+            }
+            found++;
+            var release = FirstWednesday(pick.Month);
+            trace.AppendLine($"  {issue.Series.Name} (#{issue.SeriesId}) #{issue.IssueNumber:0}: {issue.ReleaseDate:MM/dd/yyyy} -> {release:MM/dd/yyyy}");
+            if (dryRun) continue;
+            issue.ReleaseDate = release;
+            issue.FocDate = release.AddDays(-21);
+            issue.Author = pick.Entry.Writers ?? "";
+            issue.Penciler = pick.Entry.Artists ?? "";
+            foreach (var c in issue.Covers.Where(c => c.Distributor == DistributorArchive.Prh && c.SourceRowKey!.StartsWith("pdf ")))
+            {
+                c.Description = pick.Entry.Description;
+                if (pick.Entry.Price != null) c.Price = pick.Entry.Price.Value;
+                c.SourceFileId = pick.Id;
+                c.SourceRowKey = $"pdf p{pick.Entry.Page}";
+            }
+        }
+        if (!dryRun && found > 0) _db.SaveChanges();
+        trace.AppendLine($"{found} issue(s) {(dryRun ? "to re-date" : "re-dated")}{(manual > 0 ? $", {manual} need a manual look" : "")}.");
+        return trace.ToString();
+    }
+
     private static DateOnly MonthOf(SourceFile f) => DateOnly.ParseExact(f.Period + "-01", "yyyy-MM-dd");
 
     // How many months this PDF's guessed month is off, judged by the books it
