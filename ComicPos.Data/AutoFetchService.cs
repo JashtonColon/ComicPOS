@@ -3723,6 +3723,38 @@ public partial class AutoFetchService : IAutoFetchService
         return trace.ToString();
     }
 
+    // Series created from a PRH PDF before CleanTitle existed got the line
+    // above as part of their name ("32 PGS./RATED T …$3.99 ORDER USING UPC
+    // 7596... STAR WARS: CRIMSON REIGN", 11 found live 2026-12-02). Their
+    // issues and barcodes are right; only the name is fixed: GCD's name for
+    // the series barcode when the downloaded database has it, else the text
+    // after the junk.
+    private string RepairPdfTextSeriesNames(bool dryRun, out int found)
+    {
+        var trace = new System.Text.StringBuilder();
+        trace.AppendLine("8. Series named with PDF text (\"32 PGS./RATED T …$3.99 ORDER USING UPC ...\")");
+        trace.AppendLine(new string('-', 60));
+        found = 0;
+        var suspects = _db.AllSeries.Include(s => s.Issues).ThenInclude(i => i.Covers)
+            .Where(s => s.Name.Contains("PGS") || s.Name.Contains("PAGES") || s.Name.Contains("$") || s.Name.Contains("UPC"))
+            .ToList()
+            .Where(s => PrhPreviewsParser.CleanTitle(s.Name) != s.Name)
+            .ToList();
+        var gcd = suspects.Count > 0 ? GcdDump.Load(null) : null;
+        foreach (var s in suspects)
+        {
+            var upc = s.Issues.Select(VolumeUpcOf).OfType<string>().GroupBy(u => u).OrderByDescending(g => g.Count()).FirstOrDefault()?.Key;
+            var name = (upc != null ? gcd?.SeriesOf(upc)?.Name : null) ?? PrhPreviewsParser.CleanTitle(s.Name);
+            if (name == null) continue;
+            found++;
+            trace.AppendLine($"  #{s.Id} \"{s.Name}\" -> \"{name}\"");
+            if (!dryRun) s.Name = name;
+        }
+        if (!dryRun && found > 0) _db.SaveChanges();
+        trace.AppendLine(found == 0 ? "Nothing to repair." : $"{found} series {(dryRun ? "to rename" : "renamed")}.");
+        return trace.ToString();
+    }
+
     // Imports used to match a series by name alone, so "BATMAN" holds the
     // 2016 run (#106-163, UPC 761941341828) AND the 2025 relaunch (#1-15,
     // UPC 761941391632). Splits each same-named series by its issues'
