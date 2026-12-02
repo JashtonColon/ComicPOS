@@ -239,7 +239,7 @@ public partial class AutoFetchService
         {
             Problem = "Single issues in PRH's PDFs whose series isn't on file (barcode looked up on GCD)",
             Detected = runIssues, Repairable = runIssues,
-            Note = $"{previews.Unknown.Count} run(s), e.g. Magik (2025). Neither PRH nor Lunar has their barcode any more, so Repair looks up each run's series barcode once on GCD (barcode only - your choice), then adds an issue only when PRH's image server confirms it. GCD is slow on purpose (a few seconds per lookup): expect hours the first time; Stop and resume is safe, lookups are kept."
+            Note = $"{previews.Unknown.Count} run(s), e.g. Magik (2025). Neither PRH nor Lunar has their barcode any more, so Repair looks up each run's series barcode once on GCD (barcode only - your choice), then adds an issue only when PRH's image server confirms it. With GCD's downloaded database in {GcdDump.Folder} this takes minutes; without it GCD's website allows about 20 runs an hour (Stop and resume is safe, lookups are kept)."
         });
         trace.AppendLine();
         trace.AppendLine($"Runs with no series on file (first 300 of {previews.Unknown.Count}):");

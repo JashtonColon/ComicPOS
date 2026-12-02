@@ -3353,8 +3353,12 @@ public partial class AutoFetchService : IAutoFetchService
         trace.AppendLine(SplitMergedVolumes(dryRun, out var n5));
         onProgress?.Invoke("6/6 Linking collected editions to their series...");
         trace.AppendLine(LinkCollectedEditions(dryRun, out var n6));
-        onProgress?.Invoke("7/7 Checking each series' start year against its own #1...");
+        onProgress?.Invoke("6b/8 Checking PDF issues against their barcode's on-sale month...");
+        trace.AppendLine(RepairPdfIssueDates(dryRun, out var n6b)); // before 7: a re-dated #1 moves the start year
+        onProgress?.Invoke("7/8 Checking each series' start year against its own #1...");
         trace.AppendLine(RepairStartYears(dryRun, out var n7));
+        onProgress?.Invoke("8/8 Checking for series named with PDF text...");
+        trace.AppendLine(RepairPdfTextSeriesNames(dryRun, out var n8));
 
         if (n0 > 0) result.Added.Add($"{n0} duplicate cover letter(s)");
         if (n1 > 0) result.Added.Add($"{n1} variant-named series");
@@ -3364,7 +3368,9 @@ public partial class AutoFetchService : IAutoFetchService
         if (n4 > 0) result.Added.Add($"{n4} issue(s) with the wrong Cover A");
         if (n5 > 0) result.Added.Add($"{n5} volume(s) split out of a same-named series");
         if (n6 > 0) result.Added.Add($"{n6} collected-edition link(s) to set");
+        if (n6b > 0) result.Added.Add($"{n6b} PDF issue(s) re-dated from their own listing");
         if (n7 > 0) result.Added.Add($"{n7} series start year(s) taken from their own #1");
+        if (n8 > 0) result.Added.Add($"{n8} series renamed from PDF text");
         trace.AppendLine(result.Added.Count == 0 ? "Nothing to repair." : $"{(dryRun ? "Would fix" : "Fixed")}: {string.Join(", ", result.Added)}.");
 
         result.Trace = trace.ToString();
@@ -3720,6 +3726,38 @@ public partial class AutoFetchService : IAutoFetchService
         }
         if (!dryRun && found > 0) _db.SaveChanges();
         trace.AppendLine(found == 0 ? "Nothing to repair." : $"{found} series {(dryRun ? "to re-date" : "re-dated")}.");
+        return trace.ToString();
+    }
+
+    // Series created from a PRH PDF before CleanTitle existed got the line
+    // above as part of their name ("32 PGS./RATED T …$3.99 ORDER USING UPC
+    // 7596... STAR WARS: CRIMSON REIGN", 11 found live 2026-12-02). Their
+    // issues and barcodes are right; only the name is fixed: GCD's name for
+    // the series barcode when the downloaded database has it, else the text
+    // after the junk.
+    private string RepairPdfTextSeriesNames(bool dryRun, out int found)
+    {
+        var trace = new System.Text.StringBuilder();
+        trace.AppendLine("8. Series named with PDF text (\"32 PGS./RATED T …$3.99 ORDER USING UPC ...\")");
+        trace.AppendLine(new string('-', 60));
+        found = 0;
+        var suspects = _db.AllSeries.Include(s => s.Issues).ThenInclude(i => i.Covers)
+            .Where(s => s.Name.Contains("PGS") || s.Name.Contains("PAGES") || s.Name.Contains("$") || s.Name.Contains("UPC"))
+            .ToList()
+            .Where(s => PrhPreviewsParser.CleanTitle(s.Name) != s.Name)
+            .ToList();
+        var gcd = suspects.Count > 0 ? GcdDump.Load(null) : null;
+        foreach (var s in suspects)
+        {
+            var upc = s.Issues.Select(VolumeUpcOf).OfType<string>().GroupBy(u => u).OrderByDescending(g => g.Count()).FirstOrDefault()?.Key;
+            var name = (upc != null ? gcd?.SeriesOf(upc)?.Name : null) ?? PrhPreviewsParser.CleanTitle(s.Name);
+            if (name == null) continue;
+            found++;
+            trace.AppendLine($"  #{s.Id} \"{s.Name}\" -> \"{name}\"");
+            if (!dryRun) s.Name = name;
+        }
+        if (!dryRun && found > 0) _db.SaveChanges();
+        trace.AppendLine(found == 0 ? "Nothing to repair." : $"{found} series {(dryRun ? "to rename" : "renamed")}.");
         return trace.ToString();
     }
 

@@ -69,6 +69,48 @@
     <details><summary class="help-text">Scan details</summary><pre class="log-trace">@_scan.Trace</pre></details>
 }
 
+<h2 style="margin-top:24px">Import from GCD's database (2020 to now)</h2>
+<p class="help-text">
+    Adds every barcoded issue and variant cover in the Grand Comics Database download (comics.org/download, saved in the
+    ComicPos-Data\GCD folder) that went on sale from January 2020 to today and isn't on file yet. Fills gaps only: covers
+    already on file are left alone, and issues on file only get an empty release date, writer or artist filled in.
+    GCD covers show as unverified until a Lunar or PRH file lists them. Cover images come from PRH when it has them.
+    GCD data is CC BY-SA: credit "Grand Comics Database" if any of it is shared outside the store.
+</p>
+<div class="toolbar">
+    <button class="btn-primary btn-sm" disabled="@_busy" @onclick="GcdPreview">1. Preview GCD import</button>
+    @if (_gcdPreview != null && !_busy && !_gcdConfirming)
+    {
+        <button class="btn-primary btn-sm" @onclick="@(() => _gcdConfirming = true)">2. Import</button>
+    }
+    @if (_busy && _running == "gcd")
+    {
+        <button class="btn-ghost btn-sm" @onclick="Stop">Stop after the current item</button>
+    }
+</div>
+@if (_gcdPreview != null)
+{
+    <p><strong>@string.Join("", _gcdPreview.Added)</strong> @(_gcdDone ? "added." : "would be added.")</p>
+}
+@if (_gcdConfirming)
+{
+    <div class="panel" style="margin:12px 0">
+        <p><strong>Import from GCD?</strong> The database is backed up first. Only adds issues and covers that aren't on file and
+           fills empty fields - nothing is overwritten or deleted. Cover images are then fetched from PRH, which can take a
+           while; stopping keeps everything finished, and running Import again continues.</p>
+        <button class="btn-primary btn-sm" @onclick="GcdImport">Yes, import</button>
+        <button class="btn-ghost btn-sm" @onclick="@(() => _gcdConfirming = false)">Cancel</button>
+    </div>
+}
+@if (_gcdResult != null)
+{
+    @if (_gcdResult.Errors.Count > 0)
+    {
+        <details open><summary class="help-text">Errors</summary><pre class="log-trace">@string.Join("\n", _gcdResult.Errors.Take(300))</pre></details>
+    }
+    <details><summary class="help-text">GCD import log</summary><pre class="log-trace">@_gcdResult.Trace</pre></details>
+}
+
 @if (_repairResult != null)
 {
     <h2 style="margin-top:16px">Repair summary</h2>
@@ -90,6 +132,34 @@
     private string? _running;
     private string? _status;
     private CancellationTokenSource? _cts;
+    private AutoFetchResult? _gcdPreview;
+    private AutoFetchResult? _gcdResult;
+    private bool _gcdConfirming;
+    private bool _gcdDone;
+
+    private async Task GcdPreview()
+    {
+        _busy = true; _running = "gcd-preview"; _gcdDone = false; _status = "Previewing the GCD import...";
+        try { _gcdResult = _gcdPreview = await Task.Run(() => RunScoped(a => a.ImportFromGcd(dryRun: true, Progress))); _status = "GCD preview finished."; }
+        catch (Exception ex) { _status = $"GCD preview failed: {ex.Message}"; }
+        finally { _busy = false; _running = null; }
+    }
+
+    private async Task GcdImport()
+    {
+        _gcdConfirming = false;
+        _busy = true; _running = "gcd";
+        _cts = new CancellationTokenSource();
+        var token = _cts.Token;
+        try
+        {
+            _gcdResult = _gcdPreview = await Task.Run(() => RunScoped(a => a.ImportFromGcd(dryRun: false, Progress, token)));
+            _gcdDone = true;
+            _status = token.IsCancellationRequested ? "GCD import stopped - run Import again to continue." : "GCD import finished.";
+        }
+        catch (Exception ex) { _status = $"GCD import failed: {ex.Message}"; }
+        finally { _busy = false; _running = null; }
+    }
 
     private static int Repairable(CatalogScan s) => s.Lines.Sum(l => l.Repairable);
 

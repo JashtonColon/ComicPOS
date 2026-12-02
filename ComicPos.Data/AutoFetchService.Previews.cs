@@ -159,6 +159,7 @@ public partial class AutoFetchService
     public PreviewsPlan BuildPreviewsPlan(StringBuilder trace)
     {
         var pdfs = LoadPreviewsPdfs(trace);
+        var gcd = GcdDump.Load(null); // clean names for series first seen in a PDF
         var series = _db.AllSeries.AsNoTracking().Include(s => s.Issues).ThenInclude(i => i.Covers).ToList()
             .Where(s => !s.Name.Contains("Facsimile", StringComparison.OrdinalIgnoreCase))
             .Select(s =>
@@ -201,21 +202,23 @@ public partial class AutoFetchService
                 var key = upc12 + l.Upc.Substring(12, 3);
                 if (ready.ContainsKey(key) || allBarcodes.Contains($"{key}11") || allBarcodes.Contains(l.Upc)) continue;
                 var release = l.ShipDate is DateOnly d ? (l.ExactDay ? d : FirstWednesday(d)) : FirstWednesday(MonthOf(file));
-                var entry = new PreviewsEntry(l.Title ?? "", n, null, l.Page, l.Writers, null, null, l.Price, l.Description);
+                var title = PrhPreviewsParser.CleanTitle(l.Title); // older parse caches hold uncleaned titles
+                var named = gcd?.SeriesOf(upc12);
+                var entry = new PreviewsEntry(title ?? "", n, null, l.Page, l.Writers, null, null, l.Price, l.Description);
                 if (byUpc.TryGetValue(upc12, out var on))
                 {
                     if (on.Numbers.Contains(n)) continue;
                     ready[key] = new PreviewsCandidate(on.Series.Id, on.Series.Name, on.Series.StartYear, entry, file.Id, release, upc12, on.Publisher ?? publisher, true);
                 }
-                else if (l.Title != null && unbarcoded.TryGetValue(NameKey(l.Title), out var bare))
+                else if ((named?.Name ?? title) is string nm && unbarcoded.TryGetValue(NameKey(nm), out var bare))
                 {
                     if (bare.Numbers.Contains(n)) continue;
                     ready[key] = new PreviewsCandidate(bare.Series.Id, bare.Series.Name, bare.Series.StartYear, entry, file.Id, release, upc12, bare.Publisher ?? publisher, true);
                 }
-                else if (l.Title != null)
+                else if ((named?.Name ?? title) is string name)
                 {
                     newSeries.Add(upc12);
-                    ready[key] = new PreviewsCandidate(0, l.Title, release.Year, entry, file.Id, release, upc12, publisher, true);
+                    ready[key] = new PreviewsCandidate(0, name, named?.Year ?? release.Year, entry, file.Id, release, upc12, publisher, true);
                 }
                 else noSeries++;
                 printed++;
@@ -318,6 +321,11 @@ public partial class AutoFetchService
         catch { cache = new(); }
         void Save() { try { Directory.CreateDirectory(Path.GetDirectoryName(GcdUpcCachePath)!); File.WriteAllText(GcdUpcCachePath, JsonSerializer.Serialize(cache)); } catch { } }
 
+        // GCD's downloaded database, when there is one, answers every run at
+        // once; the website (rate-limited) is only the fallback without it.
+        var dump = GcdDump.Load(onProgress);
+        trace.AppendLine(dump != null ? $"  GCD: using the downloaded database in {GcdDump.Folder}" : "  GCD: no downloaded database - asking GCD's website (about 20 runs an hour)");
+
         var ready = new List<PreviewsCandidate>();
         int looked = 0, found = 0, done = 0, failedInRow = 0;
         foreach (var run in runs.OrderBy(r => r.Title))
@@ -325,12 +333,24 @@ public partial class AutoFetchService
             if (cancel.IsCancellationRequested) break;
             done++;
             var key = $"{run.Key}|{run.MinIssue:0}|{run.MinMonth:yyyy-MM}";
-            if (!cache.TryGetValue(key, out var hit) || (hit.Upc12 == null && hit.CheckedAt < DateTime.Now.AddDays(-30)))
+            // The run began no later than its lowest listed issue's month,
+            // and at most one issue a month before it (plus a year of slack).
+            // GCD dates a run by its #1's cover date, a few months after the
+            // listing - never a year: "+1 year" let a 2022-06 Hellfire Gala
+            // listing take the 2023 Gala's barcode (live, 2026-12-02).
+            var to = run.MinMonth.AddMonths(6).Year;
+            var from = run.MinMonth.AddMonths(-(int)(run.MinIssue - 1)).Year - 1;
+            GcdUpcHit hit;
+            if (dump != null)
             {
-                // The run began no later than its lowest listed issue's month,
-                // and at most one issue a month before it (plus a year of slack).
-                var to = run.MinMonth.Year + 1; // GCD dates a run by cover date, often a year after it shipped
-                var from = run.MinMonth.AddMonths(-(int)(run.MinIssue - 1)).Year - 1;
+                if (done % 50 == 0) onProgress?.Invoke($"GCD database: run {done}/{runs.Count}...");
+                var d = dump.Find(run.Title, from, to, run.MinIssue, run.MinMonth); // instant, so not cached
+                hit = new GcdUpcHit(d?.Upc12, d?.GcdName, d?.YearBegan ?? 0, DateTime.Now);
+            }
+            else if (cache.TryGetValue(key, out var cached) && !(cached.Upc12 == null && cached.CheckedAt < DateTime.Now.AddDays(-30)))
+                hit = cached;
+            else
+            {
                 onProgress?.Invoke($"GCD barcode lookup {done}/{runs.Count}: {run.Title} #{run.MinIssue:0}...");
                 try
                 {
@@ -338,6 +358,11 @@ public partial class AutoFetchService
                     hit = new GcdUpcHit(r?.Upc12, r?.GcdName, r?.YearBegan ?? 0, DateTime.Now);
                     cache[key] = hit; looked++;
                     if (looked % 10 == 0) Save();
+                }
+                catch (GcdRateLimitedException ex)
+                {
+                    result.Errors.Add($"{ex.Message} - run Repair again then to continue (lookups so far are kept). Or download GCD's database (comics.org/download, SQLite) into {GcdDump.Folder} to skip the wait.");
+                    break;
                 }
                 catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException or JsonException)
                 {
@@ -368,14 +393,80 @@ public partial class AutoFetchService
         return OnePerIssue(ready);
     }
 
-    // A launch teased 9+ months early is a one-issue run of its own, and GCD
-    // gives it the same series barcode as the real run. Keep the latest
-    // listing per issue - the real solicitation, not the teaser.
+    // An issue listed twice under one series barcode: a launch teased 9+
+    // months early, or a #1 listed again later (YFNS #1 re-listed 2025-09,
+    // after #2 - live, 2026-12-02). Keep the listing that fits between the
+    // issues listed only once; the latest if none or several fit.
     internal static List<PreviewsCandidate> OnePerIssue(List<PreviewsCandidate> ready) =>
-        ready.GroupBy(c => (c.Upc12, c.Entry.IssueNumber)).Select(g => g.MaxBy(c => c.Release)!).ToList();
+        ready.GroupBy(c => c.Upc12).SelectMany(series =>
+        {
+            var byIssue = series.GroupBy(c => c.Entry.IssueNumber).ToList();
+            var known = byIssue.Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.Single().Release);
+            return byIssue.Select(g => (g.Where(c => FitsRun(known, g.Key, c.Release)).MaxBy(c => c.Release) ?? g.MaxBy(c => c.Release))!);
+        }).ToList();
 
     private static string NameKey(string name) =>
         SeriesNameKey.Normalize(Regex.Replace(name, @"^THE\s+", "", RegexOptions.IgnoreCase)).ToUpperInvariant();
+
+    // Repair for issues added before GcdDump.Find checked on-sale months
+    // (2026-12-02 Repair: 74 issues): a same-named run's listing gave them
+    // its date, writer and description - Deadpool (2022) #1 dated 2024. Their
+    // barcode and covers are right. Each is re-dated from the PDF listing of
+    // that issue whose month matches GCD's on-sale month for the barcode; GCD
+    // only picks the listing, everything written comes from the PDF.
+    private string RepairPdfIssueDates(bool dryRun, out int found)
+    {
+        var trace = new StringBuilder();
+        trace.AppendLine("6b. PDF issues dated from another volume's listing");
+        trace.AppendLine(new string('-', 60));
+        found = 0;
+        var gcd = GcdDump.Load(null);
+        if (gcd == null) { trace.AppendLine("No GCD database downloaded - skipped."); return trace.ToString(); }
+        static int Months(DateOnly a, DateOnly b) => (b.Year - a.Year) * 12 + b.Month - a.Month;
+
+        var wrong = _db.Issues.Include(i => i.Series).Include(i => i.Covers)
+            .Where(i => i.ReleaseDate != null && i.Covers.Any(c => c.Distributor == DistributorArchive.Prh && c.SourceRowKey!.StartsWith("pdf ")))
+            .ToList()
+            .Select(i => (Issue: i, OnSale: VolumeUpcOf(i) is string u && gcd.SeriesOf(u)?.Issues.GetValueOrDefault((int)i.IssueNumber) is DateOnly d ? d : (DateOnly?)null))
+            .Where(x => x.OnSale is DateOnly d && Months(d, x.Issue.ReleaseDate!.Value) is < -4 or > 2) // same window as OnSaleAround
+            .ToList();
+        if (wrong.Count == 0) { trace.AppendLine("Nothing to repair."); return trace.ToString(); }
+
+        var listings = LoadPreviewsPdfs(trace)
+            .SelectMany(p => p.Pdf.Entries.Select(e => (Key: GcdService.SeriesKey(e.SeriesName), e.IssueNumber, Entry: e, p.File.Id, Month: MonthOf(p.File))))
+            .ToLookup(l => (l.Key, l.IssueNumber));
+        int manual = 0;
+        foreach (var (issue, onSale) in wrong)
+        {
+            var d = onSale!.Value;
+            var pick = listings[(GcdService.SeriesKey(issue.Series!.Name), issue.IssueNumber)]
+                .Where(l => Months(d, l.Month) is >= -4 and <= 2).OrderBy(l => Math.Abs(Months(d, l.Month))).FirstOrDefault();
+            if (pick.Entry == null)
+            {
+                manual++;
+                trace.AppendLine($"  {issue.Series.Name} #{issue.IssueNumber:0}: on file {issue.ReleaseDate:MM/yyyy}, barcode's issue went on sale {d:MM/yyyy}; no PDF listing that month - needs a manual look");
+                continue;
+            }
+            found++;
+            var release = FirstWednesday(pick.Month);
+            trace.AppendLine($"  {issue.Series.Name} (#{issue.SeriesId}) #{issue.IssueNumber:0}: {issue.ReleaseDate:MM/dd/yyyy} -> {release:MM/dd/yyyy}");
+            if (dryRun) continue;
+            issue.ReleaseDate = release;
+            issue.FocDate = release.AddDays(-21);
+            issue.Author = pick.Entry.Writers ?? "";
+            issue.Penciler = pick.Entry.Artists ?? "";
+            foreach (var c in issue.Covers.Where(c => c.Distributor == DistributorArchive.Prh && c.SourceRowKey!.StartsWith("pdf ")))
+            {
+                c.Description = pick.Entry.Description;
+                if (pick.Entry.Price != null) c.Price = pick.Entry.Price.Value;
+                c.SourceFileId = pick.Id;
+                c.SourceRowKey = $"pdf p{pick.Entry.Page}";
+            }
+        }
+        if (!dryRun && found > 0) _db.SaveChanges();
+        trace.AppendLine($"{found} issue(s) {(dryRun ? "to re-date" : "re-dated")}{(manual > 0 ? $", {manual} need a manual look" : "")}.");
+        return trace.ToString();
+    }
 
     private static DateOnly MonthOf(SourceFile f) => DateOnly.ParseExact(f.Period + "-01", "yyyy-MM-dd");
 
