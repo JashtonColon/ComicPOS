@@ -146,6 +146,12 @@ public class ComicListEntry
     // for every other source, which keeps using the existing name-based
     // guess exactly as before.
     public IssueType? TypeHint { get; set; }
+
+    // Traceability, set only by the Lunar/PRH imports - copied onto the Cover
+    // this entry creates (see Cover.Distributor/SourceFileId/SourceRowKey).
+    public string? Distributor { get; set; }
+    public int? SourceFileId { get; set; }
+    public string? SourceRowKey { get; set; }
 }
 
 // One Metron-listed variant cover for an issue - see ComicListEntry.

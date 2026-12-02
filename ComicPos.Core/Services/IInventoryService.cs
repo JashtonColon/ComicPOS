@@ -8,8 +8,19 @@ public interface IInventoryService
     List<Issue> SearchIssues(string text);
     List<string> GetAllSeriesNames();
     List<Issue> GetIssuesForSeries(string seriesName, IssueType type);
+
+    // Series Browse, by series Id (two volumes can share a name - "BATMAN"
+    // 2016 run and 2025 relaunch). Single issues of that series only.
+    List<Issue> GetSingleIssuesForSeries(int seriesId);
+    // Its collected editions: trades filed in the series itself plus every
+    // collected-edition series linked to it (Series.CollectsSeriesId).
+    List<Issue> GetCollectedEditionsForSeries(int seriesId);
     List<Series> GetAllSeriesForDisplay();
     List<Series> SearchSeriesForDisplay(string text);
+    // Series Browse's top-level list: real series only. A trade linked to its
+    // run (CollectsSeriesId) lives under that run's Collected Editions tab; an
+    // unlinked trade-only series shows up only when searched for by name.
+    List<Series> SearchSeriesForBrowse(string text);
 
     // Added 2026-11-24, user feedback: "i dont think anything should be in
     // the inventory until we add it ourself" - the plain

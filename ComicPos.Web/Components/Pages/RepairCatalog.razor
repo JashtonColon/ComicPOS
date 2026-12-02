@@ -1,0 +1,137 @@
+@* Repair Catalog (2026-12-01): scan -> preview -> confirm -> repair -> verify,
+   all against the local Lunar/PRH archive (AutoFetchService.Archive.cs).
+   Scan is read-only. Repair backs the database up first, only adds/links/
+   corrects (never deletes publications), and is resumable: everything it
+   finishes is saved as it goes, so running it again just continues. *@
+@page "/repair-catalog"
+@using ComicPos.Core.Services
+@inject IServiceScopeFactory ScopeFactory
+@rendermode InteractiveServer
+@implements IDisposable
+
+<PageTitle>Repair Catalog - Comic POS</PageTitle>
+
+<div class="page-header">
+    <h1>Repair Catalog</h1>
+</div>
+
+<p class="help-text">
+    Compares the catalog against every Lunar and PRH file in the local archive. Missing issues, missing covers,
+    source links, late release dates, duplicate cover letters and collected-edition links are fixed from those
+    archived files. Something neither distributor supplies is reported, never invented.
+</p>
+
+<div class="toolbar">
+    <button class="btn-primary btn-sm" disabled="@_busy" @onclick="Scan">1. Scan</button>
+    @if (_scan != null && !_busy && !_confirming)
+    {
+        <button class="btn-primary btn-sm" disabled="@(Repairable(_scan) == 0)" @onclick="@(() => _confirming = true)">2. Repair @Repairable(_scan) item(s)</button>
+    }
+    @if (_busy && _running == "repair")
+    {
+        <button class="btn-ghost btn-sm" @onclick="Stop">Stop after the current item</button>
+    }
+    @if (_status != null) { <span class="help-text">@_status</span> }
+</div>
+
+@if (_confirming && _scan != null)
+{
+    <div class="panel" style="margin:12px 0">
+        <p><strong>Repair @Repairable(_scan) item(s)?</strong> The database is backed up first (restorable from Settings &gt; Backups).
+           Issues and covers are only added, linked or corrected - nothing is deleted except exact duplicate cover rows
+           with no stock or sales. Cover images are downloaded only when they aren't already in the archive.
+           Stopping part-way keeps everything finished so far; run Repair again to continue.</p>
+        <button class="btn-primary btn-sm" @onclick="Repair">Yes, repair</button>
+        <button class="btn-ghost btn-sm" @onclick="@(() => _confirming = false)">Cancel</button>
+    </div>
+}
+
+@if (_scan != null)
+{
+    <h2 style="margin-top:16px">@(_before != null ? "After repair (verified by a fresh scan)" : $"Scan of {_scan.At:MMM d, h:mm tt}")</h2>
+    <table class="pos-table">
+        <thead>
+            <tr><th>Problem</th>@if (_before != null) {<th style="text-align:right">Before</th>}<th style="text-align:right">Detected</th><th style="text-align:right">Repairable</th><th>Notes</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var line in _scan.Lines)
+            {
+                <tr>
+                    <td>@line.Problem</td>
+                    @if (_before != null) {<td style="text-align:right">@(_before.Lines.FirstOrDefault(b => b.Problem == line.Problem)?.Detected.ToString() ?? "-")</td>}
+                    <td style="text-align:right">@line.Detected</td>
+                    <td style="text-align:right">@line.Repairable</td>
+                    <td class="help-text">@line.Note</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <details><summary class="help-text">Scan details</summary><pre class="log-trace">@_scan.Trace</pre></details>
+}
+
+@if (_repairResult != null)
+{
+    <h2 style="margin-top:16px">Repair summary</h2>
+    <p>@_repairResult.NewIssuesAdded issue(s) added, @_repairResult.CoverVariantsAdded cover(s) added, @_repairResult.CoversBackfilled cover image(s) recovered,
+       @_repairResult.Errors.Count error(s). The full log is saved in the archive's History folder.</p>
+    @if (_repairResult.Errors.Count > 0)
+    {
+        <details open><summary class="help-text">Errors</summary><pre class="log-trace">@string.Join("\n", _repairResult.Errors.Take(300))</pre></details>
+    }
+    <details><summary class="help-text">Repair log</summary><pre class="log-trace">@_repairResult.Trace</pre></details>
+}
+
+@code {
+    private CatalogScan? _scan;
+    private CatalogScan? _before;
+    private AutoFetchResult? _repairResult;
+    private bool _busy;
+    private bool _confirming;
+    private string? _running;
+    private string? _status;
+    private CancellationTokenSource? _cts;
+
+    private static int Repairable(CatalogScan s) => s.Lines.Sum(l => l.Repairable);
+
+    private void Progress(string line) => InvokeAsync(() => { _status = line; StateHasChanged(); });
+
+    private async Task Scan()
+    {
+        _busy = true; _running = "scan"; _before = null; _repairResult = null; _status = "Scanning...";
+        try { _scan = await Task.Run(() => RunScoped(a => a.ScanCatalog(Progress))); _status = "Scan finished."; }
+        catch (Exception ex) { _status = $"Scan failed: {ex.Message}"; }
+        finally { _busy = false; _running = null; }
+    }
+
+    private async Task Repair()
+    {
+        _confirming = false;
+        _busy = true; _running = "repair";
+        _cts = new CancellationTokenSource();
+        var token = _cts.Token;
+        try
+        {
+            _before = _scan;
+            _repairResult = await Task.Run(() => RunScoped(a => a.RepairCatalog(Progress, token)));
+            _status = "Verifying with a fresh scan...";
+            _running = "verify";
+            _scan = await Task.Run(() => RunScoped(a => a.ScanCatalog(Progress)));
+            _status = "Repair finished and verified.";
+        }
+        catch (Exception ex) { _status = $"Repair failed: {ex.Message}"; }
+        finally { _busy = false; _running = null; }
+    }
+
+    private void Stop() { _cts?.Cancel(); _status = "Stopping after the current item..."; }
+
+    // Own DI scope (and so its own DbContext) per run - same reason as the
+    // long-running buttons on New Books: the page's circuit scope must not be
+    // shared with a background thread.
+    private T RunScoped<T>(Func<IAutoFetchService, T> run)
+    {
+        using var scope = ScopeFactory.CreateScope();
+        return run(scope.ServiceProvider.GetRequiredService<IAutoFetchService>());
+    }
+
+    public void Dispose() => _cts?.Cancel();
+}

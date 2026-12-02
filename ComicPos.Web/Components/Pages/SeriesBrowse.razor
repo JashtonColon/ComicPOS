@@ -16,6 +16,7 @@
 @using ComicPos.Core.Models
 @using ComicPos.Core.Services
 @inject IInventoryService InventoryService
+@inject IJSRuntime JS
 @rendermode InteractiveServer
 
 <PageTitle>Series Browse - Comic POS</PageTitle>
@@ -29,14 +30,14 @@
 </div>
 
 <div class="breadcrumb">
-    @if (_selectedSeriesName != null)
+    @if (_selected != null)
     {
         <button class="btn-ghost btn-sm" @onclick="GoBackToSeriesList">&larr; Back</button>
     }
-    <h1>@(_selectedSeriesName ?? "All Series")</h1>
+    <h1>@(_selected == null ? "All Series" : $"{_selected.Name} ({_selected.StartYear})")</h1>
 </div>
 
-@if (_selectedSeriesName == null)
+@if (_selected == null)
 {
     @if (_seriesRows.Count == 0)
     {
@@ -47,7 +48,7 @@
         <div class="list-rows">
             @foreach (var s in _seriesRows)
             {
-                <div class="list-row" style="cursor:pointer" @onclick="@(() => SelectSeries(s.Name))">
+                <div class="list-row" style="cursor:pointer" @onclick="@(() => OpenSeries(s))">
                     <div class="list-row-main">
                         <span class="list-row-title">@s.Name</span>
                         <span class="list-row-sub">@s.StartYear</span>
@@ -59,26 +60,36 @@
 }
 else
 {
+    @* Collected editions live in their own series rows (a trade is its own
+       product); Series.CollectsSeriesId is what puts them here - see
+       AutoFetchService.LinkCollectedEditions for how that's decided.
+       (The GCD "Fill Missing Issues" button was removed 2026-12-01: Lunar
+       and PRH are the only catalog sources. Repair Catalog reports gaps
+       neither distributor supplies.) *@
+    <div class="month-pills">
+        <button class="month-pill @(!_showCollected ? "active" : "")" @onclick="@(() => _showCollected = false)">Single Issues (@_singles.Count)</button>
+        <button class="month-pill @(_showCollected ? "active" : "")" @onclick="@(() => _showCollected = true)">Collected Editions (@_collected.Count)</button>
+    </div>
     @if (_issueRows.Count == 0)
     {
-        <p class="empty-state">No issues on file for this series yet.</p>
+        <p class="empty-state">@(_showCollected ? "No collected editions linked to this series yet." : "No single issues on file for this series yet.")</p>
     }
     else
     {
         <table class="pos-table">
             <thead>
-                <tr><th></th><th>Issue #</th><th>Type</th><th>Publisher</th><th>Release Date</th><th>FOC Date</th><th>Price</th><th>Stock</th></tr>
+                <tr><th></th><th>@(_showCollected ? "Title" : "Issue #")</th><th>Type</th><th>Publisher</th><th>Release Date</th><th>FOC Date</th><th>Price</th><th>Stock</th></tr>
             </thead>
             <tbody>
                 @foreach (var issue in _issueRows)
                 {
-                    var primaryCover = issue.Covers.OrderBy(c => c.CoverLetter).FirstOrDefault();
+                    var primaryCover = ComicPos.Core.CoverLabel.Ordered(issue.Covers).OrderBy(c => !HasImage(c)).FirstOrDefault(); @* main cover first, but never hide a real picture behind an imageless stand-in *@
                     <tr style="cursor:pointer" @onclick="@(() => OpenDetail(issue))">
                         <td>
                             <img class="cover-thumb-detail" src="@(HasImage(primaryCover) ? $"/api/cover-image/{primaryCover!.Id}" : "/img/no-cover.svg")"
                                  alt="cover" onerror="this.onerror=null;this.src='/img/no-cover.svg';" />
                         </td>
-                        <td>@issue.IssueNumber.ToString("0.##")</td>
+                        <td>@(_showCollected ? issue.Series.Name : issue.IssueNumber.ToString("0.##"))</td>
                         <td>@(issue.Type == IssueType.CollectedEdition ? "Collected Edition" : "Single Issue")</td>
                         <td>@issue.Publisher</td>
                         <td>@(issue.ReleaseDate?.ToString("MM/dd/yyyy") ?? "—")</td>
@@ -96,9 +107,12 @@ else
 
 @code {
     private string _search = "";
-    private string? _selectedSeriesName;
+    private Series? _selected;
+    private List<Issue> _singles = new();
+    private List<Issue> _collected = new();
+    private bool _showCollected;
     private List<Series> _seriesRows = new();
-    private List<Issue> _issueRows = new();
+    private List<Issue> _issueRows => _showCollected ? _collected : _singles;
 
     private bool _showDetail;
     private Issue? _detailIssue;
@@ -113,26 +127,51 @@ else
 
     private void LoadSeriesList()
     {
-        _selectedSeriesName = null;
-        _issueRows = new();
+        _selected = null;
+        _singles = new();
+        _collected = new();
         // Alphabetical - neither SearchSeriesForDisplay nor the DB itself
         // guarantees an order, and a full-catalog browse page is exactly
         // where that matters most for actually finding something.
-        _seriesRows = InventoryService.SearchSeriesForDisplay(_search).OrderBy(s => s.Name).ToList();
+        _seriesRows = InventoryService.SearchSeriesForBrowse(_search).OrderBy(s => s.Name).ToList();
     }
 
-    private void GoBackToSeriesList() => LoadSeriesList();
+    // The list and the series view are the same page (no navigation), so the
+    // browser keeps its scroll offset across the swap: a series opened from far
+    // down the list used to open halfway down. Scroll to top on open, and put
+    // the list back where it was on Back. Applied after render, once the new
+    // content exists.
+    private double _listScrollY;
+    private double? _scrollAfterRender;
 
-    private void SelectSeries(string seriesName)
+    private async Task OpenSeries(Series series)
     {
-        _selectedSeriesName = seriesName;
-        // Both types together, sorted by issue number - unlike Inventory's
-        // drill-down, there's no separate "choose type" stop here: a
-        // series browse is meant to show everything for that series in
-        // one place, with Type called out as its own column instead.
-        var single = InventoryService.GetIssuesForSeries(seriesName, IssueType.SingleIssue);
-        var collected = InventoryService.GetIssuesForSeries(seriesName, IssueType.CollectedEdition);
-        _issueRows = single.Concat(collected).OrderBy(i => i.IssueNumber).ToList();
+        try { _listScrollY = await JS.InvokeAsync<double>("eval", "window.scrollY"); } catch { _listScrollY = 0; }
+        SelectSeries(series);
+        _scrollAfterRender = 0;
+    }
+
+    private void GoBackToSeriesList()
+    {
+        LoadSeriesList();
+        _scrollAfterRender = _listScrollY;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_scrollAfterRender is not double y) return;
+        _scrollAfterRender = null;
+        try { await JS.InvokeVoidAsync("window.scrollTo", 0, y); } catch { /* best effort */ }
+    }
+
+    // By Id, not name: two volumes can share one ("BATMAN" 2016 and 2025).
+    private void SelectSeries(Series series)
+    {
+        _selected = series;
+        _singles = InventoryService.GetSingleIssuesForSeries(series.Id).OrderBy(i => i.IssueNumber).ToList();
+        _collected = InventoryService.GetCollectedEditionsForSeries(series.Id).OrderBy(i => i.ReleaseDate).ToList();
+        // A trade-only series (e.g. "Absolute Batman Vol. 1: The Zoo") opens on its trades.
+        _showCollected = _singles.Count == 0 && _collected.Count > 0;
     }
 
     private void OpenDetail(Issue issue)
@@ -142,5 +181,5 @@ else
     }
 
     private static bool HasImage(Cover? cover) =>
-        cover != null && !string.IsNullOrWhiteSpace(cover.CoverImagePath) && File.Exists(cover.CoverImagePath);
+        cover != null && !string.IsNullOrWhiteSpace(cover.CoverImagePath); // no File.Exists: a stale path here hid every cover after Repair - see NewBooks.ThumbnailSrc
 }

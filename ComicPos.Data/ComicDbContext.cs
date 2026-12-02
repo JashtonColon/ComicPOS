@@ -15,11 +15,11 @@ public class ComicDbContext : DbContext
     public DbSet<IssueHold> IssueHolds { get; set; } = null!;
     public DbSet<Worker> Workers { get; set; } = null!;
     public DbSet<StoreCreditTransaction> StoreCreditTransactions { get; set; } = null!;
+    public DbSet<SourceFile> SourceFiles { get; set; } = null!;
 
     protected override void OnConfiguring(DbContextOptionsBuilder options)
     {
-        var folder = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var dbPath = Path.Combine(folder, "ComicPos", "comic_pos.db");
+        var dbPath = Path.Combine(ComicPos.Core.ComicPosPaths.DataFolder, "comic_pos.db");
 
         Directory.CreateDirectory(Path.GetDirectoryName(dbPath)!);
 
@@ -31,5 +31,14 @@ public class ComicDbContext : DbContext
         modelBuilder.Entity<Cover>()
             .HasIndex(c => c.Barcode)
             .IsUnique();
+        modelBuilder.Entity<Cover>().HasIndex(c => c.SourceRowKey);
+        modelBuilder.Entity<Cover>()
+            .HasOne(c => c.SourceFile).WithMany()
+            .HasForeignKey(c => c.SourceFileId)
+            .OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<Issue>().HasIndex(i => new { i.SeriesId, i.IssueNumber });
+        // Same period + same bytes = same file; a changed re-download is a new version row.
+        modelBuilder.Entity<SourceFile>().HasIndex(f => new { f.Distributor, f.Period, f.Sha256 }).IsUnique();
+        modelBuilder.Entity<SourceFile>().HasIndex(f => f.Sha256);
     }
 }

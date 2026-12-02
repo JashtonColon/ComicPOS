@@ -49,7 +49,13 @@ public static class PrhTitleParser
     public static void ApplyTitle(PrhCatalogRow row, string rawTitle)
     {
         row.RawTitle = rawTitle;
-        var title = rawTitle;
+
+        // Same rule as Lunar (shared regex): "AMAZING SPIDER-MAN #14
+        // FACSIMILE EDITION" is a reprint of the 1964 issue, so it gets its
+        // own "(Facsimile Edition)" series instead of landing as a cover on
+        // the current volume's #14.
+        var isFacsimile = LunarTitleParser.FacsimileMarker.IsMatch(rawTitle);
+        var title = isFacsimile ? Regex.Replace(LunarTitleParser.FacsimileMarker.Replace(rawTitle, " "), @"\s+", " ").Trim() : rawTitle;
 
         // PRH's own distribution-channel tag ("[DM Only]", "[Marvel
         // Compact]", "[Marvel Brick 1]", "[New Printing 2, DM Only]") -
@@ -85,6 +91,13 @@ public static class PrhTitleParser
                 row.SeriesName = title.Substring(0, oneShotMatch.Index).Trim();
                 remainder = title.Substring(oneShotMatch.Index + oneShotMatch.Length);
             }
+            else if (CoverSuffix.TrySplit(title, out var name, out var letter, out var rest))
+            {
+                // "Godzilla Rivals Vs. Gigan Variant A (Su)" - see CoverSuffix.
+                row.SeriesName = name;
+                row.CoverLetter = letter;
+                remainder = rest;
+            }
             else
             {
                 row.SeriesName = title.Trim();
@@ -95,6 +108,7 @@ public static class PrhTitleParser
         row.SeriesName = TrailingIssueWord.Replace(row.SeriesName ?? "", "").Trim(' ', '-', ':');
         if (string.IsNullOrWhiteSpace(row.SeriesName))
             row.SeriesName = title.Trim();
+        row.SeriesName = LunarTitleParser.ApplyFacsimileSuffix(row.SeriesName, isFacsimile);
 
         var coverMatch = CoverLetterMarker.Match(remainder);
         if (coverMatch.Success)

@@ -125,6 +125,7 @@ public static class LunarDistributionParser
 
             var upc = GetText(xlRow, "UPC");
             var productCode = GetText(xlRow, "ProductCode");
+            row.ProductCode = productCode.Length > 0 ? productCode : null;
             row.Upc = !string.IsNullOrWhiteSpace(upc) ? upc
                 : !string.IsNullOrWhiteSpace(productCode) ? $"LUN-{productCode}"
                 : null;

@@ -68,7 +68,7 @@ public static class LunarTitleParser
     // series. Same collision class TryLinkAsCollectedEdition's TP/HC/
     // Omnibus suffix already guards against for collected editions; same
     // fix applied here - see ApplyTitle for where this gets folded in.
-    private static readonly Regex FacsimileMarker = new(@"\bFACSIMILE(?:\s+EDITION)?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    internal static readonly Regex FacsimileMarker = new(@"\bFACSIMILE(?:\s+EDITION)?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     // Trailing rating/format tags Lunar/Diamond-style catalogs commonly
     // append (mature-readers, adults-only, etc.) - cosmetic only, so
@@ -98,8 +98,19 @@ public static class LunarTitleParser
             // drop (see the class comment above). The whole title is the
             // "series" name and there's no real issue number to carry, so
             // a single placeholder 1 stands in - same as ComicListService.
-            row.SeriesName = ApplyFacsimileSuffix(title.Trim(), isFacsimile);
+            // Pull "CVR B ARTIST VAR" off first - see CoverSuffix for why.
             row.IssueNumber = 1f;
+            if (CoverSuffix.TrySplit(title, out var name, out var letter, out var rest))
+            {
+                row.SeriesName = ApplyFacsimileSuffix(name, isFacsimile);
+                row.CoverLetter = letter;
+                rest = Regex.Replace(TrailingTagMarker.Replace(rest, " "), @"\s+", " ").Trim(' ', '-', ',');
+                if (rest.Length > 0) row.VariantText = rest;
+            }
+            else
+            {
+                row.SeriesName = ApplyFacsimileSuffix(title.Trim(), isFacsimile);
+            }
             return;
         }
 
@@ -153,7 +164,7 @@ public static class LunarTitleParser
     // "#N" and "no #N" paths - see FacsimileMarker's own doc comment for
     // why this gets its own distinct series rather than merging into
     // whatever ongoing series happens to share the same bare name.
-    private static string ApplyFacsimileSuffix(string seriesName, bool isFacsimile) =>
+    internal static string ApplyFacsimileSuffix(string seriesName, bool isFacsimile) =>
         isFacsimile ? $"{seriesName} (Facsimile Edition)" : seriesName;
 
     private static string OrdinalSuffix(string digits)

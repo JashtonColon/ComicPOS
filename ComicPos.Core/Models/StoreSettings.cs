@@ -25,6 +25,10 @@ public class StoreSettings
     // for brand-new series launches. Blank/null = no filter, include all.
     public string? TrackedPublishers { get; set; }
 
+    // Where the Lunar/PRH distributor archive lives (source XLSX files and
+    // per-series cover folders). Blank = DistributorArchive next to the database.
+    public string? ArchiveFolder { get; set; }
+
     // Free account at metron.cloud - a cover-art source (see
     // MetronService) tried during Re-scan Existing for every issue still
     // missing a cover, ahead of GCD (GCD runs as the fallback when Metron
