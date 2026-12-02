@@ -105,6 +105,64 @@ public class PreviewsGcdCandidateTests
         Assert.Equal(2, kept.Count);
         Assert.Equal(new DateOnly(2025, 1, 1), kept.Single(c => c.Entry.IssueNumber == 1).Release);
     }
+
+    [Fact]
+    public void ALaterRelistingDoesNotDateTheIssue()
+    {
+        // YFNS #1 solicited 2024-12, listed again 2025-09; #2 ships 2025-01.
+        var kept = AutoFetchService.OnePerIssue(new() { C(1, 2024, 12), C(1, 2025, 9), C(2, 2025, 1) });
+        Assert.Equal(new DateOnly(2024, 12, 1), kept.Single(c => c.Entry.IssueNumber == 1).Release);
+    }
+}
+
+public class GcdDumpTests
+{
+    private static DateOnly M(int y, int m) => new(y, m, 1);
+    private static readonly GcdDump Dump = GcdDump.From(new()
+    {
+        new("Magik", 2025, "759606210343", new() { [1] = M(2025, 1), [2] = M(2025, 2), [3] = null }),
+        new("Magik", 2023, "759606999999", new() { [5] = null }),
+        new("Magik", 1983, "071486022337", new() { [1] = M(1983, 11) }),
+        new("Deadpool", 2023, "759606200894", new() { [1] = M(2022, 11), [2] = M(2022, 12) }),
+    });
+
+    [Fact]
+    public void FindsTheRunThatBeganInTheWindow() =>
+        Assert.Equal("759606210343", Dump.Find("MAGIK", 2024, 2026, 1, M(2025, 1))?.Upc12);
+
+    [Fact]
+    public void PrefersTheRunThatHasThisIssuesBarcode() =>
+        Assert.Equal("759606999999", Dump.Find("MAGIK", 2022, 2026, 5, M(2023, 9))?.Upc12);
+
+    [Fact]
+    public void NothingOutsideTheWindow() =>
+        Assert.Null(Dump.Find("MAGIK", 1990, 2020, 1, M(2025, 1)));
+
+    // The live bug: 2024 DEADPOOL listings took the 2022 run's barcode
+    // because GCD has no barcodes for the 2024 volume.
+    [Fact]
+    public void NotARunThatWasOnSaleAtAnotherTime() =>
+        Assert.Null(Dump.Find("DEADPOOL", 2023, 2024, 1, M(2024, 4)));
+
+    [Theory]
+    [InlineData("4.99 USD", "4.99")]
+    [InlineData("6.49 CAD; 4.99 USD", "4.99")]
+    [InlineData("3.99 GBP", null)]
+    [InlineData(null, null)]
+    public void ReadsTheUsPrice(string? gcd, string? price) =>
+        Assert.Equal(price == null ? null : decimal.Parse(price, System.Globalization.CultureInfo.InvariantCulture), GcdDump.Price(gcd));
+
+    [Theory]
+    [InlineData("2022-11-02", "2022-11-02")]
+    [InlineData("2022-11-00", "2022-11-02")] // month only: its first Wednesday
+    [InlineData("2022-11", "2022-11-02")]
+    [InlineData("", null)]
+    public void ReadsAnOnSaleDate(string gcd, string? day) =>
+        Assert.Equal(day == null ? null : DateOnly.Parse(day), GcdDump.Day(gcd));
+
+    [Fact]
+    public void ANeighboursDateCountsWhenTheIssueHasNone() =>
+        Assert.Equal("759606210343", Dump.Find("MAGIK", 2024, 2026, 3, M(2025, 3))?.Upc12);
 }
 
 public class PreviewsRunFitTests

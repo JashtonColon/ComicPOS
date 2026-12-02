@@ -393,11 +393,17 @@ public partial class AutoFetchService
         return OnePerIssue(ready);
     }
 
-    // A launch teased 9+ months early is a one-issue run of its own, and GCD
-    // gives it the same series barcode as the real run. Keep the latest
-    // listing per issue - the real solicitation, not the teaser.
+    // An issue listed twice under one series barcode: a launch teased 9+
+    // months early, or a #1 listed again later (YFNS #1 re-listed 2025-09,
+    // after #2 - live, 2026-12-02). Keep the listing that fits between the
+    // issues listed only once; the latest if none or several fit.
     internal static List<PreviewsCandidate> OnePerIssue(List<PreviewsCandidate> ready) =>
-        ready.GroupBy(c => (c.Upc12, c.Entry.IssueNumber)).Select(g => g.MaxBy(c => c.Release)!).ToList();
+        ready.GroupBy(c => c.Upc12).SelectMany(series =>
+        {
+            var byIssue = series.GroupBy(c => c.Entry.IssueNumber).ToList();
+            var known = byIssue.Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.Single().Release);
+            return byIssue.Select(g => (g.Where(c => FitsRun(known, g.Key, c.Release)).MaxBy(c => c.Release) ?? g.MaxBy(c => c.Release))!);
+        }).ToList();
 
     private static string NameKey(string name) =>
         SeriesNameKey.Normalize(Regex.Replace(name, @"^THE\s+", "", RegexOptions.IgnoreCase)).ToUpperInvariant();
