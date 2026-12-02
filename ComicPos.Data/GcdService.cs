@@ -439,7 +439,7 @@ public class GcdService : IGcdService
         Action<string>? onProgress = null)
     {
         static string Digits(string? s) => new((s ?? "").Where(char.IsAsciiDigit).ToArray());
-        static string Key(string s) => new(Regex.Replace(s, @"^\s*the\s+", "", RegexOptions.IgnoreCase).Where(char.IsLetterOrDigit).Select(char.ToUpperInvariant).ToArray());
+        static string Key(string s) => SeriesKey(s);
         var want = Key(seriesName);
         var runs = new List<GcdSeriesListItem>();
         string? listUrl = $"{BaseUrl}/series/name/{Uri.EscapeDataString(seriesName)}/";
@@ -466,6 +466,10 @@ public class GcdService : IGcdService
         }
         return null;
     }
+
+    // Series name for matching: no case, leading "The" or punctuation. Shared with GcdDump.
+    internal static string SeriesKey(string s) =>
+        new(Regex.Replace(s, @"^\s*the\s+", "", RegexOptions.IgnoreCase).Where(char.IsLetterOrDigit).Select(char.ToUpperInvariant).ToArray());
 
     // "23 (987)" -> 23 (the run's own number, not the legacy one in brackets).
     internal static float? LeadingNumber(string descriptor)

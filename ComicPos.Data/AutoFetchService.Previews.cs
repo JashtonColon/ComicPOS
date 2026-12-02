@@ -159,6 +159,7 @@ public partial class AutoFetchService
     public PreviewsPlan BuildPreviewsPlan(StringBuilder trace)
     {
         var pdfs = LoadPreviewsPdfs(trace);
+        var gcd = GcdDump.Load(null); // clean names for series first seen in a PDF
         var series = _db.AllSeries.AsNoTracking().Include(s => s.Issues).ThenInclude(i => i.Covers).ToList()
             .Where(s => !s.Name.Contains("Facsimile", StringComparison.OrdinalIgnoreCase))
             .Select(s =>
@@ -201,21 +202,23 @@ public partial class AutoFetchService
                 var key = upc12 + l.Upc.Substring(12, 3);
                 if (ready.ContainsKey(key) || allBarcodes.Contains($"{key}11") || allBarcodes.Contains(l.Upc)) continue;
                 var release = l.ShipDate is DateOnly d ? (l.ExactDay ? d : FirstWednesday(d)) : FirstWednesday(MonthOf(file));
-                var entry = new PreviewsEntry(l.Title ?? "", n, null, l.Page, l.Writers, null, null, l.Price, l.Description);
+                var title = PrhPreviewsParser.CleanTitle(l.Title); // older parse caches hold uncleaned titles
+                var named = gcd?.SeriesOf(upc12);
+                var entry = new PreviewsEntry(title ?? "", n, null, l.Page, l.Writers, null, null, l.Price, l.Description);
                 if (byUpc.TryGetValue(upc12, out var on))
                 {
                     if (on.Numbers.Contains(n)) continue;
                     ready[key] = new PreviewsCandidate(on.Series.Id, on.Series.Name, on.Series.StartYear, entry, file.Id, release, upc12, on.Publisher ?? publisher, true);
                 }
-                else if (l.Title != null && unbarcoded.TryGetValue(NameKey(l.Title), out var bare))
+                else if ((named?.Name ?? title) is string nm && unbarcoded.TryGetValue(NameKey(nm), out var bare))
                 {
                     if (bare.Numbers.Contains(n)) continue;
                     ready[key] = new PreviewsCandidate(bare.Series.Id, bare.Series.Name, bare.Series.StartYear, entry, file.Id, release, upc12, bare.Publisher ?? publisher, true);
                 }
-                else if (l.Title != null)
+                else if ((named?.Name ?? title) is string name)
                 {
                     newSeries.Add(upc12);
-                    ready[key] = new PreviewsCandidate(0, l.Title, release.Year, entry, file.Id, release, upc12, publisher, true);
+                    ready[key] = new PreviewsCandidate(0, name, named?.Year ?? release.Year, entry, file.Id, release, upc12, publisher, true);
                 }
                 else noSeries++;
                 printed++;
@@ -318,6 +321,11 @@ public partial class AutoFetchService
         catch { cache = new(); }
         void Save() { try { Directory.CreateDirectory(Path.GetDirectoryName(GcdUpcCachePath)!); File.WriteAllText(GcdUpcCachePath, JsonSerializer.Serialize(cache)); } catch { } }
 
+        // GCD's downloaded database, when there is one, answers every run at
+        // once; the website (rate-limited) is only the fallback without it.
+        var dump = GcdDump.Load(onProgress);
+        trace.AppendLine(dump != null ? $"  GCD: using the downloaded database in {GcdDump.Folder}" : "  GCD: no downloaded database - asking GCD's website (about 20 runs an hour)");
+
         var ready = new List<PreviewsCandidate>();
         int looked = 0, found = 0, done = 0, failedInRow = 0;
         foreach (var run in runs.OrderBy(r => r.Title))
@@ -325,12 +333,24 @@ public partial class AutoFetchService
             if (cancel.IsCancellationRequested) break;
             done++;
             var key = $"{run.Key}|{run.MinIssue:0}|{run.MinMonth:yyyy-MM}";
-            if (!cache.TryGetValue(key, out var hit) || (hit.Upc12 == null && hit.CheckedAt < DateTime.Now.AddDays(-30)))
+            // The run began no later than its lowest listed issue's month,
+            // and at most one issue a month before it (plus a year of slack).
+            // GCD dates a run by its #1's cover date, a few months after the
+            // listing - never a year: "+1 year" let a 2022-06 Hellfire Gala
+            // listing take the 2023 Gala's barcode (live, 2026-12-02).
+            var to = run.MinMonth.AddMonths(6).Year;
+            var from = run.MinMonth.AddMonths(-(int)(run.MinIssue - 1)).Year - 1;
+            GcdUpcHit hit;
+            if (dump != null)
             {
-                // The run began no later than its lowest listed issue's month,
-                // and at most one issue a month before it (plus a year of slack).
-                var to = run.MinMonth.Year + 1; // GCD dates a run by cover date, often a year after it shipped
-                var from = run.MinMonth.AddMonths(-(int)(run.MinIssue - 1)).Year - 1;
+                if (done % 50 == 0) onProgress?.Invoke($"GCD database: run {done}/{runs.Count}...");
+                var d = dump.Find(run.Title, from, to, run.MinIssue, run.MinMonth); // instant, so not cached
+                hit = new GcdUpcHit(d?.Upc12, d?.GcdName, d?.YearBegan ?? 0, DateTime.Now);
+            }
+            else if (cache.TryGetValue(key, out var cached) && !(cached.Upc12 == null && cached.CheckedAt < DateTime.Now.AddDays(-30)))
+                hit = cached;
+            else
+            {
                 onProgress?.Invoke($"GCD barcode lookup {done}/{runs.Count}: {run.Title} #{run.MinIssue:0}...");
                 try
                 {
@@ -338,6 +358,11 @@ public partial class AutoFetchService
                     hit = new GcdUpcHit(r?.Upc12, r?.GcdName, r?.YearBegan ?? 0, DateTime.Now);
                     cache[key] = hit; looked++;
                     if (looked % 10 == 0) Save();
+                }
+                catch (GcdRateLimitedException ex)
+                {
+                    result.Errors.Add($"{ex.Message} - run Repair again then to continue (lookups so far are kept). Or download GCD's database (comics.org/download, SQLite) into {GcdDump.Folder} to skip the wait.");
+                    break;
                 }
                 catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException or JsonException)
                 {
