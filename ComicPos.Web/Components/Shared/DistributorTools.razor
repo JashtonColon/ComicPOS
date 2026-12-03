@@ -194,24 +194,6 @@
                 <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunRepairCatalogData" title="Finds and fixes catalog data older imports got wrong: one-shots split into one series per cover, facsimiles filed under the current volume, Lunar trades that duplicate a PRH one, and a variant or reprint sitting in the Cover A slot. Shows what it found first and asks before changing anything.">Repair Catalog Data</button>
                 <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunReconcileWithSources" title="Compares every saved Lunar weekly file and PRH catalog (kept automatically by each import) against the catalog: rows missing, filed under the wrong issue number, or dated later than the original printing shipped. Shows the report first, then asks before re-importing just the files with problems.">Reconcile With Sources</button>
                 <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunGapReport" title="Read-only: lists series with holes in their issue numbering (e.g. on file as #23-#35, missing #1-#22).">Issue-Number Gaps</button>
-                <!-- Hand-picked one-time cleanup, added 2026-11-24 right after -
-                             the user's real Find Duplicate Series scan turned up exactly
-                             these two rows (Darkness, Zatanna) and asked for a plain
-                             delete of the new duplicate instead of a merge, specifically
-                             so the established issue's Publisher/Description/etc. are
-                             never touched at all. See AutoFetchService.
-                             DeleteKnownDuplicateSeries - hardcoded to these two series
-                             ids, not a general tool. -->
-                <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunDeleteKnownDuplicateSeries" title="One-time cleanup, hardcoded to the exact two duplicate series found tonight (Darkness #1972, Zatanna #1973) - deletes just those two rows outright and leaves the established series (#1706, #1761) completely untouched. Asks for confirmation first.">Delete Known Duplicates (Darkness/Zatanna)</button>
-                <!-- Dev/demo seed data, added 2026-11-24 - see AutoFetchService.
-                             GenerateFakeCustomersAndSalesHistory's own doc comment for
-                             exactly what "real" means here (any non-placeholder cover
-                             already in inventory, not literally only Lunar's) and why
-                             it's safe to click more than once. Not confirm-gated like the
-                             delete buttons above - this only ever ADDS data, it never
-                             removes or changes anything that was already there besides
-                             decrementing stock the same way a real sale would. -->
-                <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunGenerateFakeSeedData" title="Adds 15 fake customers, 60 fake past sales, and a few fake pull-list subscriptions per customer, drawn from whatever real (non-placeholder) covers are already in inventory, so Dashboard/History/Customers/FOC Report/Who's Pulling This all have something to show. Decrements stock for each fake sale (never below 0 - simulates receiving a few copies first if needed). Safe to run more than once - existing customers and subscriptions aren't duplicated, new fake sales just keep piling on.">Generate Fake Sales History</button>
             </div>
         </div>
     </div>
@@ -1340,58 +1322,6 @@
         }
     }
 
-    // One-time cleanup button - see AutoFetchService.
-    // DeleteKnownDuplicateSeries's own doc comment. Hardcoded to the
-    // exact two duplicate series found tonight; same confirm-first
-    // pattern as RunMergeDuplicateSeries since this also really deletes.
-    private async Task RunDeleteKnownDuplicateSeries()
-    {
-        if (_checking) return;
-
-        var confirmed = await JS.InvokeAsync<bool>("confirm",
-            "This deletes Series #1972 (\"DARKNESS (2025)\") and #1973 (\"ZATANNA (2026)\") outright - the established Darkness/Zatanna series are left untouched. Not reversible from inside the app.\n\nContinue?");
-        if (!confirmed) return;
-
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = "Deleting known duplicate series...";
-
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            result = await Task.Run(() => AutoFetch.DeleteKnownDuplicateSeries(progressLine =>
-            {
-                InvokeAsync(() =>
-                {
-                    _status = progressLine;
-                    StateHasChanged();
-                });
-            }));
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"Delete failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            _resultMessage = result.Added.Count == 0
-                ? "Nothing deleted - neither series was found (already removed?)."
-                : $"Deleted {result.Added.Count} series - see the full log below.";
-            _resultTrace = result.Trace;
-        }
-
-        await RefreshGrid(reload: true);
-    }
-
     // See AutoFetchService.DeleteLunarPlaceholderCovers's own doc comment -
     // only deletes Lunar covers that never got a real UPC (generated
     // "LUN-" barcode); a cover that already has real data is left alone.
@@ -1438,55 +1368,6 @@
         {
             _resultMessage = result.Added.Count == 0
                 ? "Nothing deleted - no Lunar placeholder covers found."
-                : result.Added[0];
-            _resultTrace = result.Trace;
-        }
-
-        await RefreshGrid(reload: true);
-    }
-
-    // Dev/demo seed data - see AutoFetchService.
-    // GenerateFakeCustomersAndSalesHistory's own doc comment. Not
-    // confirm-gated unlike the delete buttons above - this only ever adds
-    // data (plus decrementing stock the same way a real sale would), so
-    // there's nothing here that needs a "this can't be undone" warning.
-    private async Task RunGenerateFakeSeedData()
-    {
-        if (_checking) return;
-
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = "Generating fake customers and sales history...";
-
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            result = await Task.Run(() => AutoFetch.GenerateFakeCustomersAndSalesHistory(onProgress: progressLine =>
-            {
-                InvokeAsync(() =>
-                {
-                    _status = progressLine;
-                    StateHasChanged();
-                });
-            }));
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"Seed data generation failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            _resultMessage = result.Added.Count == 0
-                ? (result.Errors.FirstOrDefault() ?? "Nothing generated.")
                 : result.Added[0];
             _resultTrace = result.Trace;
         }

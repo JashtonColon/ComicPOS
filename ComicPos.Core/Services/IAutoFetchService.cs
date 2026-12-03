@@ -328,13 +328,6 @@ public interface IAutoFetchService
     // issues of this exact run (same base UPC) are added. Slow - minutes.
     AutoFetchResult FillGapsFromGcd(int seriesId, Action<string>? onProgress = null);
 
-    // Hand-picked one-time cleanup, added 2026-11-24 - hardcoded to the
-    // exact two duplicate series found on the user's own real data that
-    // night. See AutoFetchService.DeleteKnownDuplicateSeries's own doc
-    // comment for exactly which rows and why this is a plain delete
-    // rather than MergeDuplicateSeries above. Not a general-purpose
-    // "delete any series" feature.
-    AutoFetchResult DeleteKnownDuplicateSeries(Action<string>? onProgress = null);
 
     // One-time cleanup, added 2026-11-24 after the UPC/Publisher-not-saving
     // investigation (see AutoFetchService.AddMissingCoverVariants's own doc
@@ -382,25 +375,6 @@ public interface IAutoFetchService
     // PRH], all the way back" request.
     AutoFetchResult FetchAllHistoryBothDistributors(Action<string>? onProgress = null);
 
-    // Dev/demo seed data - added 2026-11-24, the store asked for fake
-    // customers, a fake sales history, and (added later the same day)
-    // fake pull-list subscriptions, all built from the real (now
-    // correctly-saved) inventory, so Dashboard/History/Customers/FOC
-    // Report/"Who's Pulling This?" all have something realistic to show
-    // while the rest of the app is still being built out. See
-    // AutoFetchService.GenerateFakeCustomersAndSalesHistory's own doc
-    // comment for exactly what counts as "real" here (any non-placeholder
-    // cover currently in inventory, not literally only Lunar's - there's
-    // no column that records which source added a given row) and why
-    // it's safe to click more than once (existing customers and
-    // subscriptions aren't duplicated; sales are always added fresh).
-    // Decrements real stock for each fake sale, the same way a real
-    // checkout would - but unlike a real checkout, never lets it go
-    // negative: an item with no stock yet gets a small simulated receiving
-    // bump first, so this never puts a never-received book into negative
-    // stock (which would also make it wrongly show up in the Inventory
-    // page's now-received-only view). Never run automatically.
-    AutoFetchResult GenerateFakeCustomersAndSalesHistory(int customerCount = 15, int saleCount = 60, Action<string>? onProgress = null);
 
     // Retroactive catch-up pass, added 2026-11-24 after confirming
     // ComicVineService's two issue-fetching methods had always pulled Comic
