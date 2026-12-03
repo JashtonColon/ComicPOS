@@ -256,6 +256,18 @@ public partial class AutoFetchService
         trace.AppendLine();
         trace.AppendLine(structural.Trace);
 
+        onProgress?.Invoke("Checking each issue has its Cover A...");
+        var coverA = RepairCoverAGaps(dryRun: true, out var missingA);
+        _db.ChangeTracker.Clear();
+        scan.Lines.Add(new CatalogRepairLine
+        {
+            Problem = "Cover A gaps, issues split across same-named series, empty duplicate issues",
+            Detected = missingA, Repairable = missingA,
+            Note = "One issue filed in two same-named series (GCD links their covers), GCD covers filed under a duplicate series or away from their main issue, main covers in archived Lunar/PRH rows, GCD main covers lettered B, and coverless duplicates of an issue that has covers. Emptied duplicates are deleted only when nothing uses them."
+        });
+        trace.AppendLine();
+        trace.AppendLine(coverA);
+
         scan.Trace = trace.ToString();
         DebugLog.WriteCheckNowLog(scan.Trace);
         onProgress?.Invoke("Scan finished.");
@@ -395,7 +407,8 @@ public partial class AutoFetchService
         var knownMisses = 0;
         foreach (var c in noImage)
         {
-            if (askedRecently.TryGetValue(c.Id, out var asked) && DateTime.Now - asked < NoImageRecheck) { knownMisses++; continue; }
+            if (askedRecently.TryGetValue(c.Id, out var asked) && DateTime.Now - asked < NoImageRecheck
+                && !(c.Distributor == DistributorArchive.Lunar && asked < LunarMissesRetryBefore)) { knownMisses++; continue; }
             SourceRow? row = null;
             if (IsRealBarcode(c.Barcode)) rowByBarcode.TryGetValue(BarcodeDigits(c.Barcode), out row);
             if (row == null && c.SourceRowKey != null && c.Distributor == DistributorArchive.Lunar) rowByLunarKey.TryGetValue(c.SourceRowKey, out row);
@@ -510,6 +523,16 @@ public partial class AutoFetchService
         }
 
         Archive.RegisterLegacyFiles();
+        // Step 0: the issue merges/clean-up of step 2c first, so the re-import
+        // below and step 7's start years (and the plan built next) see one DUKE #1, not two (2026-12-02:
+        // run only after the imports, the first live Repair still logged 11
+        // "already in use" clashes and left DUKE dated 2024). 2c runs again
+        // after the imports for anything they add.
+        trace.AppendLine();
+        trace.AppendLine(RepairCoverAGaps(dryRun: false, out _));
+        _db.ChangeTracker.Clear();
+        if (_runSeries != null) _runSeries = LoadAllSeriesFromDb(); // the imports' shared graph was loaded before the merges
+
         var plan = BuildRepairPlan(onProgress, trace);
 
         // Step 1: re-import archived files that have rows missing from the catalog.
@@ -585,6 +608,25 @@ public partial class AutoFetchService
             trace.AppendLine($"2b. {movePlan.ToMove.Count} cover(s) moved to their own volume's issue.");
         }
 
+        // Step 2c: issues with covers but no Cover A (mostly left by the first GCD import).
+        if (!cancel.IsCancellationRequested)
+        {
+            onProgress?.Invoke("2/5 Finding each issue's Cover A...");
+            _db.ChangeTracker.Clear();
+            trace.AppendLine();
+            // Again until nothing moves: a merge can make another series a UPC's
+            // owner, so a second pass finds a few more (2 of 553 on the live copy).
+            var nA = 0;
+            for (var pass = 0; pass < 3; pass++)
+            {
+                trace.AppendLine(RepairCoverAGaps(dryRun: false, out var n));
+                _db.ChangeTracker.Clear();
+                nA += n;
+                if (n == 0) break;
+            }
+            if (nA > 0) result.Added.Add($"{nA} issue(s) given their Cover A");
+        }
+
         // Step 3: record the source of every cover that matches an archived row.
         // Re-planned after the re-import so newly imported covers aren't double counted.
         if (!cancel.IsCancellationRequested)
@@ -592,13 +634,17 @@ public partial class AutoFetchService
             onProgress?.Invoke("3/5 Linking covers to their Lunar/PRH source rows...");
             _db.ChangeTracker.Clear();
             plan = BuildRepairPlan(null, new StringBuilder());
+            var stampedMisses = LoadNoImageCache();
             foreach (var (c, r) in plan.ToStamp)
             {
                 c.Distributor = r.Dist;
                 c.SourceFileId = r.FileId;
                 c.SourceRowKey = r.Key;
+                stampedMisses.Remove(c.Id); // a "no image" from its old source says nothing about this one
             }
             _db.SaveChanges();
+            SaveNoImageCache(stampedMisses);
+            if (plan.ToStamp.Count > 0) plan = BuildRepairPlan(null, new StringBuilder()); // step 4 then asks the new source
             trace.AppendLine();
             trace.AppendLine($"3. Source rows recorded on {plan.ToStamp.Count} cover(s).");
         }
@@ -682,6 +728,14 @@ public partial class AutoFetchService
     // repair run doesn't re-request ~1,000 known misses every time. Rechecked
     // after a week, since art is often posted after the solicitation.
     private static readonly TimeSpan NoImageRecheck = TimeSpan.FromDays(7);
+
+    // 2026-12-02: 2,092 covers were recorded "no image" while they were still
+    // GCD covers (PRH's image server, which doesn't carry them), then stamped
+    // Lunar by step 3 - Lunar has their pictures, but the 7-day "asked
+    // recently" skip kept step 4 from ever asking it. Misses recorded before
+    // this fix are retried once for Lunar covers; step 3 now clears the entry
+    // of any cover it stamps, so it can't happen again.
+    private static readonly DateTime LunarMissesRetryBefore = new(2026, 12, 3);
     private string NoImageCachePath => Path.Combine(Archive.Root, "Metadata", "no-image-covers.json");
     private Dictionary<int, DateTime> LoadNoImageCache()
     {

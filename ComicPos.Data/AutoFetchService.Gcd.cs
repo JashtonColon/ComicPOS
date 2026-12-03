@@ -47,28 +47,34 @@ public partial class AutoFetchService
         onProgress?.Invoke("Matching GCD issues against the catalog...");
         var series = _db.AllSeries.Include(s => s.Issues).ThenInclude(i => i.Covers).ToList();
         var barcodes = _db.Covers.Select(c => c.Barcode).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var byUpc = series.SelectMany(s => s.Issues.Select(VolumeUpcOf).OfType<string>().Distinct().Select(u => (u, s)))
-            .GroupBy(p => p.u).Where(g => g.Select(p => p.s.Id).Distinct().Count() == 1).ToDictionary(g => g.Key, g => g.First().s);
+        var byUpc = SeriesByVolumeUpc(series);
         var unbarcoded = series.Where(s => !s.Issues.Any(i => VolumeUpcOf(i) != null))
             .GroupBy(s => NameKey(s.Name)).ToDictionary(g => g.Key, g => g.ToList());
 
         int newSeries = 0, newIssues = 0, newCovers = 0, filled = 0, skippedOnFile = 0, done = 0;
-        var groups = rows.GroupBy(r => (Upc: r.Barcode[..12], r.Number)).OrderBy(g => g.Min(r => r.Release)).ToList();
+        // One group per GCD issue: a variant goes with its main issue, even when
+        // GCD gives it another series barcode (Haha #1's variants: 709853030836,
+        // the issue 709853030577) - grouping by barcode made a second "Haha".
+        var groups = rows.GroupBy(r => r.VariantOf ?? r.Id).OrderBy(g => g.Min(r => r.Release)).ToList();
         foreach (var g in groups)
         {
             if (cancel.IsCancellationRequested) { trace.AppendLine("Stopped - run Import again to continue."); break; }
             if (++done % 500 == 0) onProgress?.Invoke($"GCD import {done}/{groups.Count} issues ({newIssues} new, {newCovers} covers)...");
             var main = g.FirstOrDefault(r => r.VariantOf == null) ?? g.OrderBy(r => r.Barcode).First();
+            var key = (Upc: main.Barcode[..12], main.Number);
             // GCD sometimes enters one barcode twice (a "variant" repeating its base): one cover each.
             var missing = g.Where(r => !barcodes.Contains(r.Barcode)).GroupBy(r => r.Barcode)
                 .Select(b => b.OrderBy(r => r.VariantOf != null).First()).OrderBy(r => r.Barcode).ToList();
+            // Cover A: the main first-printing barcode ("...11"), else GCD's main issue
+            // (Alterna Giants: Blood Realm #1 is GCD's main issue with a "...21" barcode).
+            var coverA = missing.FirstOrDefault(r => r.Barcode[15] == '1') ?? missing.FirstOrDefault(r => r.VariantOf == null);
 
-            var s = byUpc.GetValueOrDefault(g.Key.Upc)
+            var s = byUpc.GetValueOrDefault(key.Upc)
                 ?? (unbarcoded.GetValueOrDefault(NameKey(main.Series)) is { } same
                     ? same.Where(x => Math.Abs(x.StartYear - main.YearBegan) <= 1).OrderBy(x => Math.Abs(x.StartYear - main.YearBegan)).FirstOrDefault()
                     : null);
-            if (s != null && !byUpc.ContainsKey(g.Key.Upc)) unbarcoded[NameKey(s.Name)].Remove(s); // claimed by this barcode
-            var issue = s?.Issues.FirstOrDefault(i => i.IssueNumber == g.Key.Number && i.Type == IssueType.SingleIssue);
+            if (s != null && !byUpc.ContainsKey(key.Upc)) unbarcoded[NameKey(s.Name)].Remove(s); // claimed by this barcode
+            var issue = s?.Issues.FirstOrDefault(i => i.IssueNumber == key.Number && i.Type == IssueType.SingleIssue);
 
             // Fill gaps on an issue already on file.
             if (issue != null)
@@ -86,24 +92,24 @@ public partial class AutoFetchService
             {
                 newSeries++;
                 s = new Series { Name = main.Series, StartYear = main.YearBegan };
-                byUpc[g.Key.Upc] = s;
+                byUpc[key.Upc] = s;
                 if (!dryRun) { _db.AllSeries.Add(s); _db.SaveChanges(); } // needs an Id for its archive folder
             }
-            else if (!byUpc.ContainsKey(g.Key.Upc)) byUpc[g.Key.Upc] = s; // a matched unbarcoded series now has this barcode
+            else if (!byUpc.ContainsKey(key.Upc)) byUpc[key.Upc] = s; // a matched unbarcoded series now has this barcode
 
             if (issue == null)
             {
                 newIssues++;
                 issue = new Issue
                 {
-                    Series = s, IssueNumber = g.Key.Number, Type = IssueType.SingleIssue,
+                    Series = s, IssueNumber = key.Number, Type = IssueType.SingleIssue,
                     Publisher = s.Issues.Select(i => i.Publisher).FirstOrDefault(p => !string.IsNullOrWhiteSpace(p)) ?? main.Publisher.ToUpperInvariant(),
                     Author = main.Writers ?? "", Penciler = main.Artists ?? "",
                     ReleaseDate = main.Release, FocDate = main.Release.AddDays(-21)
                 };
                 s.Issues.Add(issue);
                 if (!dryRun) _db.Issues.Add(issue);
-                trace.AppendLine($"  {s.Name} ({s.StartYear}) #{g.Key.Number}: {missing.Count} cover(s), {main.Release:MM/dd/yyyy}{(isNew ? " [new series]" : "")}");
+                trace.AppendLine($"  {s.Name} ({s.StartYear}) #{key.Number}: {missing.Count} cover(s), {main.Release:MM/dd/yyyy}{(isNew ? " [new series]" : "")}");
             }
 
             var letters = issue.Covers.Select(c => c.CoverLetter).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -111,7 +117,7 @@ public partial class AutoFetchService
             {
                 newCovers++;
                 barcodes.Add(r.Barcode);
-                var letter = r.Barcode[15] == '1' && !letters.Contains("A") ? "A" : NextFreeLetter(letters, skipA: true);
+                var letter = r == coverA && !letters.Contains("A") ? "A" : NextFreeLetter(letters, skipA: true);
                 letters.Add(letter);
                 var cover = new Cover
                 {
@@ -194,6 +200,17 @@ public partial class AutoFetchService
         result.CoversBackfilled += got;
         trace.AppendLine($"  {got} image(s) from PRH, {none} cover(s) PRH has no image for.");
     }
+
+    // Each volume UPC's series. Several series can hold one (a stray issue filed
+    // under SANTA PRISCA has JOKER (2021)'s): the one with most of its issues
+    // owns it, a tie owns nothing. Requiring a single holder made the import
+    // start "The Joker (2021)" next to JOKER (2021).
+    internal static Dictionary<string, Series> SeriesByVolumeUpc(IEnumerable<Series> series) =>
+        series.SelectMany(s => s.Issues.Select(VolumeUpcOf).OfType<string>().Select(u => (u, s)))
+            .GroupBy(p => p.u)
+            .Select(g => (Upc: g.Key, Top: g.GroupBy(p => p.s).Select(x => (Series: x.Key, Count: x.Count())).OrderByDescending(x => x.Count).Take(2).ToList()))
+            .Where(x => x.Top.Count == 1 || x.Top[0].Count > x.Top[1].Count)
+            .ToDictionary(x => x.Upc, x => x.Top[0].Series);
 
     private static bool FromGcd(Cover c) => c.SourceRowKey?.StartsWith(GcdRowKey) == true;
 
