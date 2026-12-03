@@ -34,8 +34,13 @@ if (!PortIsFree(port))
 // shop's Wi-Fi unless someone deliberately changes this later.
 builder.WebHost.ConfigureKestrel(options => options.ListenLocalhost(port));
 
+// A register tab is idle and in the background a lot; browsers throttle its
+// heartbeat. Give it 5 minutes before the connection counts as dead (the page
+// side is set to match in App.razor), and keep a dropped tab's session - and
+// so its worker login and cart - for 30 minutes so a reconnect resumes it.
 builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents();
+    .AddInteractiveServerComponents(o => o.DisconnectedCircuitRetentionPeriod = TimeSpan.FromMinutes(30))
+    .AddHubOptions(o => { o.ClientTimeoutInterval = TimeSpan.FromMinutes(5); o.KeepAliveInterval = TimeSpan.FromSeconds(15); });
 
 // ComicDbContext.OnConfiguring already points at the same
 // %LocalAppData%\ComicPos\comic_pos.db file the WinForms app

@@ -26,7 +26,26 @@
 </head>
 <body>
     <Routes @rendermode="InteractiveServer" />
-    <script src="_framework/blazor.web.js"></script>
+    @* Started by hand to tune the live connection (2026-12-03: a tab switch
+       could take 5-10 s). A register tab sits in the background between
+       customers; the browser throttles its timers, the 30 s heartbeat timeout
+       dropped it, and the next click waited out the reconnect backoff. Now a
+       quiet tab gets 5 minutes (matched on the server, Program.cs), and a
+       dropped one retries at once and then every 250-500 ms. *@
+    <script src="_framework/blazor.web.js" autostart="false"></script>
+    <script>
+        Blazor.start({
+            circuit: {
+                configureSignalR: function (builder) {
+                    builder.withServerTimeout(300000).withKeepAliveInterval(15000);
+                },
+                reconnectionOptions: {
+                    maxRetries: 240,
+                    retryIntervalMilliseconds: function (previousAttempts) { return previousAttempts === 0 ? 0 : previousAttempts < 10 ? 250 : 500; }
+                }
+            }
+        });
+    </script>
     <script src="js/site.js"></script>
 </body>
 </html>
