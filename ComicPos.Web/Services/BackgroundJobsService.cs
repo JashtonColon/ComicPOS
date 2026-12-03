@@ -58,7 +58,10 @@ public class BackgroundJobsService : BackgroundService
             // HTTP calls - fine to block this background tick's own thread
             // for a while, since nothing else is waiting on it the way the
             // desktop app's UI thread was.
-            await Task.Run(() => RunWeeklyCheckIfDue(autoFetch));
+            // Own threads, not the shared pool the pages run on: these can block
+            // on downloads for minutes (the first fill: hours).
+            await Task.Factory.StartNew(() => RunFirstCatalogFillIfNeeded(autoFetch, storeSettings, scope.ServiceProvider.GetRequiredService<ComicPos.Data.ComicDbContext>()), TaskCreationOptions.LongRunning);
+            await Task.Factory.StartNew(() => RunWeeklyCheckIfDue(autoFetch), TaskCreationOptions.LongRunning);
             TrySendAutoFocReport(email, emailSettings, focReport);
             TryAutoBackup(backupService, storeSettings);
         }
@@ -68,6 +71,44 @@ public class BackgroundJobsService : BackgroundService
             // Comic Vine unreachable, etc.) take down the whole background
             // loop - log it and just try again next hour.
             _logger.LogError(ex, "Comic POS background maintenance tick failed");
+        }
+    }
+
+    // A new install starts with an empty catalog (2026-12-03: "no more buttons
+    // to download"). The first start fetches everything Lunar and PRH offer -
+    // the same as Repair Catalog's "Fetch Everything", pictures included -
+    // by itself, from the distributors' own servers; nothing is hosted for it.
+    // A store that already has its catalog (more than a few months of
+    // distributor files) just marks it done. Quitting halfway is fine: the
+    // next start carries on, and files already downloaded are reused.
+    public static string? FirstFillStatus { get; private set; }
+
+    private void RunFirstCatalogFillIfNeeded(IAutoFetchService autoFetch, IStoreSettingsService storeSettings, ComicPos.Data.ComicDbContext db)
+    {
+        var settings = storeSettings.Load();
+        if (settings.FirstCatalogFillDone) return;
+        if (db.SourceFiles.Count() >= 50)
+        {
+            settings.FirstCatalogFillDone = true;
+            storeSettings.Save(settings);
+            return;
+        }
+        FirstFillStatus = "Starting...";
+        try
+        {
+            autoFetch.FetchAllHistoryBothDistributors(line => FirstFillStatus = line);
+            settings = storeSettings.Load();
+            settings.FirstCatalogFillDone = true;
+            storeSettings.Save(settings);
+            _logger.LogInformation("First-start catalog fill finished.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "First-start catalog fill stopped - it carries on at the next start");
+        }
+        finally
+        {
+            FirstFillStatus = null;
         }
     }
 

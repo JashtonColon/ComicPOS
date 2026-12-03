@@ -26,6 +26,13 @@
     </div>
 </div>
 
+@if (ComicPos.Web.Services.BackgroundJobsService.FirstFillStatus is { } fill)
+{
+    <div class="status-banner is-busy" role="status"><span class="spinner"></span>
+        <span><b>Filling your catalog from Lunar &amp; PRH.</b> First start only - it runs by itself and can take a few hours; the store works normally meanwhile. <span class="help-text">@fill</span></span>
+    </div>
+}
+
 @if (!_sales)
 {
     <div class="action-grid">
