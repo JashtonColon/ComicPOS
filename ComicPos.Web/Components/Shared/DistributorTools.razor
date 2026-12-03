@@ -11,6 +11,8 @@
 @inject IJSRuntime JS
 @inject IServiceScopeFactory ScopeFactory
 @inject ComicPos.Web.Services.NewBooksStatusContext StatusContext
+@inject ComicPos.Web.Services.CurrentWorkerContext Worker
+@implements IDisposable
 
 <details class="tools-panel" open="@Open">
     <summary>
@@ -261,7 +263,10 @@
         set => StatusContext.ResultTrace = value;
     }
 
-    private bool _checking;
+    // Also tells the idle redirect not to leave mid-fetch (CurrentWorkerContext.SetBusy).
+    private bool _checking { get => _checkingValue; set { _checkingValue = value; Worker.SetBusy(this, value); } }
+    private bool _checkingValue;
+    public void Dispose() => Worker.SetBusy(this, false);
 
     // Defaults to NEXT month's code ("YYYY-MM") since that's normally
     // the catalog still open for ordering on any given day - a store
