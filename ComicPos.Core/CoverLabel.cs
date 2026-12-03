@@ -39,14 +39,39 @@ public static class CoverLabel
 
     public static bool IsReprint(Cover cover) => PrintingOf(cover.CoverArtist) != 1;
 
+    // Ratio incentive covers (a store gets 1 per N copies ordered), from the
+    // source's own words in CoverArtist: Lunar "INC 1:25 JAE LEE VAR", PRH
+    // "RI (15) Haines". 2026-12-03: Sonic x Godzilla #5's 1:15 showed as
+    // plain "Cover D". The letter stays underneath (holds/stock use it).
+    private static readonly Regex Ratio = new(@"\b1\s*:\s*(?<n>\d{1,4})\b|\bRI\s*\((?<n>\d{1,4})\)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex IncentiveWord = new(@"\b(?:RI|INCV?|INCENTIVE)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    // Null = not an incentive; 0 = incentive with no ratio given; else the N of 1:N.
+    public static int? IncentiveRatio(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var m = Ratio.Match(text);
+        if (m.Success) return int.Parse(m.Groups["n"].Value);
+        return IncentiveWord.IsMatch(text) ? 0 : null;
+    }
+
+    public static bool IsIncentive(Cover cover) => IncentiveRatio(cover.CoverArtist) != null;
+
     public static string Of(Cover cover) => PrintingOf(cover.CoverArtist) switch
     {
         0 => "Reprint",
-        1 => cover.CoverLetter == "A" ? "Cover A (main)" : $"Cover {cover.CoverLetter}",
+        1 => IncentiveRatio(cover.CoverArtist) switch
+        {
+            null => cover.CoverLetter == "A" ? "Cover A (main)" : $"Cover {cover.CoverLetter}",
+            0 => "Incentive",
+            var r => $"Incentive 1:{r}"
+        },
         var n => $"Reprint #{n}"
     };
 
-    // Covers in display order: first-printing covers by letter, then reprints by printing.
+    // Display order: regular covers by letter, then incentives (lowest ratio
+    // first), then reprints by printing.
     public static IEnumerable<Cover> Ordered(IEnumerable<Cover> covers) =>
-        covers.OrderBy(c => IsReprint(c)).ThenBy(c => PrintingOf(c.CoverArtist)).ThenBy(c => c.CoverLetter);
+        covers.OrderBy(c => IsReprint(c)).ThenBy(c => PrintingOf(c.CoverArtist))
+            .ThenBy(c => IsIncentive(c)).ThenBy(c => IncentiveRatio(c.CoverArtist) ?? 0).ThenBy(c => c.CoverLetter);
 }
