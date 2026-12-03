@@ -17,10 +17,26 @@ public interface IInventoryService
     List<Issue> GetCollectedEditionsForSeries(int seriesId);
     List<Series> GetAllSeriesForDisplay();
     List<Series> SearchSeriesForDisplay(string text);
+    // The pull-list "add a series" search: series with single issues first
+    // (customers pull singles; trades below), then newest start year, then name.
+    List<Series> SearchSeriesForPullList(string text);
     // Series Browse's top-level list: real series only. A trade linked to its
     // run (CollectsSeriesId) lives under that run's Collected Editions tab; an
     // unlinked trade-only series shows up only when searched for by name.
     List<Series> SearchSeriesForBrowse(string text);
+
+    // Series Browse's cards (redesign 2026-12-02): every series with its
+    // counts and one representative cover, in ONE query, so the page loads
+    // it once and filters/searches in memory instead of re-querying (and
+    // re-rendering 11k rows) per keystroke.
+    List<SeriesCard> GetSeriesCards();
+
+    // One issue with its series and every cover in full (description included).
+    Issue? GetIssue(int issueId);
+
+    // Saves a photo taken in the store as this cover's picture (for covers no
+    // distributor has an image for) and returns the file's path.
+    string SetCoverImage(int coverId, Stream image, string extension);
 
     // Added 2026-11-24, user feedback: "i dont think anything should be in
     // the inventory until we add it ourself" - the plain
@@ -101,3 +117,25 @@ public interface IInventoryService
         string colorist = "",
         string letterer = "");
 }
+
+public class SeriesCard
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public string SearchKey { get; set; } = ""; // letters/digits only, see InventoryService.NameMatches
+    public int StartYear { get; set; }
+    public string? Publisher { get; set; }
+    public int SingleIssues { get; set; }
+    public int CollectedEditions { get; set; }
+    public int? CollectsSeriesId { get; set; }
+    public string? CollectsSeriesName { get; set; }
+    public int? CoverId { get; set; }
+    public DateOnly? FirstRelease { get; set; }
+    public DateOnly? LatestRelease { get; set; }
+    public DateOnly? LatestOnSale { get; set; } // latest release up to today (solicitations ignored)
+    public float? LatestIssue { get; set; }
+    public int InStock { get; set; }
+    // A trade-only series or one linked to a parent series as its collection.
+    public bool IsCollected => CollectsSeriesId != null || (SingleIssues == 0 && CollectedEditions > 0);
+}
+
