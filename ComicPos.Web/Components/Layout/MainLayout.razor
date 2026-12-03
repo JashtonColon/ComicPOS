@@ -4,6 +4,7 @@
 @inject NavigationManager Nav
 @inject CurrentWorkerContext CurrentWorker
 @inject IJSRuntime JS
+@inject UpdateService Updates
 @implements IDisposable
 
 @* Redesign 2026-12-02: icon sidebar in three groups (Store / Catalog /
@@ -64,10 +65,19 @@
                 <Icon Name="sync" Class="pos-worker-switch" />
             </div>
             @NavItem("settings", "settings", "Settings")
+            <div class="pos-version" title="@(Updates.Status ?? "Updates are checked automatically")">@UpdateService.CurrentVersionText@(Updates.Status != null ? " · updating..." : "")</div>
         </div>
     </nav>
 
     <main class="pos-main">
+        @if (Updates.ReadyVersion != null)
+        {
+            <div class="status-banner update-banner" role="status">
+                <Icon Name="sync" />
+                <span><b>Comic POS @Updates.ReadyVersion is ready.</b> Restarting takes about 10 seconds; this page reloads by itself.@(_updateBlocked ? " A job is still running - restart when it's done." : "")</span>
+                <button class="btn-primary btn-sm" @onclick="InstallUpdate">Restart &amp; update</button>
+            </div>
+        }
         @if (ShowGate)
         {
             <WorkerGateOverlay />
@@ -147,6 +157,7 @@
     {
         CurrentWorker.Changed += OnWorkerChanged;
         CurrentWorker.WentIdle += OnWentIdle;
+        Updates.Changed += OnWorkerChanged;
 
         // NavLink normally re-renders itself on every navigation to keep
         // its "active" class current - since plain <a> tags are used here
@@ -198,6 +209,7 @@
     {
         CurrentWorker.Changed -= OnWorkerChanged;
         CurrentWorker.WentIdle -= OnWentIdle;
+        Updates.Changed -= OnWorkerChanged;
         Nav.LocationChanged -= OnLocationChanged;
         _activitySelfRef?.Dispose();
     }
@@ -239,4 +251,15 @@
     }
 
     private int _pageKey;
+
+    // Not while Repair or a distributor fetch runs in this tab: the restart
+    // would cut it off (leaving Repair cancels its run).
+    private bool _updateBlocked;
+    private async Task InstallUpdate()
+    {
+        _updateBlocked = CurrentWorker.JobRunning;
+        if (_updateBlocked) return;
+        try { await JS.InvokeVoidAsync("comicPosUpdate.reloadWhenBack"); } catch { /* the reconnect overlay still offers a reload */ }
+        Updates.ApplyAndRestart();
+    }
 }

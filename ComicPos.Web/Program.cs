@@ -79,6 +79,13 @@ builder.Services.AddScoped<ComicPos.Web.Services.NewBooksStatusContext>();
 // scope instead of borrowing a browser circuit's.
 builder.Services.AddHostedService<BackgroundJobsService>();
 
+// Checks GitHub Releases for a newer version and downloads it (UpdateService).
+// Stopping waits for open browser tabs to let go, 30 s by default - dead
+// time on an update restart. Data writes are already saved per step.
+builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(5));
+builder.Services.AddSingleton<UpdateService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<UpdateService>());
+
 var app = builder.Build();
 
 // Same auto-migrate-on-startup behavior as the WinForms app - a shop

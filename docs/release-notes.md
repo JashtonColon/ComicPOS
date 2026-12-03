@@ -28,6 +28,11 @@ place on the new PC before the first start; cover pictures are re-pointed
 automatically.
 
 ### Updating
-Close the black window, unzip the new version over the old folder (or into
-a new one), and start it again. Your data is not in the app folder, so it's
-kept, and database updates are applied automatically on start.
+Automatic from v1.0.2 on: Comic POS checks for a new version when it starts
+and every 6 hours, downloads it in the background, and shows
+**"Comic POS vX is ready - Restart & update"** at the top of the screen.
+Click it when you're not in the middle of a sale; it restarts in about
+10 seconds and the page reloads by itself. Your data is never touched.
+
+Coming from v1.0.0 or v1.0.1 (no updater yet): close the black window,
+unzip the new version over the old folder, and start it again once.

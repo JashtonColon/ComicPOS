@@ -184,3 +184,20 @@ window.comicPosTheme = (function () {
         get: current
     };
 })();
+
+// Update restart (UpdateService): Blazor doesn't reload a tab whose server
+// restarted under it, so the tab that clicked "Restart & update" waits for
+// the old app to go down, then for the new one to answer, then reloads.
+window.comicPosUpdate = {
+    reloadWhenBack: function () {
+        let wentDown = false;
+        const tick = async () => {
+            try {
+                const r = await fetch('/', { cache: 'no-store' });
+                if (r.ok && wentDown) { location.reload(); return; }
+            } catch { wentDown = true; }
+            setTimeout(tick, 1000);
+        };
+        setTimeout(tick, 1000);
+    }
+};
