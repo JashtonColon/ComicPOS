@@ -433,18 +433,7 @@ public partial class AutoFetchService
             Note = "Moved (not copied) from the old flat CoverImages folder into Series/{Name} [Id]/Issues/..."
         });
 
-        // 4. Stand-ins left next to real distributor covers (Iron Man #12 pattern). Kept, listed.
-        var leftovers = covers.Where(c => IsGeneratedListBarcode(c.Barcode) && c.StockQuantity == 0
-            && c.Issue.Covers.Any(o => o.Distributor != null || (IsRealBarcode(o.Barcode) && rowByBarcode.ContainsKey(BarcodeDigits(o.Barcode))))).ToList();
-        plan.Lines.Add(new CatalogRepairLine
-        {
-            Problem = "ComicList stand-in covers on issues Lunar/PRH already supply",
-            Detected = leftovers.Count, Repairable = 0,
-            Note = "Kept (not deleted) - shown as unverified covers; listed in the scan log."
-        });
-        trace.AppendLine();
-        trace.AppendLine($"ComicList stand-ins next to distributor covers: {leftovers.Count}, e.g.:");
-        foreach (var c in leftovers.Take(40)) trace.AppendLine($"  {c.Issue.Series.Name} #{c.Issue.IssueNumber:0.##} cover {c.CoverLetter} ({c.CoverArtist})");
+        // 4. Stand-ins next to real distributor covers: removed by RepairCatalogData step 4c.
 
         // 5. Issue-number gaps, split into "a distributor supplies it" and "nobody does".
         var gaps = FindGapNumbers();

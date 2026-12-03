@@ -83,4 +83,55 @@ public class RestoreIncentiveLabelTests
             try { Directory.Delete(dir, true); } catch { }
         }
     }
+
+    [Fact]
+    public void RemovesAGhostStandInButKeepsOneOnHold()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "comicpos-test-" + Guid.NewGuid().ToString("N"));
+        Environment.SetEnvironmentVariable("COMICPOS_DATA_DIR", dir);
+        try
+        {
+            using (var db = new ComicDbContext())
+            {
+                db.Database.EnsureCreated();
+                var customer = new Customer { Name = "Pat" };
+                var held = new Issue { IssueNumber = 6, Covers =
+                {
+                    new Cover { Barcode = "82771403548300611", CoverLetter = "A", Distributor = "PRH" },
+                    new Cover { Barcode = "CLF-held", CoverLetter = "C" },
+                } };
+                db.AllSeries.Add(new Series { Name = "Sonic the Hedgehog x Godzilla", StartYear = 2026, Issues =
+                {
+                    new Issue { IssueNumber = 5, Covers =
+                    {
+                        new Cover { Barcode = "82771403548300511", CoverLetter = "A", Distributor = "PRH" },
+                        new Cover { Barcode = "CLF-ghost", CoverLetter = "C" },
+                    } },
+                    held,
+                } });
+                db.IssueHolds.Add(new IssueHold { Customer = customer, Issue = held, CoverLetter = "C" });
+                db.SaveChanges();
+            }
+            using (var db = new ComicDbContext())
+            {
+                var settings = new StoreSettingsService();
+                var svc = new AutoFetchService(db, new ComicVineService(settings), new ComicListService(), new ComicadeFocService(),
+                    new GcdService(), new MetronService(settings), new LocgService(), settings, new CustomerService(db));
+                svc.RepairCatalogData(dryRun: false);
+            }
+            using (var db = new ComicDbContext())
+            {
+                var barcodes = db.Covers.Select(c => c.Barcode).ToList();
+                Assert.DoesNotContain("CLF-ghost", barcodes);
+                Assert.Contains("CLF-held", barcodes); // a customer is waiting on it
+                Assert.Equal(4 - 1, barcodes.Count);
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("COMICPOS_DATA_DIR", null);
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
 }
