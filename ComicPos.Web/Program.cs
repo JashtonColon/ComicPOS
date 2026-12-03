@@ -5,15 +5,34 @@ using ComicPos.Web.Services;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.EntityFrameworkCore;
 
-var builder = WebApplication.CreateBuilder(args);
+// Content root = the exe's own folder, not whatever folder it was started
+// from: a release started from a desktop shortcut or Windows startup would
+// otherwise look for wwwroot in the wrong place and serve a page with no
+// styles or scripts.
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory });
+
+// COMICPOS_PORT lets a second copy run beside the store's (e.g. against a
+// test data folder via COMICPOS_DATA_DIR); the store's own stays on 5080.
+var port = int.TryParse(Environment.GetEnvironmentVariable("COMICPOS_PORT"), out var p) ? p : 5080;
+var storeUrl = $"http://localhost:{port}/";
+// The release is started by double-clicking ComicPos.Web.exe; opening the
+// browser for the person is what makes that feel like an app. Never in
+// Development (dotnet run) - the developer has their own tab open.
+var openBrowser = !builder.Environment.IsDevelopment() && Environment.GetEnvironmentVariable("COMICPOS_NO_BROWSER") != "1";
+
+// Already running (a second double-click, or it starts with Windows): just
+// show it instead of failing with "address already in use".
+if (!PortIsFree(port))
+{
+    Console.WriteLine($"Comic POS is already running - opening {storeUrl}");
+    if (openBrowser) OpenBrowser(storeUrl);
+    return;
+}
 
 // Local-only by default - this is a one-register shop POS, not a public
 // site. Pin Kestrel to localhost so it never ends up reachable on the
 // shop's Wi-Fi unless someone deliberately changes this later.
-builder.WebHost.ConfigureKestrel(options =>
-{
-    options.ListenLocalhost(5080);
-});
+builder.WebHost.ConfigureKestrel(options => options.ListenLocalhost(port));
 
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
@@ -85,6 +104,11 @@ using (var scope = app.Services.CreateScope())
     // and the only way to add a worker is from Settings. A no-op once
     // any worker exists.
     scope.ServiceProvider.GetRequiredService<IWorkerService>().EnsureDefaultWorkerExists();
+
+    // Data folder copied over from another PC: point the cover pictures at
+    // this PC's copy (see DataFolderMove). A no-op on the PC they came from.
+    var rebased = DataFolderMove.RebaseCoverPaths(db);
+    if (rebased > 0) Console.WriteLine($"Data folder moved: re-pointed {rebased} cover pictures to {ComicPos.Core.ComicPosPaths.DataFolder}.");
 
     // One-time repair for the "wrong era cover" bug fixed 2026-11-21 (see
     // StoreSettings.WrongEraCoverCleanupApplied and AutoFetchService's new
@@ -207,4 +231,42 @@ app.MapStaticAssets();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
+// Build the shared catalog snapshots (CatalogCache) right after start-up, so
+// the first visit to New Books / Series Browse / Dashboard doesn't wait.
+app.Lifetime.ApplicationStarted.Register(() => Task.Run(() =>
+{
+    try
+    {
+        using var scope = app.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<IAutoFetchService>().GetNewBooksForList();
+        scope.ServiceProvider.GetRequiredService<IInventoryService>().GetSeriesCards();
+        scope.ServiceProvider.GetRequiredService<IDashboardService>().GetCatalogHealth();
+    }
+    catch (Exception ex) { Console.Error.WriteLine($"Cache warm-up skipped: {ex.Message}"); }
+}));
+
+app.Lifetime.ApplicationStarted.Register(() =>
+{
+    Console.WriteLine($"Comic POS is running at {storeUrl} - keep this window open (minimize it); closing it stops the POS.");
+    if (openBrowser) OpenBrowser(storeUrl);
+});
+
 app.Run();
+
+static bool PortIsFree(int port)
+{
+    try
+    {
+        var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, port);
+        probe.Start();
+        probe.Stop();
+        return true;
+    }
+    catch (System.Net.Sockets.SocketException) { return false; }
+}
+
+static void OpenBrowser(string url)
+{
+    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
+    catch (Exception ex) { Console.WriteLine($"Open {url} in a browser ({ex.Message})."); }
+}

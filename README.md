@@ -5,7 +5,20 @@ pull lists, automatic discovery of new releases from Comic Vine, FOC (Final
 Order Cutoff) buy reports with automatic email alerts, sales history, a
 dashboard, and database backups.
 
-## Running it
+## Installing it at a store
+
+Download the latest zip from this repo's
+[Releases page](https://github.com/JashtonColon/ComicPOS/releases/latest), unzip
+it, and double-click `ComicPos.Web.exe`. Step-by-step instructions (first login,
+starting with Windows, backups, updating) are in
+[docs/release-notes.md](docs/release-notes.md), the same text shown on every release.
+
+Making a release: push a tag such as `v1.0.1`
+(`git tag v1.0.1 && git push origin v1.0.1`). GitHub Actions
+(`.github/workflows/release.yml`) runs the tests, builds the self-contained
+Windows app and attaches the zip to a new release.
+
+## Running it from source (development)
 
 1. Open `ComicPos.slnx` in Visual Studio, or from a terminal in this folder:
    ```
