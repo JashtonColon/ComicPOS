@@ -53,26 +53,10 @@ static class Program
         var dashboard = new DashboardService(db);
         var storeSettings = new StoreSettingsService();
         var backupService = new BackupService(db);
-        var comicVine = new ComicVineService(storeSettings);
-        var comicList = new ComicListService();
-        var comicadeFoc = new ComicadeFocService();
         var gcd = new GcdService();
-        var metron = new MetronService(storeSettings);
-        // locg wasn't being constructed here at all - AutoFetchService's
-        // constructor already needed it (added when LOCG became a
-        // discovery source) and this call was out of sync with it,
-        // meaning ComicPos.App hasn't actually compiled since then.
-        // Still no WinForms UI for Metron discovery or store credit
-        // (browser mode only gets that) - this is purely keeping the
-        // shared backend wiring here compiling.
-        var locg = new LocgService();
-        // Same story as locg above - AutoFetchService's constructor picked
-        // up an ICustomerService dependency (for the web-only "Generate
-        // Fake Sales History" seed-data button) and this call fell out of
-        // sync with it. customers already exists above (line 40) for
-        // checkout, so just pass it through - no new WinForms feature,
-        // purely keeping the shared backend wiring here compiling.
-        var autoFetch = new AutoFetchService(db, comicVine, comicList, comicadeFoc, gcd, metron, locg, storeSettings, customers);
+        // Comic Vine, ComicList, Comicade, Metron and LOCG were removed
+        // 2026-12-03 (Lunar/PRH are the only sources) - shared wiring only.
+        var autoFetch = new AutoFetchService(db, gcd, storeSettings, customers);
 
         Application.Run(new MainForm(inventory, checkout, history, customers, pullLists, issueHolds, import, focReport, email, emailSettings, dashboard, storeSettings, backupService, autoFetch));
     }

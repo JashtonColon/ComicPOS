@@ -163,7 +163,7 @@ else if (_level == 3)
     }
 }
 
-<AddItemModal Show="_showAddItem" OnSaved="OnAddItemSaved" OnItemAdded="OnAddItemAddedNoClose" OnClose="@(() => _showAddItem = false)" />
+<AddItemModal Show="_showAddItem" OnSaved="OnAddItemSaved" OnClose="@(() => _showAddItem = false)" />
 
 <HoldCopyModal Show="_showHold" IssueLabel="@HoldIssueLabel" KnownCoverLetters="_knownCoverLetters"
                DefaultCoverLetter="@_holdDefaultCover" OnSave="OnHoldSave" OnClose="@(() => _showHold = false)" />
@@ -334,15 +334,6 @@ else if (_level == 3)
     {
         _showAddItem = false;
         _search = "";
-        LoadSeriesList();
-    }
-
-    // Fired once per book the modal's UPC scan-and-auto-add path adds,
-    // which keeps the modal open for the next scan (see AddItemModal's
-    // own OnItemAdded doc comment) - just refresh the list behind it,
-    // don't close anything here.
-    private void OnAddItemAddedNoClose()
-    {
         LoadSeriesList();
     }
 

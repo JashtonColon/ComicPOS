@@ -16,7 +16,6 @@ public class AutoFetchControl : UserControl
     private readonly Label lblStatus = new();
     private readonly ComboBox cboSortBy = new();
     private readonly Button btnCheckNow = new();
-    private readonly Button btnRescan = new();
     private readonly TextBox txtSearch = new();
     private readonly FlowLayoutPanel monthTabsPanel = new();
     private readonly DataGridView grid = new();
@@ -74,10 +73,6 @@ public class AutoFetchControl : UserControl
         // only looks for brand-new issues/series) because this is a much
         // heavier, occasional-use operation, not something to run on
         // every click or every weekly background check.
-        btnRescan.Dock = DockStyle.Right;
-        btnRescan.Width = 160;
-        btnRescan.Text = "Re-scan Existing";
-        btnRescan.Click += (s, e) => RunRescan();
 
         cboSortBy.Dock = DockStyle.Right;
         cboSortBy.Width = 140;
@@ -108,7 +103,6 @@ public class AutoFetchControl : UserControl
         topPanel.Controls.Add(lblSortBy);
         topPanel.Controls.Add(cboSortBy);
         topPanel.Controls.Add(btnCheckNow);
-        topPanel.Controls.Add(btnRescan);
 
         txtSearch.Dock = DockStyle.Top;
         txtSearch.PlaceholderText = "Search New Books by series or publisher...";
@@ -198,7 +192,6 @@ public class AutoFetchControl : UserControl
         _checkRunning = true;
 
         btnCheckNow.Enabled = false;
-        btnRescan.Enabled = false; // shares the one DB connection with RunCheck - never let both run at once
         lblStatus.Text = "Checking for new issues... this can take a minute.";
 
         // The shared database connection isn't safe for two threads to use
@@ -234,7 +227,6 @@ public class AutoFetchControl : UserControl
     {
         _checkRunning = false;
         btnCheckNow.Enabled = true;
-        btnRescan.Enabled = true;
         if (ownerForm != null) ownerForm.Enabled = true;
         Cursor.Current = Cursors.Default;
 
@@ -254,69 +246,6 @@ public class AutoFetchControl : UserControl
             if (result.Errors.Count > 0)
                 summary += "\n\nSome series had errors:\n" + string.Join("\n", result.Errors.Take(10));
             MessageBox.Show(summary, "New Books Check", MessageBoxButtons.OK, MessageBoxIcon.Information);
-        }
-    }
-
-    // A manual, explicit "fix my existing data" action (see
-    // IAutoFetchService.RescanExistingBooks) - mirrors RunCheck's
-    // Task.Run/form-disable safety wrapper exactly, since this can also
-    // mean a lot of sequential Comic Vine calls (one per already-linked
-    // series) and would freeze the UI the same way if run directly on
-    // the UI thread.
-    private void RunRescan()
-    {
-        if (_checkRunning) return; // a check or another rescan is already running - ignore a second click
-        _checkRunning = true;
-
-        btnCheckNow.Enabled = false;
-        btnRescan.Enabled = false;
-        lblStatus.Text = "Re-scanning existing books for better volume links and missing covers... this can take a while for a large catalog.";
-
-        var ownerForm = FindForm();
-        if (ownerForm != null) ownerForm.Enabled = false;
-        Cursor.Current = Cursors.WaitCursor;
-
-        Task.Run(() =>
-        {
-            AutoFetchResult? result = null;
-            Exception? error = null;
-            try
-            {
-                result = _autoFetch.RescanExistingBooks();
-            }
-            catch (Exception ex)
-            {
-                error = ex;
-            }
-
-            if (IsDisposed) return; // tab/control closed while the rescan was running
-            BeginInvoke(() => FinishRescan(result, error, ownerForm));
-        });
-    }
-
-    private void FinishRescan(AutoFetchResult? result, Exception? error, Form? ownerForm)
-    {
-        _checkRunning = false;
-        btnCheckNow.Enabled = true;
-        btnRescan.Enabled = true;
-        if (ownerForm != null) ownerForm.Enabled = true;
-        Cursor.Current = Cursors.Default;
-
-        if (error != null)
-        {
-            UpdateStatusLabel();
-            MessageBox.Show($"Re-scan failed: {error.Message}", "Re-scan Existing Books", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            return;
-        }
-
-        RefreshGrid(); // also calls UpdateStatusLabel()
-
-        if (result != null)
-        {
-            var summary = $"Checked {result.SeriesChecked} series, re-linked {result.SeriesAutoLinked}, backfilled {result.CoversBackfilled} cover(s).";
-            if (result.Errors.Count > 0)
-                summary += "\n\nSome series had errors:\n" + string.Join("\n", result.Errors.Take(10));
-            MessageBox.Show(summary, "Re-scan Existing Books", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
     }
 

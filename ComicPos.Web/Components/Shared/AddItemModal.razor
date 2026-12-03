@@ -2,9 +2,7 @@
 @using ComicPos.Core.Models
 @using ComicPos.Core.Services
 @inject IInventoryService Inventory
-@inject IComicVineService ComicVine
 @inject IGcdService Gcd
-@inject IMetronService Metron
 
 <Modal Show="Show" Title="Add New Item" OnBackdropClick="Close" ExtraClass="modal-wide">
     <div class="form-row">
@@ -95,9 +93,9 @@
     </div>
 
     <div class="form-row">
-        <button class="btn-ghost btn-sm" @onclick="LookUpOnline">Look Up Online (Comic Vine / GCD / Metron)</button>
+        <button class="btn-ghost btn-sm" @onclick="LookUpOnline">Look Up Online (GCD)</button>
         <p class="help-text" style="margin-top:4px">
-            Uses the Series Name and Issue # above to fill in Publisher and a cover image when it can find a match.
+            Uses the Series Name and Issue # above to find a cover image on GCD when it can.
             It can't fetch writer/artist credits - type those below if you know them.
         </p>
         @if (!string.IsNullOrEmpty(_onlineLookupStatus))
@@ -165,14 +163,6 @@
     [Parameter] public bool Show { get; set; }
     [Parameter] public EventCallback OnSaved { get; set; }
 
-    // Fires on every item a UPC scan auto-adds (see LookUp/
-    // LookUpByUpcAndAutoAdd below) - separate from OnSaved, which the
-    // "Save Item" button still fires on its own and which the host page
-    // treats as "close the modal now." A worker scanning a stack of new
-    // books in wants the list behind this modal kept up to date without
-    // the modal itself closing and reopening between every single scan.
-    [Parameter] public EventCallback OnItemAdded { get; set; }
-
     [Parameter] public EventCallback OnClose { get; set; }
 
     private bool _wasShown;
@@ -239,7 +229,11 @@
         var cover = Inventory.FindByBarcode(trimmedBarcode);
         if (cover == null)
         {
-            LookUpByUpcAndAutoAdd(trimmedBarcode);
+            // Not on file: fill in the fields by hand. (A Metron barcode
+            // lookup used to try here - removed 2026-12-03 with that source.)
+            _status = string.IsNullOrEmpty(trimmedBarcode)
+                ? "Scan or type a barcode first."
+                : $"No existing item for \"{trimmedBarcode}\" - type the series name and issue number below, then try \"Look Up Online\", or fill everything in by hand.";
             return;
         }
 
@@ -281,10 +275,8 @@
 
     // "if the book is not already in the system we look up and try to find
     // it" - uses whatever the worker typed into Series Name / Issue # /
-    // Series Start to query the same sources Re-scan already falls back
-    // through for existing books: Comic Vine for the publisher (it doesn't
-    // expose writer/artist credits in this app - see IComicVineService),
-    // then GCD and Metron for a cover image. A barcode alone can't drive
+    // Series Start to ask GCD for a cover image (Comic Vine's publisher
+    // lookup and Metron's cover were removed 2026-12-03 with those sources). A barcode alone can't drive
     // this - there's no comic-specific barcode-to-title database behind
     // these sources, only name+issue+year search.
     private void LookUpOnline()
@@ -300,38 +292,19 @@
 
         var found = new List<string>();
 
-        var matches = ComicVine.SearchVolumes(_seriesName.Trim());
-        var bestMatch = matches.FirstOrDefault(m => string.Equals(m.Name, _seriesName.Trim(), StringComparison.OrdinalIgnoreCase))
-                        ?? matches.FirstOrDefault();
-        if (bestMatch != null)
-        {
-            _publisher = bestMatch.Publisher;
-            if (bestMatch.StartYear != null) _startYear = bestMatch.StartYear.Value.ToString();
-            found.Add($"publisher ({bestMatch.Publisher})");
-        }
-
         // Only a bare year is known here (the Series Start Year field),
         // not a real date - June 15 is just a mid-year anchor so GCD/
-        // Metron's closest-date matching (see GcdService/MetronService)
+        // closest-date matching (see GcdService)
         // still lands in roughly the right era rather than comparing
         // against nothing at all.
         DateOnly? expectedDate = int.TryParse(_startYear, out var sy) ? new DateOnly(sy, 6, 15) : null;
 
         var hint = $"{_seriesName}_{_issueNumber}_{Guid.NewGuid():N}".Replace(" ", "_");
-        var metronResult = Metron.FindAndDownloadCover(_seriesName.Trim(), issueNumber, expectedDate, hint);
-        if (metronResult.Success)
+        var gcdResult = Gcd.FindAndDownloadCover(_seriesName.Trim(), issueNumber, expectedDate, hint);
+        if (gcdResult.Success)
         {
-            _lookedUpCoverImagePath = metronResult.ImagePath;
-            found.Add("a cover image (via Metron)");
-        }
-        else
-        {
-            var gcdResult = Gcd.FindAndDownloadCover(_seriesName.Trim(), issueNumber, expectedDate, hint);
-            if (gcdResult.Success)
-            {
-                _lookedUpCoverImagePath = gcdResult.ImagePath;
-                found.Add("a cover image (via GCD)");
-            }
+            _lookedUpCoverImagePath = gcdResult.ImagePath;
+            found.Add("a cover image (via GCD)");
         }
 
         _onlineLookupStatus = found.Count > 0
@@ -394,82 +367,6 @@
         }
 
         return true;
-    }
-
-    // "when scanning a book into inventory it will just look at metron
-    // if its not in the system based on upc then... add to db and
-    // everything" - reached from LookUp() when FindByBarcode comes up
-    // empty. Looks the scanned barcode up on Metron directly (far more
-    // precise than the name+issue search "Look Up Online" does, since a
-    // UPC - in principle - identifies one specific printing), and on a
-    // match pre-fills every field Metron gave us AND saves immediately,
-    // rather than making the worker review and click Save for every
-    // single book in a stack. Stays open afterward (success or not) and
-    // resets for the next scan - see OnItemAdded's own doc comment for
-    // why this doesn't use OnSaved.
-    private void LookUpByUpcAndAutoAdd(string barcode)
-    {
-        if (string.IsNullOrWhiteSpace(barcode))
-        {
-            _status = "Scan or type a barcode first.";
-            return;
-        }
-
-        var result = Metron.FindIssueByUpc(barcode);
-        if (!result.Success)
-        {
-            _status = $"No existing item for \"{barcode}\", and Metron didn't find it by barcode either ({result.Reason}) - type the series name and issue number below, then try \"Look Up Online\", or fill everything in by hand.";
-            return;
-        }
-
-        _seriesName = result.SeriesName ?? "";
-        _startYear = (result.SeriesStartYear ?? DateTime.Now.Year).ToString();
-        _issueNumber = result.IssueNumber.ToString("0.##");
-        _type = IssueType.SingleIssue;
-        _publisher = result.Publisher ?? "";
-        _coverLetter = result.CoverLetterGuess;
-        _price = result.Price?.ToString("0.00") ?? "0.00";
-        _stock = "1"; // receiving one physical copy right now, not a blank starting count
-        _description = "";
-        _hasFoc = result.FocDate != null;
-        _focDate = result.FocDate?.ToString("yyyy-MM-dd") ?? "";
-        _hasRelease = result.StoreDate != null;
-        _releaseDate = result.StoreDate?.ToString("yyyy-MM-dd") ?? "";
-        _author = result.Author;
-        _penciler = result.Penciler;
-        _inker = result.Inker;
-        _colorist = result.Colorist;
-        _letterer = result.Letterer;
-        _lookedUpCoverImagePath = result.DownloadedImagePath;
-        _barcode = barcode;
-
-        if (TrySaveItem())
-        {
-            OnItemAdded.InvokeAsync();
-            var addedSeries = _seriesName;
-            var addedIssue = _issueNumber;
-            var addedCover = _coverLetter;
-
-            // Clear back to a blank slate for the next scan - same
-            // starting point as first opening this modal - but leave it
-            // open and show what just happened, since this is a rapid-
-            // fire receiving flow, not a one-book-at-a-time form.
-            _barcode = ""; _seriesName = ""; _startYear = DateTime.Now.Year.ToString(); _issueNumber = "1";
-            _type = IssueType.SingleIssue; _publisher = ""; _coverLetter = "A";
-            _price = "0.00"; _stock = "0"; _description = ""; _hasFoc = false; _focDate = ""; _hasRelease = false; _releaseDate = "";
-            _author = ""; _penciler = ""; _inker = ""; _colorist = ""; _letterer = ""; _lookedUpCoverImagePath = null;
-            _missingFields = new(); _onlineLookupStatus = null;
-
-            _status = $"Added via Metron: {addedSeries} #{addedIssue} (Cover {addedCover}) - stock 1. Scan the next book.";
-        }
-        else
-        {
-            // TrySaveItem already set _error - leave every field filled
-            // in (don't reset _barcode either) so the worker can see
-            // exactly what Metron found and fix whatever's wrong, rather
-            // than losing it all on a save that didn't go through.
-            _status = "Found via Metron, but couldn't save automatically - review the fields below and click Save Item.";
-        }
     }
 
     private async Task Close() => await OnClose.InvokeAsync();
