@@ -3,6 +3,7 @@
 @using ComicPos.Core.Models
 @using ComicPos.Core.Services
 @inject IAutoFetchService AutoFetch
+@inject IInventoryService Inventory
 @inject IJSRuntime JS
 @inject IServiceScopeFactory ScopeFactory
 @inject ComicPos.Web.Services.NewBooksStatusContext StatusContext
@@ -10,260 +11,45 @@
 
 <PageTitle>New Books - Comic POS</PageTitle>
 
+@* Redesign 2026-12-02: the catalog comes first (filters, then cover cards);
+   every distributor/maintenance button moved, unchanged, into the
+   "Distributor sync & tools" panel below, grouped by what it works on.
+   The sidebar's "Lunar & PRH Sync" opens this page with the panel open
+   (?tools=open). Each button's history comment moved with it. *@
 <div class="page-header">
-    <h1>New Books</h1>
-</div>
-
-<div class="toolbar">
-    <ClearableSearchBox Value="@_search" Placeholder="Search New Books by series or publisher..." OnInput="OnSearchInput" />
-    <div style="display:flex;gap:10px;align-items:center">
-        <select value="@_sortBy" @onchange="OnSortChanged">
-            <option value="@SortRelease">Release Date</option>
-            <option value="@SortFoc">FOC Date</option>
-            <option value="@SortPublisher">Publisher</option>
-            <option value="@SortTitle">Title</option>
-        </select>
-        @* Added 2026-11-24, user feedback: no way to separate single issues
-           from trades/HCs/omnibuses on this screen at all - everything the
-           Lunar importer's TP/HC/collected-edition support (also added
-           2026-11-24) brings in shows mixed in with ongoing single issues,
-           with nothing to tell them apart except reading each title. *@
-        <select value="@_typeFilter" @onchange="OnTypeFilterChanged" title="Filter by Single Issue vs Collected Edition (TP/HC/Omnibus/etc.)">
-            <option value="@TypeFilterAll">All Types</option>
-            <option value="@TypeFilterSingle">Single Issues</option>
-            <option value="@TypeFilterCollected">Collected Editions</option>
-        </select>
-        <!-- Added 2026-11-27 - the store's own "one button that gets
-             both [Lunar and PRH], all the way back to when they first
-             started doing solicits" request. Chains BackfillAllLunarHistory
-             + FetchAllAvailablePrhCatalogsFromWebsite + a PRH cover-variant
-             catch-up pass into one combined run - see
-             AutoFetchService.FetchAllHistoryBothDistributors's own doc
-             comment for why running them in this fixed order also handles
-             "duplicates between the two distributors" for free (whichever
-             source reaches a series name first keeps it; the other
-             source's issues attach to that same row). This is the single
-             longest-running button on this page - potentially hours, not
-             minutes - so the confirm() below says so plainly. Only ever
-             adds/updates inventory; nothing is deleted. -->
-        <button class="btn-primary btn-sm" disabled="@_checking" @onclick="RunFetchAllHistoryBothDistributors" title="Runs Backfill All Lunar History, then Fetch All Available PRH Catalogs, then retries any PRH cover-variant checks that did not finish (e.g. a Wi-Fi drop), one after another, as one combined operation - everything both distributors have, back to the start of each one's own available history. Can take a long time (potentially hours). Only ever adds/updates inventory; nothing is deleted.">Fetch Everything (Lunar + PRH, Full History)</button>
-        <!-- 2026-12-01: Lunar and PRH are the only catalog sources. The
-             Metron / LOCG / ComicList / Comicade / Comic Vine buttons that
-             used to sit here are gone (their services are no longer called
-             by any workflow); Check Now is now the archive-first Lunar + PRH
-             sync, the same one the weekly automatic check runs. -->
-        <button class="btn-primary btn-sm" disabled="@_checking" @onclick="RunCheckForNewIssues" title="Lunar's recent and upcoming weeks plus every PRH catalog. Files already archived for past periods are reused, never downloaded again; current/future ones are downloaded and only re-imported if their contents changed.">Sync Lunar &amp; PRH</button>
-        <a class="btn-primary btn-sm" href="/repair-catalog" title="Scan the catalog against the archived Lunar/PRH files, preview what's wrong with real counts, then repair it.">Repair Catalog</a>
-        <!-- Added 2026-11-24 - a distributor's own weekly release file
-             (real UPC/price/publisher/description/FOC date/street date,
-             PLUS a real embedded cover photo per row) read directly, with
-             nothing to scrape and nothing rate-limited or Cloudflare-
-             guarded. See IAutoFetchService.ImportLunarDistributionRelease.
-             Styled as a label wrapping a hidden InputFile so it matches
-             the other buttons instead of showing the browser's default
-             file-input control. -->
-        <label class="btn-primary btn-sm" style="cursor:pointer" title="Reads a Lunar Distribution weekly release .xlsx file directly - real UPC, price, publisher, FOC date, street date, and even the cover photo for every row, with nothing to scrape or rate-limit against. Pick the file your distributor sends you each week.">
-            Import Lunar Release (.xlsx)
-            <InputFile OnChange="OnLunarFileSelected" accept=".xlsx" style="display:none" disabled="@_checking" />
-        </label>
-        <!-- Added 2026-11-24 - downloads this week's release file AND the
-             current FOC file straight from lunardistribution.com itself
-             (a plain, cookie-less GET - see AutoFetchService.
-             FetchLunarReleaseFromWebsite), so there's no manual
-             download+upload step at all. The button above still exists
-             for whenever the site's layout changes and this breaks, or
-             for a file received some other way (e.g. emailed directly). -->
-        <button class="btn-primary btn-sm" disabled="@_checking" @onclick="RunLunarWebsiteFetch" title="Downloads this week's release file AND the current FOC file directly from lunardistribution.com - no file to save or upload yourself. Reads the same two dates the site's own 'Product Data File' buttons use right now.">Fetch Lunar Release (auto)</button>
-        <!-- Added 2026-11-25 - PRH's own "Comics Retail" solicitation
-             spreadsheet: already a clean, named-column table (ISBN/UPC,
-             Title, Creators, Imprint, price, Format, FOC Date, On-Sale
-             Date), covering PRH's FULL Direct Market distribution list
-             (Marvel, DC, Dark Horse, IDW, Oni Press, Kodansha, Seven
-             Seas, Titan Books and many more - not just Penguin Random
-             House's own imprints), not just a PRH-specific feed. See
-             IAutoFetchService.ImportPrhCatalogRelease. No embedded cover
-             photo in this one (unlike Lunar) - covers come from the
-             existing Comic Vine auto-link pass instead, same as any
-             other source without a photo of its own. Same hidden-
-             InputFile-under-a-label styling as the Lunar button above. -->
-        <label class="btn-primary btn-sm" style="cursor:pointer" title="Reads PRH's Comics Retail solicitation spreadsheet directly - ISBN/UPC, price, publisher, FOC date, and on-sale date for every title, covering PRH's full Direct Market distribution list (Marvel, DC, Dark Horse, IDW, Oni Press, Kodansha, and many more), not just PRH's own imprints. No cover photos in this file - those get filled in by Comic Vine auto-linking afterward.">
-            Import PRH Catalog (.xlsx)
-            <InputFile OnChange="OnPrhCatalogFileSelected" accept=".xlsx" style="display:none" disabled="@_checking" />
-        </label>
-        <!-- Added 2026-11-25/26 - downloads the catalog straight from
-             prhcomics.com itself instead of needing the file saved and
-             uploaded by hand: reads the catalog-landing-page, replays
-             the same WordPress-AJAX-plus-nonce chain its own "Download
-             Excel Spreadsheet" button performs, and feeds the result
-             through the exact same ImportPrhCatalogRelease pipeline as
-             the manual upload above. See AutoFetchService.
-             FetchPrhCatalogFromWebsite and PrhWebsiteFetcher's own class
-             comment for the full chain. catalogCode is PRH's "YYYY-MM"
-             solicitation-month code - defaults to next month (the
-             catalog that's normally open for ordering right now), but
-             stays a plain text box since PRH links to several months at
-             once rather than exposing one single "current" one the way
-             lunardistribution.com's homepage does. The manual upload
-             button above still exists for whenever prhcomics.com's
-             layout changes and this breaks, or for a file received some
-             other way. -->
-        <input type="text" class="form-control form-control-sm" style="width:90px;display:inline-block" @bind="_prhCatalogCode" disabled="@_checking" title="PRH catalog code, YYYY-MM (e.g. 2026-12)" />
-        <button class="btn-primary btn-sm" disabled="@_checking" @onclick="RunPrhWebsiteFetch" title="Downloads the Comics Retail catalog for the code above directly from prhcomics.com - no file to save or upload yourself.">Fetch PRH Catalog (auto)</button>
-        <!-- Added 2026-11-26 - the store asked for every available month,
-             not just one at a time. Discovers every catalog code
-             prhcomics.com's own public archive currently lists (confirmed
-             live it runs 2021-06 through whatever's newest right now -
-             60+ catalogs) and fetches each one, same spirit as Backfill
-             All Lunar History below - gated behind a confirm() for the
-             same reason (a lot of requests, takes a while), and also only
-             ever adds/updates inventory, never deletes. See
-             AutoFetchService.FetchAllAvailablePrhCatalogsFromWebsite. -->
-        <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunFetchAllPrhCatalogs" title="Finds and downloads EVERY catalog prhcomics.com's own archive currently lists (2021 through now, 60+ months) instead of just the one code above. Can take a long time; only ever adds/updates inventory, never deletes anything.">Fetch All Available PRH Catalogs</button>
-        <!-- Added 2026-11-24, same night as the fix above - a one-time
-             cleanup pair for whatever duplicate series the bug already
-             created before the fix landed (a series split into "Name"
-             and "Name (2024)" rows). Find is read-only; Merge actually
-             changes the database, so it's gated behind a JS confirm()
-             and meant to be run only after checking Find's own output. -->
-        <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunFindDuplicateSeries" title="Read-only - lists any series that look like they got split into two rows (e.g. by the 2026-11-24 Lunar '(YYYY)' title-parsing bug), with issue counts for each, so you can see what's there before merging anything.">Find Duplicate Series</button>
-        <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunMergeDuplicateSeries" title="Actually merges whatever Find Duplicate Series turns up - combines issues/covers onto whichever row looks most established and deletes the now-empty duplicate. Asks for confirmation first; not reversible from inside the app, so run Find Duplicate Series first and check its output.">Merge Duplicate Series</button>
-        <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunRepairCatalogData" title="Finds and fixes catalog data older imports got wrong: one-shots split into one series per cover, facsimiles filed under the current volume, Lunar trades that duplicate a PRH one, and a variant or reprint sitting in the Cover A slot. Shows what it found first and asks before changing anything.">Repair Catalog Data</button>
-        <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunReconcileWithSources" title="Compares every saved Lunar weekly file and PRH catalog (kept automatically by each import) against the catalog: rows missing, filed under the wrong issue number, or dated later than the original printing shipped. Shows the report first, then asks before re-importing just the files with problems.">Reconcile With Sources</button>
-        <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunGapReport" title="Read-only: lists series with holes in their issue numbering (e.g. on file as #23-#35, missing #1-#22).">Issue-Number Gaps</button>
-        <!-- Hand-picked one-time cleanup, added 2026-11-24 right after -
-             the user's real Find Duplicate Series scan turned up exactly
-             these two rows (Darkness, Zatanna) and asked for a plain
-             delete of the new duplicate instead of a merge, specifically
-             so the established issue's Publisher/Description/etc. are
-             never touched at all. See AutoFetchService.
-             DeleteKnownDuplicateSeries - hardcoded to these two series
-             ids, not a general tool. -->
-        <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunDeleteKnownDuplicateSeries" title="One-time cleanup, hardcoded to the exact two duplicate series found tonight (Darkness #1972, Zatanna #1973) - deletes just those two rows outright and leaves the established series (#1706, #1761) completely untouched. Asks for confirmation first.">Delete Known Duplicates (Darkness/Zatanna)</button>
-        <!-- Added 2026-11-24, same night - the store asked for Lunar
-             history "as far back as it goes... then as far into the
-             future as possible", not just the one current week Fetch
-             Lunar Release (auto) covers. Walks the site's own date-nav
-             chain in both directions and imports every real week it finds
-             (see AutoFetchService.BackfillAllLunarHistory). This is
-             dozens of file downloads in one run, so it's gated behind a
-             confirm() warning how long it can take, same spirit as the
-             merge/delete buttons above (though this one only ever adds
-             data - it never deletes or changes anything already in
-             inventory). -->
-        <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunBackfillAllLunarHistory" title="Walks lunardistribution.com's own date-nav as far back and as far forward as it goes, downloading and importing every week that has real data - roughly a year or more of history both directions. Can take several minutes; only ever adds/updates inventory, never deletes anything.">Backfill All Lunar History</button>
-        <!-- Added 2026-11-24 after the real backfill run above left some
-             Lunar covers with no real UPC (see AutoFetchService.
-             AddMissingCoverVariants - that bug is fixed now, but existing
-             placeholder rows from before the fix still need clearing out).
-             See AutoFetchService.DeleteLunarPlaceholderCovers's own doc
-             comment for exactly what this can identify and delete - only
-             Lunar covers that fell back to a generated barcode, never one
-             that already got a real UPC. Confirm-gated, same as the
-             Darkness/Zatanna cleanup above. -->
-        <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunDeleteLunarPlaceholderCovers" title="Deletes any Lunar-imported cover that never got a real UPC (still shows a generated 'LUN-' barcode) - the ones left broken before today's enrichment fix. A Lunar cover that already has a real UPC is left alone. Also removes any issue/series that ends up with nothing left on it. Asks for confirmation first; not reversible from inside the app.">Delete Lunar Placeholders</button>
-        <!-- Dev/demo seed data, added 2026-11-24 - see AutoFetchService.
-             GenerateFakeCustomersAndSalesHistory's own doc comment for
-             exactly what "real" means here (any non-placeholder cover
-             already in inventory, not literally only Lunar's) and why
-             it's safe to click more than once. Not confirm-gated like the
-             delete buttons above - this only ever ADDS data, it never
-             removes or changes anything that was already there besides
-             decrementing stock the same way a real sale would. -->
-        <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunGenerateFakeSeedData" title="Adds 15 fake customers, 60 fake past sales, and a few fake pull-list subscriptions per customer, drawn from whatever real (non-placeholder) covers are already in inventory, so Dashboard/History/Customers/FOC Report/Who's Pulling This all have something to show. Decrements stock for each fake sale (never below 0 - simulates receiving a few copies first if needed). Safe to run more than once - existing customers and subscriptions aren't duplicated, new fake sales just keep piling on.">Generate Fake Sales History</button>
-        <!-- Added 2026-11-24 - fixes persistent pixelation on covers that
-             were already saved before ComicVineService was fixed to prefer
-             Comic Vine's larger "super_url" image (every cover before today
-             was saved at the smaller "medium_url" size). Checks each
-             cover's actual saved image width and only touches ones under
-             ~400px, and only when an exact series+issue match is found on
-             Comic Vine - never deletes or guesses, just swaps in a higher-
-             resolution copy where a confident one exists. See
-             AutoFetchService.UpgradeLowResolutionCovers. -->
-        <!-- Added 2026-11-25/26 - see AutoFetchService.
-             BackfillCoversFromPrhImageCdn's own doc comment. Different from
-             Upgrade Low-Res Covers above: that one only swaps in a BETTER
-             image for a cover that already has SOME image on file; this one
-             fills in a cover that's completely BLANK (most of what the
-             67-catalog PRH fetch just added) by looking its own barcode up
-             directly against PRH's public cover-image service - no Comic
-             Vine match needed at all, since the barcode IS the lookup key. -->
-        <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunBackfillPrhCovers" title="Looks up every cover with nothing on file yet whose barcode is a real ISBN-13 or a full UPC+addon - PRH's own catalog-wide barcode shapes - directly against PRH's own public cover-image service. No Comic Vine match needed; a barcode with nothing on file there is just left blank.">Backfill PRH/ISBN Covers</button>
-        <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunBackfillPrhCoversTest" title="Same as Backfill PRH/ISBN Covers, but stops after 5 covers - use this first to confirm it's finding the right images before running it against everything.">Backfill PRH/ISBN Covers (Test 5)</button>
-        <!-- Added 2026-11-26 - see AutoFetchService.
-             BackfillCoverVariantsFromPrhBookPages's own doc comment.
-             Different from the two PRH buttons above: those only ever
-             touch a cover's IMAGE (BackfillCoversFromPrhImageCdn) once a
-             Cover row already exists for it. This one finds covers that
-             don't exist in this app's database AT ALL YET - a real Cover
-             B/C/D/etc. PRH has on file for an issue that currently only
-             shows "Cover A" here - by reading each issue's own
-             prhcomics.com product page, and gives each one its own real,
-             distinct barcode (not Bug #16's derived "{barcode}#{letter}"
-             placeholder). -->
-        <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunBackfillPrhCoverVariants" title="Visits each issue's own prhcomics.com product page (using whichever cover's barcode is already on file) and reads its 'Additional covers' section - adds a real Cover row, with its own real barcode, for any sibling cover this app doesn't have on file yet, and upgrades a derived/placeholder barcode to the real one where it finds a match. An issue with nothing more listed there is left untouched.">Backfill PRH Cover Variants</button>
-        <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunBackfillPrhCoverVariantsTest" title="Same as Backfill PRH Cover Variants, but stops after 5 issues - use this first to confirm it's finding real variants before running it against everything.">Backfill PRH Cover Variants (Test 5)</button>
+    <div>
+        <h1>New Books</h1>
+        <p class="page-subtitle">Releases from Lunar and PRH · syncing and catalog tools are on <a class="section-link" href="repair-catalog?tools=open">Repair Catalog</a></p>
+    </div>
+    <div class="segmented" role="tablist" aria-label="Layout">
+        <button role="tab" aria-selected="@_grid" class="@(_grid ? "active" : "")" @onclick="@(() => _grid = true)" title="Cover grid"><Icon Name="grid" />Covers</button>
+        <button role="tab" aria-selected="@(!_grid)" class="@(!_grid ? "active" : "")" @onclick="@(() => _grid = false)" title="Compact list"><Icon Name="list" />List</button>
     </div>
 </div>
 
-@if (_checking)
-{
-    <p class="help-text"><span class="spinner"></span> @_status</p>
-}
 
-@if (_resultMessage != null)
-{
-    <p class="help-text" style="background:var(--accent-soft);padding:8px 12px;border-radius:8px">&#10003; Done &mdash; @_resultMessage</p>
-    @if (!string.IsNullOrWhiteSpace(_resultTrace))
-    {
-        <details style="margin:-4px 0 12px">
-            <summary class="help-text" style="cursor:pointer;display:inline">Show full log</summary>
-            <pre class="log-trace">@_resultTrace</pre>
-        </details>
-    }
-}
 
-@if (_showMonthTabs)
-{
-    @* Was a flat row of one pill per distinct month, then one dropdown
-       listing every "Month Year" combo (2026-11-24: "too many months
-       available... make it a better selection option"). Removing
-       GetNewBooks' +/-3-month cap (2026-11-26, see AutoFetchService.
-       GetNewBooks's own doc comment) immediately grew that one dropdown
-       to 70+ entries spanning 2021-2027. Same-day follow-up: "make the
-       selection where you just choose a month then a year [so] only
-       around 16 options not 70." Two short dropdowns (12 month names +
-       however many distinct years _monthTabs actually has) replace the
-       one long one. Picking BOTH still produces the exact same
-       "Month Year" string SelectMonth always expected, so none of this
-       page's filtering/week-pill logic below needed to change - only
-       one (or neither) picked just falls back to "All months", same as
-       before. *@
-    <div class="toolbar" style="margin-top:-8px">
-        @* selected= on each option, not value= on the select: these option
-           lists are rebuilt on every RefreshGrid, and when Blazor re-inserts
-           them it does not re-apply an unchanged select value - the browser
-           then shows "All months" while the grid is still filtered to the
-           current month (2026-12-01 bug: had to toggle away and back). *@
-        <select @onchange="@(e => OnMonthNameChanged(e.Value?.ToString()))">
-            <option value="" selected="@(_selMonth == null)">All months</option>
-            @foreach (var monthName in _monthOptions)
-            {
-                <option value="@monthName" selected="@(monthName == _selMonth)">@monthName</option>
-            }
-        </select>
-        <select @onchange="@(e => OnYearChanged(e.Value?.ToString()))">
-            <option value="" selected="@(_selYear == null)">All years</option>
-            @foreach (var year in _yearOptions)
-            {
-                <option value="@year" selected="@(year == _selYear)">@year</option>
-            }
-        </select>
-        @if (_selectedMonthLabel != _currentMonthLabel && _monthTabs.Contains(_currentMonthLabel))
-        {
-            <button class="btn-ghost btn-sm" @onclick="@(() => SelectMonth(_currentMonthLabel))">Jump to current month</button>
-        }
-    </div>
-}
+<div class="filter-bar">
+    <ClearableSearchBox Value="@_search" Placeholder="Search by series or publisher…" OnInput="OnSearchInput" />
+    <select value="@_sortBy" @onchange="OnSortChanged">
+        <option value="@SortRelease">Release Date</option>
+        <option value="@SortFoc">FOC Date</option>
+        <option value="@SortPublisher">Publisher</option>
+        <option value="@SortTitle">Title</option>
+    </select>
+    @* Added 2026-11-24, user feedback: no way to separate single issues
+       from trades/HCs/omnibuses on this screen at all - everything the
+       Lunar importer's TP/HC/collected-edition support (also added
+       2026-11-24) brings in shows mixed in with ongoing single issues,
+       with nothing to tell them apart except reading each title. *@
+    <label class="filter-check" title="Hide books that have no cover picture on file"><input type="checkbox" checked="@_withPictures" @onchange="@(e => { _withPictures = e.Value is true; _currentPage = 1; RefreshGrid(); })" /> With pictures only</label>
+    <select value="@_typeFilter" @onchange="OnTypeFilterChanged" title="Filter by Single Issue vs Collected Edition (TP/HC/Omnibus/etc.)">
+        <option value="@TypeFilterAll">All Types</option>
+        <option value="@TypeFilterSingle">Single Issues</option>
+        <option value="@TypeFilterCollected">Collected Editions</option>
+    </select>
+    @MonthFilters
+</div>
 
 @if (_showMonthTabs && _selectedMonthLabel != null && _weekStarts.Count > 1)
 {
@@ -287,41 +73,82 @@
     </div>
 }
 
+
 @if (_displayRows.Count == 0)
 {
-    <p class="empty-state">@EmptyStateText</p>
+    <div class="empty-state"><Icon Name="search" /><span>@EmptyStateText</span></div>
 }
 else
 {
-    <table class="pos-table">
-        <thead><tr><th></th><th>Series</th><th>Issue #</th><th>Publisher</th><th>FOC Date</th><th>Release Date</th></tr></thead>
-        <tbody>
+    @if (_grid)
+    {
+        <div class="book-grid">
             @foreach (var row in _displayRows)
             {
                 @if (row.IsHeader)
                 {
-                    <tr style="background:var(--accent-soft);font-weight:700;color:var(--accent)">
-                        <td colspan="6">@row.HeaderText</td>
-                    </tr>
+                    <div class="group-head">@row.HeaderText</div>
                 }
                 else if (row.Issue != null)
                 {
-                    <tr style="cursor:pointer" @onclick="@(() => OpenDetail(row.Issue))">
-                        <td>
-                            <img class="cover-thumb" alt=""
-                                 src="@(ThumbnailSrc(row.Issue))"
-                                 onerror="this.onerror=null;this.src='/img/no-cover.svg';" />
-                        </td>
-                        <td>@row.Issue.Series.Name (@row.Issue.Series.StartYear)</td>
-                        <td>@row.Issue.IssueNumber.ToString("0.##")</td>
-                        <td>@(string.IsNullOrWhiteSpace(row.Issue.Publisher) ? "" : row.Issue.Publisher)</td>
-                        <td>@(row.Issue.FocDate?.ToString("MM/dd/yyyy") ?? "")</td>
-                        <td>@(row.Issue.ReleaseDate?.ToString("MM/dd/yyyy") ?? "")</td>
-                    </tr>
+                    var issue = row.Issue;
+                    var src = ThumbnailSrc(issue);
+                    <button class="book-card" @onclick="@(() => OpenDetail(issue))" title="@issue.Series.Name #@issue.IssueNumber.ToString("0.##")">
+                        <div class="cover-frame">
+                            <img loading="lazy" decoding="async" alt="@issue.Series.Name #@issue.IssueNumber.ToString("0.##") cover"
+                                 class="@(src.StartsWith("/img/") ? "is-placeholder" : "")" src="@src"
+                                 onerror="this.onerror=null;this.classList.add('is-placeholder');this.src='/img/no-cover.svg';" />
+                            <div class="cover-badges">
+                                @if (issue.Type == IssueType.CollectedEdition) { <span class="cover-badge is-accent">Collected</span> }
+                                @if (issue.Covers.Count > 1) { <span class="cover-badge">@issue.Covers.Count covers</span> }
+                                @if (issue.Covers.Count > 0 && issue.Covers.All(ComicPos.Core.CoverLabel.IsReprint)) { <span class="cover-badge is-warn">Reprint</span> }
+                            </div>
+                        </div>
+                        <div class="book-meta">
+                            <div class="book-title">@issue.Series.Name @if (issue.Type == IssueType.SingleIssue) { <span class="book-num">#@issue.IssueNumber.ToString("0.##")</span> }</div>
+                            <div class="book-sub">@issue.Publisher</div>
+                            <div class="book-dates">
+                                <span>Street <b>@(issue.ReleaseDate?.ToString("MMM d", CultureInfo.InvariantCulture) ?? "—")</b></span>
+                                @if (issue.FocDate is DateOnly foc) { <span>FOC <b>@foc.ToString("MMM d", CultureInfo.InvariantCulture)</b></span> }
+                            </div>
+                        </div>
+                    </button>
                 }
             }
-        </tbody>
-    </table>
+        </div>
+    }
+    else
+    {
+        <table class="pos-table">
+            <thead><tr><th></th><th>Series</th><th>Issue #</th><th>Publisher</th><th>FOC Date</th><th>Release Date</th></tr></thead>
+            <tbody>
+                @foreach (var row in _displayRows)
+                {
+                    @if (row.IsHeader)
+                    {
+                        <tr style="background:var(--accent-soft);font-weight:700;color:var(--accent)">
+                            <td colspan="6">@row.HeaderText</td>
+                        </tr>
+                    }
+                    else if (row.Issue != null)
+                    {
+                        <tr style="cursor:pointer" @onclick="@(() => OpenDetail(row.Issue))">
+                            <td>
+                                <img class="cover-thumb" alt=""
+                                     src="@(ThumbnailSrc(row.Issue))"
+                                     onerror="this.onerror=null;this.src='/img/no-cover.svg';" />
+                            </td>
+                            <td>@row.Issue.Series.Name (@row.Issue.Series.StartYear)</td>
+                            <td>@row.Issue.IssueNumber.ToString("0.##")</td>
+                            <td>@(string.IsNullOrWhiteSpace(row.Issue.Publisher) ? "" : row.Issue.Publisher)</td>
+                            <td>@(row.Issue.FocDate?.ToString("MM/dd/yyyy") ?? "")</td>
+                            <td>@(row.Issue.ReleaseDate?.ToString("MM/dd/yyyy") ?? "")</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    }
 
     @if (_totalPages > 1)
     {
@@ -353,6 +180,36 @@ else
 <NewBookDetailModal Show="_showDetail" Issue="_detailIssue" OnClose="@(() => _showDetail = false)" />
 
 @code {
+    // Month + year filters (moved into the filter bar 2026-12-02; markup unchanged).
+    private RenderFragment MonthFilters => __builder =>
+    {
+        if (!_showMonthTabs) return;
+
+        @* selected= on each option, not value= on the select: these option
+           lists are rebuilt on every RefreshGrid, and when Blazor re-inserts
+           them it does not re-apply an unchanged select value - the browser
+           then shows "All months" while the grid is still filtered to the
+           current month (2026-12-01 bug: had to toggle away and back). *@
+        <select @onchange="@(e => OnMonthNameChanged(e.Value?.ToString()))">
+            <option value="" selected="@(_selMonth == null)">All months</option>
+            @foreach (var monthName in _monthOptions)
+            {
+                <option value="@monthName" selected="@(monthName == _selMonth)">@monthName</option>
+            }
+        </select>
+        <select @onchange="@(e => OnYearChanged(e.Value?.ToString()))">
+            <option value="" selected="@(_selYear == null)">All years</option>
+            @foreach (var year in _yearOptions)
+            {
+                <option value="@year" selected="@(year == _selYear)">@year</option>
+            }
+        </select>
+        @if (_selectedMonthLabel != _currentMonthLabel && _monthTabs.Contains(_currentMonthLabel))
+        {
+            <button class="btn-ghost btn-sm" @onclick="@(() => SelectMonth(_currentMonthLabel))">Jump to current month</button>
+        }
+    };
+
     private const string SortTitle = "Title";
     private const string SortPublisher = "Publisher";
     private const string SortFoc = "FOC Date";
@@ -365,34 +222,17 @@ else
     private string _sortBy = SortRelease;
     private string _typeFilter = TypeFilterAll;
     private string _search = "";
-    private string _status = "";
+    // Redesign 2026-12-02: cover grid by default (List = the old table), and
+    // the tools panel opens itself for the sidebar's "Lunar & PRH Sync" link.
+    private bool _grid = true;
+    private bool _withPictures; // off by default: never hide data unless asked
 
-    // Backed by NewBooksStatusContext (Scoped, one per circuit) instead of
-    // being a plain field, so the result banner and its trace box survive
-    // navigating away and back to this page - see that service's own doc
-    // comment for the full story. Every existing read/write site below
-    // (`_resultMessage = ...`, `@_resultMessage`, etc.) needed no changes
-    // at all - property access reads identically to field access from the
-    // caller's side.
-    private string? _resultMessage
-    {
-        get => StatusContext.ResultMessage;
-        set => StatusContext.ResultMessage = value;
-    }
+    // Everything GetNewBooks returns (~30k issues with their covers), loaded
+    // ONCE and filtered in memory. Every search keystroke, filter, sort and
+    // page click used to reload it all from the database - the page's main
+    // slowness. Reloaded only after a run that can change the catalog.
+    private List<Issue>? _books;
 
-    private string? _resultTrace
-    {
-        get => StatusContext.ResultTrace;
-        set => StatusContext.ResultTrace = value;
-    }
-
-    private bool _checking;
-
-    // Defaults to NEXT month's code ("YYYY-MM") since that's normally
-    // the catalog still open for ordering on any given day - a store
-    // owner wanting a different month (catching up on a missed one,
-    // say) just edits the box before clicking Fetch.
-    private string _prhCatalogCode = DateTime.Today.AddMonths(1).ToString("yyyy-MM", CultureInfo.InvariantCulture);
 
     private bool _showMonthTabs;
     private List<string> _monthTabs = new();
@@ -581,7 +421,8 @@ else
 
     private void OpenDetail(Issue issue)
     {
-        _detailIssue = issue;
+        // The grid's copy has no descriptions (see GetNewBooksForList) - load this one in full.
+        _detailIssue = Inventory.GetIssue(issue.Id) ?? issue;
         _showDetail = true;
     }
 
@@ -591,17 +432,11 @@ else
         // moved every image into the series folders on 2026-12-01 and every open
         // tab showed "no cover"). The endpoint reads the path fresh; the <img>
         // onerror falls back to no-cover.svg if there's really nothing.
-        var coverWithImage = issue.Covers.FirstOrDefault(c => !string.IsNullOrWhiteSpace(c.CoverImagePath));
+        // Main cover first (CoverLabel.Ordered), not whichever variant happens to be first.
+        var coverWithImage = ComicPos.Core.CoverLabel.Ordered(issue.Covers).FirstOrDefault(c => !string.IsNullOrWhiteSpace(c.CoverImagePath));
         return coverWithImage != null ? $"/api/cover-image/{coverWithImage.Id}" : "/img/no-cover.svg";
     }
 
-    private void UpdateStatusLabel()
-    {
-        var last = AutoFetch.LastCheckedAt();
-        _status = last != null
-            ? $"Last checked: {last:g}  •  checks automatically about once a week"
-            : "Never checked yet  •  checks automatically about once a week";
-    }
 
     private static string GroupLabelFor(Issue issue, string sortKey) => sortKey switch
     {
@@ -611,11 +446,11 @@ else
         _ => issue.ReleaseDate?.ToString("MMMM yyyy") ?? "(No Release Date)"
     };
 
-    private void RefreshGrid()
+    private void RefreshGrid(bool reload = false)
     {
-        UpdateStatusLabel();
-
-        IEnumerable<Issue> issues = AutoFetch.GetNewBooks();
+        if (reload || _books == null) _books = AutoFetch.GetNewBooksForList();
+        IEnumerable<Issue> issues = _books;
+        if (_withPictures) issues = issues.Where(i => i.Covers.Any(c => !string.IsNullOrWhiteSpace(c.CoverImagePath)));
 
         var searchText = _search.Trim();
         if (searchText.Length > 0)
@@ -737,1564 +572,4 @@ else
         }
     }
 
-    private async Task RunCheckNow()
-    {
-        if (_checking) return;
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = "Checking for new issues... this can take a minute.";
-
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            result = await Task.Run(() => AutoFetch.CheckForNewIssues());
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"Check failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            var summary = $"Checked {result.SeriesChecked} series, linked {result.SeriesAutoLinked} new one(s), added {result.NewIssuesAdded} new issue(s).";
-            if (result.Errors.Count > 0)
-                summary += " Some series had errors: " + string.Join("; ", result.Errors.Take(10));
-            _resultMessage = summary;
-            _resultTrace = result.Trace;
-        }
-
-        RefreshGrid();
-    }
-
-    private async Task RunMetronCheckNow()
-    {
-        if (_checking) return;
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        var after = DateOnly.FromDateTime(DateTime.Today.AddDays(-14));
-        var before = DateOnly.FromDateTime(DateTime.Today.AddDays(120));
-        _status = $"Checking Metron for issues from {after:MM/dd/yyyy} through {before:MM/dd/yyyy}...";
-
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            result = await Task.Run(() => AutoFetch.CheckForNewIssuesViaMetron(after, before, progressLine =>
-            {
-                InvokeAsync(() =>
-                {
-                    _status = progressLine;
-                    StateHasChanged();
-                });
-            }));
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"Metron check failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            var summary = $"Added {result.NewIssuesAdded} new issue(s) from Metron ({after:MM/dd/yyyy} - {before:MM/dd/yyyy}).";
-            if (result.Errors.Count > 0)
-                summary += " Some weeks had errors: " + string.Join("; ", result.Errors.Take(10));
-            _resultMessage = summary;
-            _resultTrace = result.Trace;
-        }
-
-        RefreshGrid();
-    }
-
-    private async Task RunMetronBackfillYear()
-    {
-        if (_checking) return;
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        var year = DateTime.Today.Year;
-        var after = new DateOnly(year, 1, 1);
-        var before = new DateOnly(year, 12, 31);
-        _status = $"Backfilling {year} from Metron...";
-
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            result = await Task.Run(() => AutoFetch.CheckForNewIssuesViaMetron(after, before, progressLine =>
-            {
-                InvokeAsync(() =>
-                {
-                    _status = progressLine;
-                    StateHasChanged();
-                });
-            }));
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"Metron backfill failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            var summary = $"Added {result.NewIssuesAdded} new issue(s) from Metron for {year}.";
-            if (result.Errors.Count > 0)
-                summary += " Some weeks had errors: " + string.Join("; ", result.Errors.Take(10));
-            _resultMessage = summary;
-            _resultTrace = result.Trace;
-        }
-
-        RefreshGrid();
-    }
-
-    private async Task RunRetryMetronEnrichment()
-    {
-        if (_checking) return;
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = "Re-checking Metron for issues whose price/UPC/description never came through...";
-
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            result = await Task.Run(() => AutoFetch.RetryMetronEnrichment(progressLine =>
-            {
-                InvokeAsync(() =>
-                {
-                    _status = progressLine;
-                    StateHasChanged();
-                });
-            }));
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"Metron retry-enrichment failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            var summary = $"Re-enriched {result.Added.Count} issue(s) from Metron.";
-            if (result.Errors.Count > 0)
-                summary += " Some issues had errors: " + string.Join("; ", result.Errors.Take(10));
-            _resultMessage = summary;
-            _resultTrace = result.Trace;
-        }
-
-        RefreshGrid();
-    }
-
-    // Same as RunRetryMetronEnrichment above, just capped at 5 issues via
-    // the limit parameter - a quick way to check a change to the Metron
-    // retry path (like the 429-retry/FailureReason fix) actually works
-    // before committing to the full, multi-hour run again.
-    private async Task RunRetryMetronEnrichmentTest()
-    {
-        if (_checking) return;
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = "Test run (5 issues) - re-checking Metron for issues whose price/UPC/description never came through...";
-
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            result = await Task.Run(() => AutoFetch.RetryMetronEnrichment(progressLine =>
-            {
-                InvokeAsync(() =>
-                {
-                    _status = progressLine;
-                    StateHasChanged();
-                });
-            }, limit: 5));
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"Metron retry-enrichment test run failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            var summary = $"Test run: re-enriched {result.Added.Count} issue(s) from Metron.";
-            if (result.Errors.Count > 0)
-                summary += " Some issues had errors: " + string.Join("; ", result.Errors.Take(10));
-            _resultMessage = summary;
-            _resultTrace = result.Trace;
-        }
-
-        RefreshGrid();
-    }
-
-    // LOCG counterpart to RunRetryMetronEnrichmentTest above - same
-    // "sanity-check before committing to the real thing" purpose, added
-    // 2026-11-23 while Metron itself is blocked (see
-    // metron-integration-notes.md) so there's still a way to make
-    // progress on the backfill. No un-capped "Retry LOCG Enrichment"
-    // button yet on purpose - this is brand-new code hitting a slow,
-    // rate-limited site, so it's worth confirming a test run actually
-    // matches LOCG's real data before ever running it uncapped against
-    // the full backlog. Dropped from 5 to 2 on 2026-11-24 - each LOCG
-    // week fetch alone can take several minutes, so 5 was a slow way to
-    // iterate while still shaking out ordering/matching bugs.
-    private async Task RunRetryLocgEnrichmentTest()
-    {
-        if (_checking) return;
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = "Test run (2 issues) - re-checking LOCG for issues whose publisher/UPC/price never came through...";
-
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            result = await Task.Run(() => AutoFetch.RetryLocgEnrichment(progressLine =>
-            {
-                InvokeAsync(() =>
-                {
-                    _status = progressLine;
-                    StateHasChanged();
-                });
-            }, limit: 2));
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"LOCG retry-enrichment test run failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            var summary = $"Test run: re-enriched {result.Added.Count} issue(s) from LOCG.";
-            if (result.Errors.Count > 0)
-                summary += " Some issues had errors: " + string.Join("; ", result.Errors.Take(10));
-            _resultMessage = summary;
-            _resultTrace = result.Trace;
-        }
-
-        RefreshGrid();
-    }
-
-    // Added 2026-11-24 - see AutoFetchService.UpgradeLowResolutionCovers's
-    // own doc comment for the full story (both ComicVineService issue-fetch
-    // methods used to save covers at Comic Vine's smaller "medium_url" size;
-    // this is the catch-up pass for whatever got saved that way before
-    // today's fix). Not confirm-gated - same as Retry Metron Enrichment
-    // above, this only ever swaps in a better image for an existing cover,
-    // never deletes anything.
-    private async Task RunUpgradeLowResolutionCovers()
-    {
-        if (_checking) return;
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = "Checking covers for low resolution and re-fetching from Comic Vine where a confident match exists...";
-
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            result = await Task.Run(() => AutoFetch.UpgradeLowResolutionCovers(progressLine =>
-            {
-                InvokeAsync(() =>
-                {
-                    _status = progressLine;
-                    StateHasChanged();
-                });
-            }));
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"Upgrade low-res covers failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            var summary = $"Upgraded {result.CoversBackfilled} low-resolution cover(s).";
-            if (result.Errors.Count > 0)
-                summary += " Some covers had errors: " + string.Join("; ", result.Errors.Take(10));
-            _resultMessage = summary;
-            _resultTrace = result.Trace;
-        }
-
-        RefreshGrid();
-    }
-
-    // Same as RunUpgradeLowResolutionCovers above, just capped at 5 covers -
-    // a quick way to confirm the low-res detection and Comic Vine matching
-    // are picking the right covers before committing to the full catalog.
-    private async Task RunUpgradeLowResolutionCoversTest()
-    {
-        if (_checking) return;
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = "Test run (5 covers) - checking for low resolution and re-fetching from Comic Vine where a confident match exists...";
-
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            result = await Task.Run(() => AutoFetch.UpgradeLowResolutionCovers(progressLine =>
-            {
-                InvokeAsync(() =>
-                {
-                    _status = progressLine;
-                    StateHasChanged();
-                });
-            }, limit: 5));
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"Upgrade low-res covers test run failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            var summary = $"Test run: upgraded {result.CoversBackfilled} low-resolution cover(s).";
-            if (result.Errors.Count > 0)
-                summary += " Some covers had errors: " + string.Join("; ", result.Errors.Take(10));
-            _resultMessage = summary;
-            _resultTrace = result.Trace;
-        }
-
-        RefreshGrid();
-    }
-
-    // Added 2026-11-25/26 - see AutoFetchService.
-    // BackfillCoversFromPrhImageCdn's own doc comment. Not confirm-gated -
-    // same as the other cover-backfill buttons on this page, this only ever
-    // fills in a cover that was completely blank, never deletes or changes
-    // anything else.
-    private async Task RunBackfillPrhCovers()
-    {
-        if (_checking) return;
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = "Looking up covers with a blank image against PRH's own cover-image service...";
-
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            result = await Task.Run(() => AutoFetch.BackfillCoversFromPrhImageCdn(progressLine =>
-            {
-                InvokeAsync(() =>
-                {
-                    _status = progressLine;
-                    StateHasChanged();
-                });
-            }));
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"Backfill PRH/ISBN covers failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            var summary = $"Found {result.CoversBackfilled} cover(s) via PRH's image CDN.";
-            if (result.Errors.Count > 0)
-                summary += " Some covers had errors: " + string.Join("; ", result.Errors.Take(10));
-            _resultMessage = summary;
-            _resultTrace = result.Trace;
-        }
-
-        RefreshGrid();
-    }
-
-    // Same as RunBackfillPrhCovers above, just capped at 5 covers - a quick
-    // way to confirm this is finding the right images before committing to
-    // the full catalog.
-    private async Task RunBackfillPrhCoversTest()
-    {
-        if (_checking) return;
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = "Test run (5 covers) - looking up covers against PRH's own cover-image service...";
-
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            result = await Task.Run(() => AutoFetch.BackfillCoversFromPrhImageCdn(progressLine =>
-            {
-                InvokeAsync(() =>
-                {
-                    _status = progressLine;
-                    StateHasChanged();
-                });
-            }, limit: 5));
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"Backfill PRH/ISBN covers test run failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            var summary = $"Test run: found {result.CoversBackfilled} cover(s) via PRH's image CDN.";
-            if (result.Errors.Count > 0)
-                summary += " Some covers had errors: " + string.Join("; ", result.Errors.Take(10));
-            _resultMessage = summary;
-            _resultTrace = result.Trace;
-        }
-
-        RefreshGrid();
-    }
-
-    // Added 2026-11-26 - see AutoFetchService.
-    // BackfillCoverVariantsFromPrhBookPages's own doc comment. Not
-    // confirm-gated - same spirit as the other backfill buttons on this
-    // page: this only ever ADDS a cover that didn't exist before, or
-    // upgrades an already-derived/placeholder barcode to a real one,
-    // never deletes or changes anything else.
-    // Bug #11-style fix (2026-11-26): this previously ran directly against
-    // AutoFetch below (the page's own circuit-scoped instance) - the same
-    // risk RunBackfillAllLunarHistory hit on a real run (see that
-    // method's own comment further down): a long enough gap in this
-    // tab's SignalR circuit (sleep, a flaky network, the tab being
-    // closed) disposes everything scoped to it, including the DbContext
-    // this would still be running SaveChanges against on a background
-    // thread. This scan walks every PRH-shaped-barcode issue in the
-    // catalog, one HTTP request (now paced 300ms apart) at a time -
-    // easily a multi-hour run - so it gets its own independent DI scope
-    // too, same pattern as that fix. Note this does NOT help a run that
-    // was already started before this fix was built and deployed - only
-    // a run started after this rebuild gets the protection.
-    private async Task RunBackfillPrhCoverVariants()
-    {
-        if (_checking) return;
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = "Checking each issue's own prhcomics.com product page for additional cover variants...";
-
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            result = await Task.Run(() =>
-            {
-                // Deliberately not AutoFetch (the page's circuit-scoped
-                // instance) - see this method's own comment above.
-                using var scope = ScopeFactory.CreateScope();
-                var scopedAutoFetch = scope.ServiceProvider.GetRequiredService<IAutoFetchService>();
-                return scopedAutoFetch.BackfillCoverVariantsFromPrhBookPages(progressLine =>
-                {
-                    InvokeAsync(() =>
-                    {
-                        _status = progressLine;
-                        StateHasChanged();
-                    });
-                });
-            });
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"Backfill PRH cover variants failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            var summary = $"Found {result.CoverVariantsAdded} new cover(s) and upgraded {result.CoversBackfilled} existing barcode(s) via PRH's own book pages.";
-            if (result.Errors.Count > 0)
-                summary += " Some issues had errors: " + string.Join("; ", result.Errors.Take(10));
-            _resultMessage = summary;
-            _resultTrace = result.Trace;
-        }
-
-        RefreshGrid();
-    }
-
-    // Same as RunBackfillPrhCoverVariants above, just capped at 5 issues -
-    // a quick way to confirm this is finding real variants before
-    // committing to the full catalog.
-    private async Task RunBackfillPrhCoverVariantsTest()
-    {
-        if (_checking) return;
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = "Test run (5 issues) - checking prhcomics.com product pages for additional cover variants...";
-
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            result = await Task.Run(() =>
-            {
-                // Same own-DI-scope fix as RunBackfillPrhCoverVariants
-                // above - cheap insurance even on a 5-issue test run.
-                using var scope = ScopeFactory.CreateScope();
-                var scopedAutoFetch = scope.ServiceProvider.GetRequiredService<IAutoFetchService>();
-                return scopedAutoFetch.BackfillCoverVariantsFromPrhBookPages(progressLine =>
-                {
-                    InvokeAsync(() =>
-                    {
-                        _status = progressLine;
-                        StateHasChanged();
-                    });
-                }, limit: 5);
-            });
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"Backfill PRH cover variants test run failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            var summary = $"Test run: found {result.CoverVariantsAdded} new cover(s), upgraded {result.CoversBackfilled} existing barcode(s) via PRH's own book pages.";
-            if (result.Errors.Count > 0)
-                summary += " Some issues had errors: " + string.Join("; ", result.Errors.Take(10));
-            _resultMessage = summary;
-            _resultTrace = result.Trace;
-        }
-
-        RefreshGrid();
-    }
-
-    // Hand-picked diagnostic button, added 2026-11-24 - see
-    // AutoFetchService.RetryComicadeEnrichmentForSpecificIssues's own doc
-    // comment. Checks comicade.com (no Cloudflare) rather than LOCG,
-    // since LOCG itself was the thing acting up when this was built.
-    private async Task RunRetryComicadeEnrichmentSpecific()
-    {
-        if (_checking) return;
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = "Checking Comicade's FOC catalogue for Absolute Wonder Woman #26 and Absolute Flash #21...";
-
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            result = await Task.Run(() => AutoFetch.RetryComicadeEnrichmentForSpecificIssues(progressLine =>
-            {
-                InvokeAsync(() =>
-                {
-                    _status = progressLine;
-                    StateHasChanged();
-                });
-            }));
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"Comicade retry-enrichment (specific issues) failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            var summary = $"Re-enriched {result.Added.Count}/2 target issue(s) from Comicade.";
-            if (result.Errors.Count > 0)
-                summary += " Some issues had errors: " + string.Join("; ", result.Errors.Take(10));
-            _resultMessage = summary;
-            _resultTrace = result.Trace;
-        }
-
-        RefreshGrid();
-    }
-
-    private async Task OnLunarFileSelected(InputFileChangeEventArgs e)
-    {
-        if (_checking) return;
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = $"Reading {e.File.Name}...";
-        StateHasChanged();
-
-        // A real weekly release file runs several MB (it embeds a cover
-        // photo for every row) - InputFile's own default cap is a tiny
-        // 500KB, which rejects any real file outright without a much
-        // larger explicit limit here.
-        var tempPath = Path.Combine(Path.GetTempPath(), $"lunar_{Guid.NewGuid():N}.xlsx");
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            await using (var fs = File.Create(tempPath))
-            {
-                await e.File.OpenReadStream(maxAllowedSize: 100_000_000).CopyToAsync(fs);
-            }
-
-            result = await Task.Run(() => AutoFetch.ImportLunarDistributionRelease(tempPath, progressLine =>
-            {
-                InvokeAsync(() =>
-                {
-                    _status = progressLine;
-                    StateHasChanged();
-                });
-            }));
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-        finally
-        {
-            try { File.Delete(tempPath); } catch { /* best-effort cleanup only */ }
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"Lunar Distribution import failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            var summary = $"Imported {e.File.Name}: {result.NewIssuesAdded} new issue(s) added.";
-            if (result.Errors.Count > 0)
-                summary += $" {result.Errors.Count} row(s) had issues (see details below).";
-            _resultMessage = summary;
-            _resultTrace = result.Trace;
-        }
-
-        RefreshGrid();
-    }
-
-    private async Task OnPrhCatalogFileSelected(InputFileChangeEventArgs e)
-    {
-        if (_checking) return;
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = $"Reading {e.File.Name}...";
-        StateHasChanged();
-
-        // Pure data, no embedded images - this file is tiny compared to
-        // a Lunar release (the real sample file was ~64KB), but there's
-        // no cost to being just as generous about the upload cap.
-        var tempPath = Path.Combine(Path.GetTempPath(), $"prh_{Guid.NewGuid():N}.xlsx");
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            await using (var fs = File.Create(tempPath))
-            {
-                await e.File.OpenReadStream(maxAllowedSize: 100_000_000).CopyToAsync(fs);
-            }
-
-            result = await Task.Run(() => AutoFetch.ImportPrhCatalogRelease(tempPath, progressLine =>
-            {
-                InvokeAsync(() =>
-                {
-                    _status = progressLine;
-                    StateHasChanged();
-                });
-            }));
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-        finally
-        {
-            try { File.Delete(tempPath); } catch { /* best-effort cleanup only */ }
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"PRH Catalog import failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            var summary = $"Imported {e.File.Name}: {result.NewIssuesAdded} new issue(s) added.";
-            if (result.Errors.Count > 0)
-                summary += $" {result.Errors.Count} row(s) had issues (see details below).";
-            _resultMessage = summary;
-            _resultTrace = result.Trace;
-        }
-
-        RefreshGrid();
-    }
-
-    private async Task RunPrhWebsiteFetch()
-    {
-        if (_checking) return;
-        var catalogCode = _prhCatalogCode.Trim();
-        if (string.IsNullOrWhiteSpace(catalogCode))
-        {
-            _resultMessage = "Enter a PRH catalog code (YYYY-MM) first.";
-            return;
-        }
-
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = $"Reading prhcomics.com's catalog page for {catalogCode}...";
-
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            result = await Task.Run(() => AutoFetch.FetchPrhCatalogFromWebsite(catalogCode, progressLine =>
-            {
-                InvokeAsync(() =>
-                {
-                    _status = progressLine;
-                    StateHasChanged();
-                });
-            }));
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"PRH website fetch failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            var summary = $"Fetched from prhcomics.com ({catalogCode}): {result.NewIssuesAdded} new issue(s) added.";
-            if (result.Errors.Count > 0)
-                summary += $" {result.Errors.Count} row(s)/file(s) had issues (see details below).";
-            _resultMessage = summary;
-            _resultTrace = result.Trace;
-        }
-
-        RefreshGrid();
-    }
-
-    // Downloads this week's release + FOC files directly from
-    // lunardistribution.com instead of asking the user to save and
-    // upload them (see AutoFetchService.FetchLunarReleaseFromWebsite) -
-    // added 2026-11-24. Same Task.Run/InvokeAsync threading pattern as
-    // RunMetronCheckNow above, since this can take a little while
-    // (downloading two multi-MB files, then running each through the
-    // full image-save/import pipeline).
-    private async Task RunLunarWebsiteFetch()
-    {
-        if (_checking) return;
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = "Reading lunardistribution.com for this week's release/FOC files...";
-
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            result = await Task.Run(() => AutoFetch.FetchLunarReleaseFromWebsite(progressLine =>
-            {
-                InvokeAsync(() =>
-                {
-                    _status = progressLine;
-                    StateHasChanged();
-                });
-            }));
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"Lunar website fetch failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            var summary = $"Fetched from lunardistribution.com: {result.NewIssuesAdded} new issue(s) added.";
-            if (result.Errors.Count > 0)
-                summary += $" {result.Errors.Count} row(s)/file(s) had issues (see details below).";
-            _resultMessage = summary;
-            _resultTrace = result.Trace;
-        }
-
-        RefreshGrid();
-    }
-
-    // Read-only scan for the duplicate series the 2026-11-24 Lunar
-    // title-parsing bug could leave behind - see AutoFetchService.
-    // FindDuplicateSeries's own doc comment. Safe to click any time;
-    // makes no database changes.
-    private async Task RunFindDuplicateSeries()
-    {
-        if (_checking) return;
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = "Scanning for duplicate series (read-only - no changes made)...";
-
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            result = await Task.Run(() => AutoFetch.FindDuplicateSeries());
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"Duplicate scan failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            _resultMessage = result.Added.Count == 0
-                ? "No duplicate series found."
-                : "Found possible duplicate series - see the full log below before merging anything.";
-            _resultTrace = result.Trace;
-        }
-
-        RefreshGrid();
-    }
-
-    // The real fix for whatever RunFindDuplicateSeries above turns up -
-    // see AutoFetchService.MergeDuplicateSeries's own doc comment. This
-    // one actually changes the database (not reversible from inside the
-    // app), so it's gated behind a plain JS confirm() rather than running
-    // the moment the button's clicked.
-    private async Task RunMergeDuplicateSeries()
-    {
-        if (_checking) return;
-
-        var confirmed = await JS.InvokeAsync<bool>("confirm",
-            "This merges duplicate series for real - issues/covers get combined onto one series and the extra series rows are deleted. This can't be undone from inside the app. Run \"Find Duplicate Series\" first and make sure you're OK with what it found.\n\nContinue?");
-        if (!confirmed) return;
-
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = "Merging duplicate series...";
-
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            result = await Task.Run(() => AutoFetch.MergeDuplicateSeries(progressLine =>
-            {
-                InvokeAsync(() =>
-                {
-                    _status = progressLine;
-                    StateHasChanged();
-                });
-            }));
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"Merge failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            _resultMessage = result.Added.Count == 0
-                ? "No duplicates found - nothing to merge."
-                : "Duplicate series merged - see the full log below for exactly what moved.";
-            _resultTrace = result.Trace;
-        }
-
-        RefreshGrid();
-    }
-
-    // Report first, then confirm, then re-import only the files with
-    // discrepancies - see AutoFetchService.ReconcileWithSourceFiles.
-    private async Task RunReconcileWithSources()
-    {
-        if (_checking) return;
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = "Comparing saved source files with the catalog...";
-        var folder = AutoFetch.ArchiveSourcesFolder;
-        try
-        {
-            if (!Directory.Exists(folder) || Directory.GetFiles(folder, "*.xlsx").Length == 0)
-            {
-                _resultMessage = "No saved source files yet - they're kept from now on by every Lunar/PRH fetch (run a backfill to collect history).";
-                return;
-            }
-            var report = await Task.Run(() => AutoFetch.ReconcileWithSourceFiles(folder, reimport: false, line =>
-                InvokeAsync(() => { _status = line; StateHasChanged(); })));
-            _resultTrace = report.Trace;
-            _resultMessage = $"Reconciliation: {string.Join(", ", report.Added)}. Review the log below.";
-            StateHasChanged();
-            var confirmed = await JS.InvokeAsync<bool>("confirm",
-                $"{string.Join(", ", report.Added)}.\n\nRe-import just the source files with problems? Imports only ever add what's missing or correct dates; nothing is deleted.");
-            if (!confirmed) return;
-            _resultMessage = null;
-            var result = await Task.Run(() => AutoFetch.ReconcileWithSourceFiles(folder, reimport: true, line =>
-                InvokeAsync(() => { _status = line; StateHasChanged(); })));
-            _resultMessage = $"Re-import done - {result.NewIssuesAdded} new issue(s). Run Reconcile again to confirm what's left.";
-            _resultTrace = result.Trace;
-        }
-        catch (Exception ex)
-        {
-            _resultMessage = $"Reconcile failed: {ex.Message}";
-        }
-        finally
-        {
-            _checking = false;
-            RefreshGrid();
-        }
-    }
-
-    private async Task RunGapReport()
-    {
-        if (_checking) return;
-        _checking = true;
-        try
-        {
-            _resultTrace = await Task.Run(() => AutoFetch.FindIssueNumberGaps());
-            _resultMessage = "Issue-number gap report - see the log below.";
-        }
-        finally { _checking = false; }
-    }
-
-    // Dry run first, then confirm, then the real repair - see
-    // AutoFetchService.RepairCatalogData.
-    private async Task RunRepairCatalogData()
-    {
-        if (_checking) return;
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = "Checking catalog data...";
-
-        try
-        {
-            var preview = await Task.Run(() => AutoFetch.RepairCatalogData(dryRun: true, line =>
-                InvokeAsync(() => { _status = line; StateHasChanged(); })));
-            _resultTrace = preview.Trace;
-            if (preview.Added.Count == 0)
-            {
-                _resultMessage = "Catalog data looks clean - nothing to repair.";
-                return;
-            }
-
-            // Render the dry-run log behind the dialog so it can be read first.
-            _resultMessage = $"Dry run found: {string.Join(", ", preview.Added)}. Review the log below.";
-            StateHasChanged();
-            var confirmed = await JS.InvokeAsync<bool>("confirm",
-                $"Found: {string.Join(", ", preview.Added)}.\n\nThe full list is in the log on the page. This merges/re-letters covers and deletes the duplicate rows, and can't be undone from inside the app.\n\nRepair now?");
-            if (!confirmed)
-            {
-                _resultMessage = "Repair cancelled - the log below shows what it would have done.";
-                return;
-            }
-
-            _resultMessage = null;
-            var result = await Task.Run(() => AutoFetch.RepairCatalogData(dryRun: false, line =>
-                InvokeAsync(() => { _status = line; StateHasChanged(); })));
-            _resultMessage = "Catalog data repaired - see the log below.";
-            _resultTrace = result.Trace;
-        }
-        catch (Exception ex)
-        {
-            _resultMessage = $"Repair failed: {ex.Message}";
-        }
-        finally
-        {
-            _checking = false;
-            RefreshGrid();
-        }
-    }
-
-    // One-time cleanup button - see AutoFetchService.
-    // DeleteKnownDuplicateSeries's own doc comment. Hardcoded to the
-    // exact two duplicate series found tonight; same confirm-first
-    // pattern as RunMergeDuplicateSeries since this also really deletes.
-    private async Task RunDeleteKnownDuplicateSeries()
-    {
-        if (_checking) return;
-
-        var confirmed = await JS.InvokeAsync<bool>("confirm",
-            "This deletes Series #1972 (\"DARKNESS (2025)\") and #1973 (\"ZATANNA (2026)\") outright - the established Darkness/Zatanna series are left untouched. Not reversible from inside the app.\n\nContinue?");
-        if (!confirmed) return;
-
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = "Deleting known duplicate series...";
-
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            result = await Task.Run(() => AutoFetch.DeleteKnownDuplicateSeries(progressLine =>
-            {
-                InvokeAsync(() =>
-                {
-                    _status = progressLine;
-                    StateHasChanged();
-                });
-            }));
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"Delete failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            _resultMessage = result.Added.Count == 0
-                ? "Nothing deleted - neither series was found (already removed?)."
-                : $"Deleted {result.Added.Count} series - see the full log below.";
-            _resultTrace = result.Trace;
-        }
-
-        RefreshGrid();
-    }
-
-    // See AutoFetchService.DeleteLunarPlaceholderCovers's own doc comment -
-    // only deletes Lunar covers that never got a real UPC (generated
-    // "LUN-" barcode); a cover that already has real data is left alone.
-    // Same confirm-first pattern as RunDeleteKnownDuplicateSeries above
-    // since this also really deletes.
-    private async Task RunDeleteLunarPlaceholderCovers()
-    {
-        if (_checking) return;
-
-        var confirmed = await JS.InvokeAsync<bool>("confirm",
-            "This deletes every Lunar-imported cover that never got a real UPC (still shows a generated 'LUN-' barcode), plus any issue or series left with nothing on it afterward. A Lunar cover that already has a real UPC is NOT touched. Not reversible from inside the app.\n\nContinue?");
-        if (!confirmed) return;
-
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = "Deleting Lunar placeholder covers...";
-
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            result = await Task.Run(() => AutoFetch.DeleteLunarPlaceholderCovers(progressLine =>
-            {
-                InvokeAsync(() =>
-                {
-                    _status = progressLine;
-                    StateHasChanged();
-                });
-            }));
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"Delete failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            _resultMessage = result.Added.Count == 0
-                ? "Nothing deleted - no Lunar placeholder covers found."
-                : result.Added[0];
-            _resultTrace = result.Trace;
-        }
-
-        RefreshGrid();
-    }
-
-    // Dev/demo seed data - see AutoFetchService.
-    // GenerateFakeCustomersAndSalesHistory's own doc comment. Not
-    // confirm-gated unlike the delete buttons above - this only ever adds
-    // data (plus decrementing stock the same way a real sale would), so
-    // there's nothing here that needs a "this can't be undone" warning.
-    private async Task RunGenerateFakeSeedData()
-    {
-        if (_checking) return;
-
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = "Generating fake customers and sales history...";
-
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            result = await Task.Run(() => AutoFetch.GenerateFakeCustomersAndSalesHistory(onProgress: progressLine =>
-            {
-                InvokeAsync(() =>
-                {
-                    _status = progressLine;
-                    StateHasChanged();
-                });
-            }));
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"Seed data generation failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            _resultMessage = result.Added.Count == 0
-                ? (result.Errors.FirstOrDefault() ?? "Nothing generated.")
-                : result.Added[0];
-            _resultTrace = result.Trace;
-        }
-
-        RefreshGrid();
-    }
-
-    // Added 2026-11-27 - see AutoFetchService.
-    // FetchAllHistoryBothDistributors's own doc comment for the full
-    // reasoning. Same own-DI-scope pattern as RunBackfillAllLunarHistory/
-    // RunFetchAllPrhCatalogs below (this can run far longer than either
-    // of those alone, long enough that the tab's circuit dropping before
-    // it finishes would otherwise dispose the DbContext it's still
-    // saving against on a background thread) - confirm-gated with an
-    // explicit warning that this is the single longest-running button on
-    // the page.
-    private async Task RunFetchAllHistoryBothDistributors()
-    {
-        if (_checking) return;
-
-        var confirmed = await JS.InvokeAsync<bool>("confirm",
-            "This runs Backfill All Lunar History, then Fetch All Available PRH Catalogs, then retries any PRH cover-variant checks that did not finish, one after another - everything both distributors have, back to the start of each one's own available history. This is the single longest-running operation on this page and can take a long time (potentially hours). It only ever adds/updates inventory; nothing is deleted.\n\nContinue?");
-        if (!confirmed) return;
-
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = "Starting combined Lunar + PRH full-history fetch (step 1 of 3)...";
-
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            result = await Task.Run(() =>
-            {
-                // Deliberately not AutoFetch (the page's circuit-scoped
-                // instance) - see this method's own comment above.
-                using var scope = ScopeFactory.CreateScope();
-                var scopedAutoFetch = scope.ServiceProvider.GetRequiredService<IAutoFetchService>();
-                return scopedAutoFetch.FetchAllHistoryBothDistributors(progressLine =>
-                {
-                    InvokeAsync(() =>
-                    {
-                        _status = progressLine;
-                        StateHasChanged();
-                    });
-                });
-            });
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"Combined Lunar + PRH full-history fetch failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            var summary = $"Fetched everything: {result.NewIssuesAdded} new issue(s) and {result.CoverVariantsAdded} new cover variant(s) added across both distributors' full history.";
-            if (result.Errors.Count > 0)
-                summary += $" {result.Errors.Count} row(s) had issues (see details below).";
-            _resultMessage = summary;
-            _resultTrace = result.Trace;
-        }
-
-        RefreshGrid();
-    }
-
-    // Full historical backfill - see AutoFetchService.
-    // BackfillAllLunarHistory's own doc comment for the full
-    // investigation (the site's own date-nav AJAX endpoints, the
-    // "1/1/0001"/"12/31/2039" sentinels, and the rare gap-recovery case).
-    // Can genuinely take several minutes (a year-plus of weekly history
-    // in each direction, each week its own file download + full import),
-    // so it's confirm-gated and uses the same Task.Run/InvokeAsync
-    // progress-reporting pattern as every other long-running button here -
-    // unlike Merge/Delete above, this only ever adds or updates inventory,
-    // so the confirm is about the time it takes, not about risk of losing
-    // anything.
-    //
-    // Bug #11 fix (2026-11-24): a real run showed every date from partway
-    // through the backward walk onward, and the ENTIRE forward walk,
-    // failing with "Cannot access a disposed context instance" /
-    // "disposed object... sqlite3_stmt". Root cause: this used to run
-    // against AutoFetch above, which is injected per-circuit (lives only
-    // as long as this browser tab's Blazor Server connection does). This
-    // operation can run for a long time - long enough that the tab's
-    // connection can drop (sleep, a flaky network, the tab just being
-    // closed) before it finishes, and once that circuit is gone, ASP.NET
-    // Core disposes everything scoped to it - including the DbContext
-    // this was still running SaveChanges against on a background thread.
-    // Fix: give this one operation its OWN DI scope (same pattern
-    // BackgroundJobsService.RunOnceAsync uses for its hourly tick) so its
-    // DbContext's lifetime is tied to the operation itself, not to
-    // whether this tab stays open.
-    private async Task RunBackfillAllLunarHistory()
-    {
-        if (_checking) return;
-
-        var confirmed = await JS.InvokeAsync<bool>("confirm",
-            "This walks lunardistribution.com's full release/FOC history - roughly a year or more of weekly files in each direction - downloading and importing every week that has real data. It can take several minutes and makes a lot of requests to lunardistribution.com. It only ever adds/updates inventory; nothing is deleted.\n\nContinue?");
-        if (!confirmed) return;
-
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = "Starting full Lunar history backfill...";
-
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            result = await Task.Run(() =>
-            {
-                // Deliberately not AutoFetch (the page's circuit-scoped
-                // instance) - see this method's own comment above.
-                using var scope = ScopeFactory.CreateScope();
-                var scopedAutoFetch = scope.ServiceProvider.GetRequiredService<IAutoFetchService>();
-                return scopedAutoFetch.BackfillAllLunarHistory(progressLine =>
-                {
-                    InvokeAsync(() =>
-                    {
-                        _status = progressLine;
-                        StateHasChanged();
-                    });
-                });
-            });
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"Lunar history backfill failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            var summary = $"Backfilled Lunar history: {result.NewIssuesAdded} new issue(s) added across every week found.";
-            if (result.Errors.Count > 0)
-                summary += $" {result.Errors.Count} row(s)/week(s) had issues (see details below).";
-            _resultMessage = summary;
-            _resultTrace = result.Trace;
-        }
-
-        RefreshGrid();
-    }
-
-    // Same own-DI-scope reasoning as RunBackfillAllLunarHistory below -
-    // this can run for a long time (60+ catalogs, each its own
-    // download+import), long enough for the tab's circuit to drop before
-    // it finishes, which would otherwise dispose the DbContext this is
-    // still saving against on a background thread.
-    private async Task RunFetchAllPrhCatalogs()
-    {
-        if (_checking) return;
-
-        var confirmed = await JS.InvokeAsync<bool>("confirm",
-            "This finds and downloads EVERY catalog prhcomics.com's own archive currently lists - 2021 through whatever's newest right now, 60+ months - instead of just the one catalog code above. It can take a long time and makes a lot of requests to prhcomics.com. It only ever adds/updates inventory; nothing is deleted.\n\nContinue?");
-        if (!confirmed) return;
-
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = "Finding every available PRH catalog...";
-
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            result = await Task.Run(() =>
-            {
-                // Deliberately not AutoFetch (the page's circuit-scoped
-                // instance) - see this method's own comment above.
-                using var scope = ScopeFactory.CreateScope();
-                var scopedAutoFetch = scope.ServiceProvider.GetRequiredService<IAutoFetchService>();
-                return scopedAutoFetch.FetchAllAvailablePrhCatalogsFromWebsite(progressLine =>
-                {
-                    InvokeAsync(() =>
-                    {
-                        _status = progressLine;
-                        StateHasChanged();
-                    });
-                });
-            });
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"PRH full-history fetch failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            var summary = $"Fetched every available PRH catalog: {result.NewIssuesAdded} new issue(s) added across every month found.";
-            if (result.Errors.Count > 0)
-                summary += $" {result.Errors.Count} row(s)/catalog(s) had issues (see details below).";
-            _resultMessage = summary;
-            _resultTrace = result.Trace;
-        }
-
-        RefreshGrid();
-    }
-
-    private async Task RunLocgBackfill()
-    {
-        if (_checking) return;
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        var year = DateTime.Today.Year;
-        _status = $"Backfilling {year} from League of Comic Geeks... this opens a real Chrome window. LOCG only lets a request through every few minutes, so a full year can take several hours - leave it running in the background. Starting with the first week...";
-
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            // onProgress fires on the background Task.Run thread, not
-            // Blazor Server's own synchronization context - InvokeAsync
-            // marshals the _status update (and the re-render it needs)
-            // back onto the circuit's thread, the same way any other
-            // cross-thread UI update has to in Blazor Server. Without
-            // this, the status line would just sit on its one starting
-            // message for the entire multi-hour run - indistinguishable
-            // from actually being stuck.
-            result = await Task.Run(() => AutoFetch.BackfillYearFromLocg(year, progressLine =>
-            {
-                InvokeAsync(() =>
-                {
-                    _status = progressLine;
-                    StateHasChanged();
-                });
-            }));
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"LOCG backfill failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            var summary = $"Added {result.NewIssuesAdded} new issue(s) from LOCG for {year}.";
-            if (result.Errors.Count > 0)
-                summary += " Some weeks had errors: " + string.Join("; ", result.Errors.Take(10));
-            _resultMessage = summary;
-            _resultTrace = result.Trace;
-        }
-
-        RefreshGrid();
-    }
-
-    // Second fallback, added 2026-11-24 with both Metron (IP/Cloudflare
-    // blocked) and LOCG (Cloudflare now actively rejecting the manual
-    // click too - see metron-integration-notes.md) down at the same
-    // time. This calls the ORIGINAL AutoFetchService.CheckForNewIssues() -
-    // ComicList + Extended Forecast + Comicade FOC + Comic Vine new-#1
-    // discovery, the four-source pipeline that ran this app before
-    // Metron existed. Still fully wired up and working, just demoted to
-    // "not the default" once Metron became primary - nothing new had to
-    // be built here, just a button pointing at code that was already
-    // there. No onProgress parameter on this one (unlike the Metron/LOCG
-    // methods) - every source it calls is a plain HTTP/REST request, so
-    // a full run is seconds, not hours, and doesn't need a live status
-    // line to avoid looking hung.
-    private async Task RunCheckForNewIssues()
-    {
-        if (_checking) return;
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = "Checking ComicList, Extended Forecast, Comicade FOC, and Comic Vine (no Metron, no LOCG, no Cloudflare)...";
-
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            result = await Task.Run(() => AutoFetch.CheckForNewIssues());
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"Check failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            var summary = $"Checked {result.SeriesChecked} series, linked {result.SeriesAutoLinked}, added {result.NewIssuesAdded} new issue(s), backfilled {result.CoversBackfilled} cover(s).";
-            if (result.Errors.Count > 0)
-                summary += " Some sources had errors: " + string.Join("; ", result.Errors.Take(10));
-            _resultMessage = summary;
-            _resultTrace = result.Trace;
-        }
-
-        RefreshGrid();
-    }
-
-    private async Task RunRescan()
-    {
-        if (_checking) return;
-        _checking = true;
-        _resultMessage = null;
-        _resultTrace = null;
-        _status = "Re-scanning existing books for better volume links and missing covers... this can take a while for a large catalog.";
-
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
-        {
-            result = await Task.Run(() => AutoFetch.RescanExistingBooks());
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"Re-scan failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            var summary = $"Checked {result.SeriesChecked} series, re-linked {result.SeriesAutoLinked}, backfilled {result.CoversBackfilled} cover(s).";
-            if (result.Errors.Count > 0)
-                summary += " Some series had errors: " + string.Join("; ", result.Errors.Take(10));
-            _resultMessage = summary;
-            _resultTrace = result.Trace;
-        }
-
-        RefreshGrid();
-    }
 }

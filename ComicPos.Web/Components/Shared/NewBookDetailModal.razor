@@ -7,47 +7,56 @@
 @using ComicPos.Core.Services
 @inject ICustomerService Customers
 @inject IPullListService PullLists
+@inject IInventoryService Inventory
 
 <Modal Show="Show" Title="@Title" OnBackdropClick="Close" ExtraClass="modal-xwide">
     @if (Issue != null)
     {
-        <p class="help-text">@SubLine</p>
+        <div class="detail-facts">
+            @foreach (var fact in Facts)
+            {
+                <span class="badge badge-muted">@fact</span>
+            }
+        </div>
         @if (_pullListMessage != null)
         {
-            <p class="help-text" style="background:var(--accent-soft);padding:8px 12px;border-radius:8px">&#10003; @_pullListMessage</p>
+            <div class="status-banner is-success" role="status"><Icon Name="check-circle" /><span>@_pullListMessage</span></div>
         }
-        @* Every cover on an issue almost always carries the same
-           solicitation blurb (whichever source set it stamps the same
-           text onto EVERY Cover row for the issue, not just the primary
-           one - see AutoFetchService.BuildCoversFromEntry). Showing it
-           once here, instead of once per cover below, avoids the exact
-           same paragraph repeating under Cover A, B, C and D - confirmed
-           live on a Lunar-sourced multi-cover issue. *@
-        <p style="font-size:13px;color:var(--text-muted);margin:4px 0 12px">@IssueDescription</p>
+        @* Every cover usually carries the same solicitation blurb (stamped on
+           every Cover row of the issue) - shown once here, not per cover. *@
+        <p class="detail-desc">@IssueDescription</p>
         <p class="list-row-title">@(Issue.Covers.Count == 1 ? "Cover" : $"Covers ({Issue.Covers.Count})")</p>
-        <div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:8px">
+        <div class="cover-pick-grid">
             @foreach (var cover in CoverLabel.Ordered(Issue.Covers))
             {
-                <div class="panel" style="width:170px">
-                    @* Load-ahead (2026-12-01): the first zoom of a cover waited on the
-                       server fetching the large image from Lunar/PRH. Prefetching it as
-                       soon as the popup opens lets the browser (and the server's archive)
-                       have it ready before the click. Low priority, so it never slows the
-                       thumbnails; only covers that have a picture at all. *@
+                <div class="cover-pick">
+                    @* Load-ahead (2026-12-01): prefetch the large image as soon as the
+                       popup opens, so the first zoom doesn't wait on Lunar/PRH. *@
                     @if (HasImage(cover))
                     {
                         <link rel="prefetch" href="@($"/api/cover-image/{cover.Id}/full")" />
                     }
-                    <img src="@(HasImage(cover) ? $"/api/cover-image/{cover.Id}" : "/img/no-cover.svg")"
-                         class="cover-thumb-lg" style="cursor:pointer;width:100%;height:200px"
-                         onerror="this.onerror=null;this.src='/img/no-cover.svg';"
-                         @onclick="@(() => OpenZoom(cover))" />
-                    <p style="font-weight:600;margin:8px 0 2px">@CoverLabel.Of(cover)</p>
+                    <div class="cover-frame" role="button" tabindex="0" title="View full size" @onclick="@(() => OpenZoom(cover))"
+                         @onkeydown="@(e => { if (e.Key is "Enter" or " ") OpenZoom(cover); })">
+                        <img src="@(HasImage(cover) ? $"/api/cover-image/{cover.Id}" : "/img/no-cover.svg")" alt="@CoverLabel.Of(cover)"
+                             class="@(HasImage(cover) ? "" : "is-placeholder")"
+                             onerror="this.onerror=null;this.classList.add('is-placeholder');this.src='/img/no-cover.svg';" />
+                    </div>
+                    @if (!HasImage(cover))
+                    {
+                        @* No distributor has a picture (mostly GCD back issues, 2026-12-02):
+                           a phone photo of the copy in hand fills it in. *@
+                        <label class="btn-ghost btn-sm cover-add-photo" title="Use a photo of this cover">
+                            <Icon Name="image" />Add photo
+                            <InputFile OnChange="@(e => OnPhotoSelected(cover, e))" accept="image/*" capture="environment" style="display:none" />
+                        </label>
+                    }
+                    <p class="cover-pick-label">@CoverLabel.Of(cover)</p>
                     @if (CoverLabel.IsReprint(cover))
                     {
-                        <p class="help-text" style="margin:0 0 2px">@cover.CoverArtist · code @cover.CoverLetter</p>
+                        <p class="cover-pick-sub">@cover.CoverArtist · code @cover.CoverLetter</p>
                     }
-                    <p class="help-text" style="margin:0 0 6px">@(cover.Price > 0 ? cover.Price.ToString("C") : "Price not set yet")</p>
+                    <p class="cover-pick-sub">@(cover.Price > 0 ? cover.Price.ToString("C") : "Price not set yet")@(cover.StockQuantity > 0 ? $" · {cover.StockQuantity} in stock" : "")</p>
                 </div>
             }
         </div>
@@ -80,17 +89,15 @@
 
     private string Title => Issue == null ? "" : $"{Issue.Series.Name} #{Issue.IssueNumber:0.##}";
 
-    private string SubLine
+    private IEnumerable<string> Facts
     {
         get
         {
-            if (Issue == null) return "";
-            var parts = new List<string>();
-            if (!string.IsNullOrWhiteSpace(Issue.Publisher)) parts.Add(Issue.Publisher);
-            parts.Add(Issue.Type == IssueType.CollectedEdition ? "Collected Edition" : "Single Issue");
-            if (Issue.FocDate != null) parts.Add($"FOC {Issue.FocDate:MM/dd/yyyy}");
-            if (Issue.ReleaseDate != null) parts.Add($"Street {Issue.ReleaseDate:MM/dd/yyyy}");
-            return string.Join("   •   ", parts);
+            if (Issue == null) yield break;
+            if (!string.IsNullOrWhiteSpace(Issue.Publisher)) yield return Issue.Publisher;
+            yield return Issue.Type == IssueType.CollectedEdition ? "Collected Edition" : "Single Issue";
+            if (Issue.FocDate != null) yield return $"FOC {Issue.FocDate:MM/dd/yyyy}";
+            if (Issue.ReleaseDate != null) yield return $"Street {Issue.ReleaseDate:MM/dd/yyyy}";
         }
     }
 
@@ -110,6 +117,19 @@
     {
         _zoomSrc = HasImage(cover) ? $"/api/cover-image/{cover.Id}/full" : "/img/no-cover.svg";
         _zoomTitle = CoverLabel.Of(cover);
+    }
+
+    private async Task OnPhotoSelected(Cover cover, InputFileChangeEventArgs e)
+    {
+        try
+        {
+            using var buffer = new MemoryStream();
+            await e.File.OpenReadStream(maxAllowedSize: 15 * 1024 * 1024).CopyToAsync(buffer);
+            buffer.Position = 0;
+            cover.CoverImagePath = Inventory.SetCoverImage(cover.Id, buffer, Path.GetExtension(e.File.Name));
+            _pullListMessage = $"Photo saved for {CoverLabel.Of(cover)}.";
+        }
+        catch (Exception ex) { _pullListMessage = $"Couldn't save that photo: {ex.Message}"; }
     }
 
     private void OpenAddToPullList()

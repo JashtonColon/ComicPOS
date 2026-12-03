@@ -1,83 +1,67 @@
 @page "/"
+@using System.Globalization
 @using ComicPos.Core.Services
 @inject IDashboardService DashboardService
+@inject NavigationManager Nav
 @rendermode InteractiveServer
 
 <PageTitle>Dashboard - Comic POS</PageTitle>
 
+@* Redesign 2026-12-02. Two views of one page, as before: Catalog (default -
+   the Dashboard is ungated, so the landing view shows no sales figures,
+   same reason the old Cool View was the default) and Sales (the old stats
+   view, unchanged numbers). Everything shown is a real count from the
+   database or the archive's import records - nothing decorative. *@
 <div class="page-header">
-    <h1>Dashboard</h1>
+    <div>
+        <h1>Dashboard</h1>
+        <p class="page-subtitle">@DateTime.Today.ToString("dddd, MMMM d", CultureInfo.InvariantCulture)</p>
+    </div>
     <div class="btn-row">
-        <button class="btn-ghost" @onclick="ToggleView">@(_showCoolView ? "Switch to Stats View" : "Switch to Cool View")</button>
-        <button class="btn-ghost" @onclick="Load">Refresh</button>
+        <div class="segmented" role="tablist" aria-label="Dashboard view">
+            <button role="tab" aria-selected="@(!_sales)" class="@(!_sales ? "active" : "")" @onclick="@(() => _sales = false)"><Icon Name="book-open" />Catalog</button>
+            <button role="tab" aria-selected="@_sales" class="@(_sales ? "active" : "")" @onclick="@(() => _sales = true)"><Icon Name="receipt" />Sales</button>
+        </div>
+        <button class="btn-ghost" @onclick="Load" title="Reload the numbers"><Icon Name="sync" />Refresh</button>
     </div>
 </div>
 
-@* Task #95 (2026-11-24): "an alternate cool-looking Dashboard view that
-   doesn't show sales figures/stats" - a pure cover-art wall instead of
-   the stat-row/panel-row view below. Same page/route, toggled with the
-   button above rather than a separate nav item, since this is a second
-   VIEW of the Dashboard, not a second page. *@
-@if (_showCoolView)
+@if (!_sales)
 {
-    <div class="cover-wall-section">
-        <h2>Recently Added</h2>
-        @if (_recentCoverArt.Count == 0)
-        {
-            <p class="empty-state">No cover art on file yet.</p>
-        }
-        else
-        {
-            <div class="cover-wall">
-                @foreach (var c in _recentCoverArt)
-                {
-                    <div class="cover-wall-card">
-                        <img class="cover-wall-img" src="/api/cover-image/@c.CoverId" alt="cover"
-                             onerror="this.onerror=null;this.src='/img/no-cover.svg';" />
-                        <div class="cover-wall-caption">@c.SeriesName #@c.IssueNumber.ToString("0.##")</div>
-                    </div>
-                }
-            </div>
-        }
+    <div class="action-grid">
+        <a class="action-card" href="new-books">
+            <span class="action-icon"><Icon Name="book-open" /></span>
+            <span><span class="action-title">New Books</span><br /><span class="action-sub">@_health.ReleasingNext30Days releasing in the next 30 days</span></span>
+        </a>
+        <a class="action-card" href="series-browse">
+            <span class="action-icon"><Icon Name="library" /></span>
+            <span><span class="action-title">Series Browse</span><br /><span class="action-sub">@_health.Series.ToString("N0") series on file</span></span>
+        </a>
+        <a class="action-card" href="repair-catalog?tools=open">
+            <span class="action-icon"><Icon Name="sync" /></span>
+            <span><span class="action-title">Lunar &amp; PRH Sync</span><br /><span class="action-sub">Fetch the latest distributor files</span></span>
+        </a>
+        <a class="action-card is-primary" href="repair-catalog">
+            <span class="action-icon"><Icon Name="wrench" /></span>
+            <span><span class="action-title">Repair Catalog</span><br /><span class="action-sub">@(_health.IssuesWithoutCoverA > 0 ? $"{_health.IssuesWithoutCoverA:N0} issues without a Cover A" : "Scan against the archive")</span></span>
+        </a>
     </div>
 
-    <div class="cover-wall-section">
-        <h2>Coming Soon</h2>
-        @if (_upcomingReleases.Count == 0)
-        {
-            <p class="empty-state">Nothing solicited yet.</p>
-        }
-        else
-        {
-            <div class="cover-wall">
-                @foreach (var u in _upcomingReleases)
-                {
-                    <div class="cover-wall-card">
-                        <img class="cover-wall-img" src="/api/cover-image/@u.CoverId" alt="cover"
-                             onerror="this.onerror=null;this.src='/img/no-cover.svg';" />
-                        <div class="cover-wall-caption">@u.SeriesName #@u.IssueNumber.ToString("0.##")</div>
-                        <div class="cover-wall-date">@(u.ReleaseDate?.ToString("MMM d") ?? "")</div>
-                    </div>
-                }
-            </div>
-        }
+    <div class="section-head">
+        <h2>Out this week <span class="panel-sub">@_weekStart.ToString("MMM d", CultureInfo.InvariantCulture) – @_weekStart.AddDays(6).ToString("MMM d", CultureInfo.InvariantCulture)</span></h2>
+        <a class="section-link" href="new-books">All new books →</a>
     </div>
+    @BookGrid(_thisWeek, "Nothing street-dated this week.")
+
+    <div class="section-head"><h2>Coming up <span class="panel-sub">next 4 weeks</span></h2></div>
+    @BookGrid(_comingUp, "Nothing solicited for the next four weeks yet.")
 }
 else
 {
     <div class="stat-row">
-        <div class="stat-card">
-            <div class="stat-label">Today</div>
-            <div class="stat-value">@_today.ToString("C")</div>
-        </div>
-        <div class="stat-card">
-            <div class="stat-label">This Week</div>
-            <div class="stat-value">@_week.ToString("C")</div>
-        </div>
-        <div class="stat-card">
-            <div class="stat-label">This Month</div>
-            <div class="stat-value">@_month.ToString("C")</div>
-        </div>
+        <div class="stat-card"><div class="stat-label">Today</div><div class="stat-value">@_today.ToString("C")</div></div>
+        <div class="stat-card"><div class="stat-label">This Week</div><div class="stat-value">@_week.ToString("C")</div></div>
+        <div class="stat-card"><div class="stat-label">This Month</div><div class="stat-value">@_month.ToString("C")</div></div>
     </div>
 
     <div class="panel-row">
@@ -88,10 +72,7 @@ else
                 <tbody>
                     @foreach (var entry in _topSellers)
                     {
-                        <tr>
-                            <td>@entry.SeriesName</td>
-                            <td>@entry.QuantitySold</td>
-                        </tr>
+                        <tr><td>@entry.SeriesName</td><td>@entry.QuantitySold</td></tr>
                     }
                     @if (_topSellers.Count == 0)
                     {
@@ -148,43 +129,63 @@ else
 }
 
 @code {
-    private decimal _today;
-    private decimal _week;
-    private decimal _month;
+    private bool _sales;
+    private CatalogHealth _health = new();
+    private List<UpcomingReleaseEntry> _thisWeek = new();
+    private List<UpcomingReleaseEntry> _comingUp = new();
+    private DateOnly _weekStart;
+    private decimal _today, _week, _month;
     private List<TopSellerEntry> _topSellers = new();
     private List<LowStockEntry> _lowStock = new();
     private List<RecentSaleEntry> _recentSales = new();
-    private List<CoverArtEntry> _recentCoverArt = new();
-    private List<UpcomingReleaseEntry> _upcomingReleases = new();
-    // Defaults to true (2026-11-24, explicit request) - Cool View is now
-    // what a worker (or anyone, since Dashboard is ungated too) sees first
-    // on landing here; the stats view is still one click away via the
-    // same toggle button.
-    private bool _showCoolView = true;
 
     protected override void OnInitialized() => Load();
 
-    private void ToggleView() => _showCoolView = !_showCoolView;
-
     private void Load()
     {
-        var now = DateTime.Now;
-        var startOfToday = now.Date;
-        var startOfWeek = now.Date.AddDays(-(int)now.DayOfWeek);
-        var startOfMonth = new DateTime(now.Year, now.Month, 1);
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        _weekStart = today.AddDays(-(((int)today.DayOfWeek + 6) % 7)); // Monday, like New Books' week pills
+        _health = DashboardService.GetCatalogHealth();
+        _thisWeek = DashboardService.GetReleases(_weekStart, _weekStart.AddDays(6), 24);
+        _comingUp = DashboardService.GetReleases(_weekStart.AddDays(7), _weekStart.AddDays(34), 24);
 
-        _today = DashboardService.GetRevenue(startOfToday, now);
-        _week = DashboardService.GetRevenue(startOfWeek, now);
-        _month = DashboardService.GetRevenue(startOfMonth, now);
+        var now = DateTime.Now;
+        _today = DashboardService.GetRevenue(now.Date, now);
+        _week = DashboardService.GetRevenue(now.Date.AddDays(-(int)now.DayOfWeek), now);
+        _month = DashboardService.GetRevenue(new DateTime(now.Year, now.Month, 1), now);
         _topSellers = DashboardService.GetTopSellingSeries(30, 10);
         _lowStock = DashboardService.GetLowStock(2);
         _recentSales = DashboardService.GetRecentSales(10);
-        // Trimmed from 18 each (2026-11-24) - Cool View is now the default
-        // landing view and Dashboard is ungated, so this loads on every
-        // single visit to the app; fewer tiles means fewer cover-image
-        // requests on first load, on top of the new caching fix in
-        // Program.cs's /api/cover-image endpoint.
-        _recentCoverArt = DashboardService.GetRecentCoverArt(12);
-        _upcomingReleases = DashboardService.GetUpcomingReleases(12);
     }
+
+    private RenderFragment BookGrid(List<UpcomingReleaseEntry> books, string empty) => __builder =>
+    {
+        if (books.Count == 0)
+        {
+            <div class="empty-state"><Icon Name="calendar" /><span>@empty</span></div>
+            return;
+        }
+        <div class="book-grid is-dense">
+            @foreach (var b in books)
+            {
+                <button class="book-card" @onclick="@(() => Nav.NavigateTo($"series-browse?series={b.SeriesId}"))" title="Open @b.SeriesName">
+                    <div class="cover-frame">
+                        <img loading="lazy" decoding="async" alt="@b.SeriesName #@b.IssueNumber.ToString("0.##") cover"
+                             class="@(b.HasImage ? "" : "is-placeholder")"
+                             src="@(b.HasImage ? $"/api/cover-image/{b.CoverId}" : "/img/no-cover.svg")"
+                             onerror="this.onerror=null;this.classList.add('is-placeholder');this.src='/img/no-cover.svg';" />
+                        @if (b.CoverCount > 1)
+                        {
+                            <div class="cover-badges"><span class="cover-badge">@b.CoverCount covers</span></div>
+                        }
+                    </div>
+                    <div class="book-meta">
+                        <div class="book-title">@b.SeriesName <span class="book-num">#@b.IssueNumber.ToString("0.##")</span></div>
+                        <div class="book-sub">@(b.Publisher ?? "")</div>
+                        <div class="book-dates"><span><b>@b.ReleaseDate?.ToString("MMM d", CultureInfo.InvariantCulture)</b></span></div>
+                    </div>
+                </button>
+            }
+        </div>
+    };
 }

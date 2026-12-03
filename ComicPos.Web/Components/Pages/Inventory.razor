@@ -458,7 +458,7 @@ else if (_level == 3)
             var ext = Path.GetExtension(file.Name);
             if (string.IsNullOrWhiteSpace(ext)) ext = ".jpg";
 
-            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ComicPos", "CoverImages");
+            var dir = Path.Combine(ComicPos.Core.ComicPosPaths.DataFolder, "CoverImages"); // was LocalApplicationData directly, ignoring COMICPOS_DATA_DIR
             Directory.CreateDirectory(dir);
 
             var invalid = Path.GetInvalidFileNameChars();
