@@ -311,7 +311,7 @@
             _resultTrace = result.Trace;
         }
 
-        RefreshGrid(reload: true);
+        await RefreshGrid(reload: true);
     }
 
     private async Task RunMetronCheckNow()
@@ -357,7 +357,7 @@
             _resultTrace = result.Trace;
         }
 
-        RefreshGrid(reload: true);
+        await RefreshGrid(reload: true);
     }
 
     private async Task RunMetronBackfillYear()
@@ -404,7 +404,7 @@
             _resultTrace = result.Trace;
         }
 
-        RefreshGrid(reload: true);
+        await RefreshGrid(reload: true);
     }
 
     private async Task RunRetryMetronEnrichment()
@@ -448,7 +448,7 @@
             _resultTrace = result.Trace;
         }
 
-        RefreshGrid(reload: true);
+        await RefreshGrid(reload: true);
     }
 
     // Same as RunRetryMetronEnrichment above, just capped at 5 issues via
@@ -496,7 +496,7 @@
             _resultTrace = result.Trace;
         }
 
-        RefreshGrid(reload: true);
+        await RefreshGrid(reload: true);
     }
 
     // LOCG counterpart to RunRetryMetronEnrichmentTest above - same
@@ -551,7 +551,7 @@
             _resultTrace = result.Trace;
         }
 
-        RefreshGrid(reload: true);
+        await RefreshGrid(reload: true);
     }
 
     // Added 2026-11-24 - see AutoFetchService.UpgradeLowResolutionCovers's
@@ -602,7 +602,7 @@
             _resultTrace = result.Trace;
         }
 
-        RefreshGrid(reload: true);
+        await RefreshGrid(reload: true);
     }
 
     // Same as RunUpgradeLowResolutionCovers above, just capped at 5 covers -
@@ -649,7 +649,7 @@
             _resultTrace = result.Trace;
         }
 
-        RefreshGrid(reload: true);
+        await RefreshGrid(reload: true);
     }
 
     // Added 2026-11-25/26 - see AutoFetchService.
@@ -698,7 +698,7 @@
             _resultTrace = result.Trace;
         }
 
-        RefreshGrid(reload: true);
+        await RefreshGrid(reload: true);
     }
 
     // Same as RunBackfillPrhCovers above, just capped at 5 covers - a quick
@@ -745,7 +745,7 @@
             _resultTrace = result.Trace;
         }
 
-        RefreshGrid(reload: true);
+        await RefreshGrid(reload: true);
     }
 
     // Added 2026-11-26 - see AutoFetchService.
@@ -815,7 +815,7 @@
             _resultTrace = result.Trace;
         }
 
-        RefreshGrid(reload: true);
+        await RefreshGrid(reload: true);
     }
 
     // Same as RunBackfillPrhCoverVariants above, just capped at 5 issues -
@@ -869,7 +869,7 @@
             _resultTrace = result.Trace;
         }
 
-        RefreshGrid(reload: true);
+        await RefreshGrid(reload: true);
     }
 
     // Hand-picked diagnostic button, added 2026-11-24 - see
@@ -917,7 +917,7 @@
             _resultTrace = result.Trace;
         }
 
-        RefreshGrid(reload: true);
+        await RefreshGrid(reload: true);
     }
 
     private async Task OnLunarFileSelected(InputFileChangeEventArgs e)
@@ -976,7 +976,7 @@
             _resultTrace = result.Trace;
         }
 
-        RefreshGrid(reload: true);
+        await RefreshGrid(reload: true);
     }
 
     private async Task OnPrhCatalogFileSelected(InputFileChangeEventArgs e)
@@ -1034,7 +1034,7 @@
             _resultTrace = result.Trace;
         }
 
-        RefreshGrid(reload: true);
+        await RefreshGrid(reload: true);
     }
 
     private async Task RunPrhWebsiteFetch()
@@ -1085,7 +1085,7 @@
             _resultTrace = result.Trace;
         }
 
-        RefreshGrid(reload: true);
+        await RefreshGrid(reload: true);
     }
 
     // Downloads this week's release + FOC files directly from
@@ -1136,7 +1136,7 @@
             _resultTrace = result.Trace;
         }
 
-        RefreshGrid(reload: true);
+        await RefreshGrid(reload: true);
     }
 
     // Read-only scan for the duplicate series the 2026-11-24 Lunar
@@ -1176,7 +1176,7 @@
             _resultTrace = result.Trace;
         }
 
-        RefreshGrid(reload: true);
+        await RefreshGrid(reload: true);
     }
 
     // The real fix for whatever RunFindDuplicateSeries above turns up -
@@ -1229,7 +1229,7 @@
             _resultTrace = result.Trace;
         }
 
-        RefreshGrid(reload: true);
+        await RefreshGrid(reload: true);
     }
 
     // Report first, then confirm, then re-import only the files with
@@ -1270,7 +1270,7 @@
         finally
         {
             _checking = false;
-            RefreshGrid(reload: true);
+            await RefreshGrid(reload: true);
         }
     }
 
@@ -1331,7 +1331,7 @@
         finally
         {
             _checking = false;
-            RefreshGrid(reload: true);
+            await RefreshGrid(reload: true);
         }
     }
 
@@ -1384,7 +1384,7 @@
             _resultTrace = result.Trace;
         }
 
-        RefreshGrid(reload: true);
+        await RefreshGrid(reload: true);
     }
 
     // See AutoFetchService.DeleteLunarPlaceholderCovers's own doc comment -
@@ -1437,7 +1437,7 @@
             _resultTrace = result.Trace;
         }
 
-        RefreshGrid(reload: true);
+        await RefreshGrid(reload: true);
     }
 
     // Dev/demo seed data - see AutoFetchService.
@@ -1486,7 +1486,7 @@
             _resultTrace = result.Trace;
         }
 
-        RefreshGrid(reload: true);
+        await RefreshGrid(reload: true);
     }
 
     // Added 2026-11-27 - see AutoFetchService.
@@ -1551,7 +1551,7 @@
             _resultTrace = result.Trace;
         }
 
-        RefreshGrid(reload: true);
+        await RefreshGrid(reload: true);
     }
 
     // Full historical backfill - see AutoFetchService.
@@ -1634,7 +1634,7 @@
             _resultTrace = result.Trace;
         }
 
-        RefreshGrid(reload: true);
+        await RefreshGrid(reload: true);
     }
 
     // Same own-DI-scope reasoning as RunBackfillAllLunarHistory below -
@@ -1695,7 +1695,7 @@
             _resultTrace = result.Trace;
         }
 
-        RefreshGrid(reload: true);
+        await RefreshGrid(reload: true);
     }
 
     private async Task RunLocgBackfill()
@@ -1748,7 +1748,7 @@
             _resultTrace = result.Trace;
         }
 
-        RefreshGrid(reload: true);
+        await RefreshGrid(reload: true);
     }
 
     // Second fallback, added 2026-11-24 with both Metron (IP/Cloudflare
@@ -1798,7 +1798,7 @@
             _resultTrace = result.Trace;
         }
 
-        RefreshGrid(reload: true);
+        await RefreshGrid(reload: true);
     }
 
     private async Task RunRescan()
@@ -1835,6 +1835,6 @@
             _resultTrace = result.Trace;
         }
 
-        RefreshGrid(reload: true);
+        await RefreshGrid(reload: true);
     }
 }
