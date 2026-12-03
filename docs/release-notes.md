@@ -8,8 +8,15 @@
 3. Your browser opens Comic POS at <http://localhost:5080>. A black window also
    opens: that is the POS itself running. **Minimize it, don't close it**;
    closing it stops the POS.
-4. First login on a new install: worker **Admin**, PIN **9876**. Change that PIN
-   right away in **Settings → Workers**, then add your staff.
+4. First start: the **Set up your store** screen asks for your store's name,
+   sales tax, and your own name and PIN - that becomes your login. Add your
+   staff afterwards in **Settings → Workers**. (Installs still on the old
+   built-in Admin/9876 login get this screen once, from v1.0.4.)
+
+The catalog fills itself: on the first start Comic POS downloads every
+Lunar week and PRH catalog (with cover pictures) from the distributors in
+the background - a few hours, nothing to click; the Dashboard shows progress
+and the store can be used meanwhile. After that it syncs each week by itself.
 
 Nothing else to install: the .NET runtime is inside the zip. Everything runs
 on this PC and works without internet (internet is only needed to fetch new

@@ -104,13 +104,8 @@ using (var scope = app.Services.CreateScope())
         return;
     }
 
-    // Added 2026-11-27 - see IWorkerService.EnsureDefaultWorkerExists'
-    // own doc comment: a database with zero workers (brand-new install,
-    // or right after a full reset) would otherwise lock the store out of
-    // Settings entirely, since Settings is gated behind a worker login
-    // and the only way to add a worker is from Settings. A no-op once
-    // any worker exists.
-    scope.ServiceProvider.GetRequiredService<IWorkerService>().EnsureDefaultWorkerExists();
+    // No worker is seeded any more: a new install shows the first-run sign-up
+    // screen (MainLayout / FirstRunSetup) where the owner picks their own PIN.
 
     // Data folder copied over from another PC: point the cover pictures at
     // this PC's copy (see DataFolderMove). A no-op on the PC they came from.

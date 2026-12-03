@@ -70,18 +70,34 @@ public class WorkerService : IWorkerService
         return worker.Pin == pin.Trim() ? worker : null;
     }
 
-    // See IWorkerService's own doc comment for the full chicken-and-egg
-    // story this fixes. Deliberately checks for ANY row at all (not just
-    // active ones) - a store that has deliberately deactivated every
-    // worker it has is a different, intentional situation and shouldn't
-    // get a surprise worker re-seeded; a table with zero rows ever is
-    // specifically "brand new install" or "just reset," which is the one
-    // case this exists for.
-    public void EnsureDefaultWorkerExists()
+    // The Admin/9876 worker older installs were seeded with.
+    private bool OnlyOldDefaultWorker(out Worker? admin)
     {
-        if (_db.Workers.Any()) return;
+        var all = _db.Workers.Take(2).ToList();
+        admin = all.Count == 1 && all[0].Name == "Admin" && all[0].Pin == "9876" ? all[0] : null;
+        return admin != null;
+    }
 
-        _db.Workers.Add(new Worker { Name = "Admin", Pin = "9876", IsActive = true });
-        _db.SaveChanges();
+    public bool NeedsFirstRunSetup() => !_db.Workers.Any() || OnlyOldDefaultWorker(out _);
+
+    public Worker CompleteFirstRunSetup(string name, string pin)
+    {
+        name = name.Trim();
+        pin = pin.Trim();
+        if (name.Length == 0) throw new InvalidOperationException("Enter your name.");
+        if (pin.Length is < 4 or > 8 || !pin.All(char.IsAsciiDigit))
+            throw new InvalidOperationException("The PIN must be 4 to 8 digits.");
+        if (!NeedsFirstRunSetup())
+            throw new InvalidOperationException("This store is already set up - add workers from Settings.");
+
+        if (OnlyOldDefaultWorker(out var admin))
+        {
+            admin!.Name = name;
+            admin.Pin = pin;
+            admin.IsActive = true;
+            _db.SaveChanges();
+            return admin;
+        }
+        return AddWorker(name, pin);
     }
 }

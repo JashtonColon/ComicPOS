@@ -1,0 +1,96 @@
+@* First-run sign-up (2026-12-03). Fields stay disabled until the page is
+   live: typed into the first, pre-rendered HTML, text was wiped when the
+   interactive page took over ("Test Comics" saved as "Test s").
+   MainLayout shows this in place of every
+   page while IWorkerService.NeedsFirstRunSetup() is true: a brand-new
+   install, or one still on the old seeded Admin/9876 worker. The owner
+   names the store, sets the tax rate, and creates their own login. *@
+@namespace ComicPos.Web.Components.Shared
+@using System.Globalization
+@using ComicPos.Core.Services
+@using ComicPos.Web.Services
+@inject IWorkerService Workers
+@inject IStoreSettingsService StoreSettings
+@inject CurrentWorkerContext CurrentWorker
+
+<div class="pos-gate">
+    <form class="pos-gate-card setup-card" @onsubmit="Save" @onsubmit:preventDefault>
+        <div class="pos-gate-heading">Set up your store</div>
+        <p class="help-text">This only shows once. You can change all of it later in Settings.</p>
+
+        <div class="form-row">
+            <label for="setup-store">Store name</label>
+            <input disabled="@(!RendererInfo.IsInteractive)" id="setup-store" type="text" autocomplete="organization" value="@_storeName" @oninput="e => _storeName = e.Value?.ToString() ?? string.Empty" />
+        </div>
+        <div class="form-row">
+            <label for="setup-tax">Sales tax %</label>
+            <input disabled="@(!RendererInfo.IsInteractive)" id="setup-tax" type="text" inputmode="decimal" value="@_tax" @oninput="e => _tax = e.Value?.ToString() ?? string.Empty" />
+        </div>
+
+        <p class="list-row-title" style="margin:14px 0 6px">Your login</p>
+        <div class="form-row">
+            <label for="setup-name">Your name</label>
+            <input disabled="@(!RendererInfo.IsInteractive)" id="setup-name" type="text" autocomplete="name" value="@_name" @oninput="e => _name = e.Value?.ToString() ?? string.Empty" />
+        </div>
+        <div class="form-row">
+            <label for="setup-pin">PIN (4-8 digits)</label>
+            <input disabled="@(!RendererInfo.IsInteractive)" id="setup-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" value="@_pin" @oninput="e => _pin = e.Value?.ToString() ?? string.Empty" />
+        </div>
+        <div class="form-row">
+            <label for="setup-pin2">PIN again</label>
+            <input disabled="@(!RendererInfo.IsInteractive)" id="setup-pin2" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" value="@_pin2" @oninput="e => _pin2 = e.Value?.ToString() ?? string.Empty" />
+        </div>
+        <p class="help-text">You'll use this to unlock the register. Add your staff afterwards in Settings &rarr; Workers.</p>
+
+        @if (_error != null)
+        {
+            <p class="error-text" role="alert">@_error</p>
+        }
+        <div class="form-actions">
+            <button type="submit" class="btn-primary" disabled="@(!RendererInfo.IsInteractive)">Create store &amp; log in</button>
+        </div>
+    </form>
+</div>
+
+@code {
+    [Parameter] public EventCallback OnDone { get; set; }
+
+    private string _storeName = "";
+    private string _tax = "";
+    private string _name = "";
+    private string _pin = "";
+    private string _pin2 = "";
+    private string? _error;
+
+    protected override void OnInitialized()
+    {
+        var s = StoreSettings.Load();
+        _storeName = s.StoreName == "Comic POS" ? "" : s.StoreName; // the built-in default isn't a real name
+        _tax = s.TaxRatePercent > 0 ? s.TaxRatePercent.ToString("0.###", CultureInfo.InvariantCulture) : "";
+    }
+
+    private async Task Save()
+    {
+        _error = null;
+        if (string.IsNullOrWhiteSpace(_storeName)) { _error = "Enter your store's name."; return; }
+        var taxText = _tax.Trim().TrimEnd('%').Trim();
+        if (!decimal.TryParse(taxText.Length == 0 ? "0" : taxText, NumberStyles.Number, CultureInfo.InvariantCulture, out var tax) || tax < 0 || tax > 25)
+        { _error = "Sales tax should be a percentage like 6.5 (or 0)."; return; }
+        if (_pin.Trim() != _pin2.Trim()) { _error = "The two PINs don't match."; return; }
+
+        try
+        {
+            var worker = Workers.CompleteFirstRunSetup(_name, _pin);
+            var s = StoreSettings.Load();
+            s.StoreName = _storeName.Trim();
+            s.TaxRatePercent = tax;
+            StoreSettings.Save(s);
+            CurrentWorker.SetCurrent(worker);
+            await OnDone.InvokeAsync();
+        }
+        catch (InvalidOperationException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+}
