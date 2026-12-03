@@ -3344,6 +3344,7 @@ public partial class AutoFetchService : IAutoFetchService
         trace.AppendLine(RemoveLunarTradeTwins(dryRun, out var n3));
         onProgress?.Invoke("4/6 Checking cover letters that are really variant names...");
         trace.AppendLine(RepairNamedCoverLetters(dryRun, out var n4a));
+        trace.AppendLine(RestoreIncentiveLabels(dryRun, out var n4b));
         onProgress?.Invoke("4/6 Checking Cover A is the main first printing...");
         trace.AppendLine(RepairMainCoverLetters(dryRun, out var n4));
         onProgress?.Invoke("5/6 Checking for two volumes merged under one name...");
@@ -3362,6 +3363,7 @@ public partial class AutoFetchService : IAutoFetchService
         if (n2 > 0) result.Added.Add($"{n2} facsimile cover(s) / leftover series");
         if (n3 > 0) result.Added.Add($"{n3} Lunar trade(s) duplicated by PRH");
         if (n4a > 0) result.Added.Add($"{n4a} cover(s) with a variant name in the letter slot");
+        if (n4b > 0) result.Added.Add($"{n4b} incentive cover label(s) restored");
         if (n4 > 0) result.Added.Add($"{n4} issue(s) with the wrong Cover A");
         if (n5 > 0) result.Added.Add($"{n5} volume(s) split out of a same-named series");
         if (n6 > 0) result.Added.Add($"{n6} collected-edition link(s) to set");
@@ -4229,12 +4231,42 @@ public partial class AutoFetchService : IAutoFetchService
                 if (dryRun) continue;
                 foreach (var hold in _db.IssueHolds.Where(h => h.IssueId == issue.Id && h.CoverLetter == c.CoverLetter))
                     hold.CoverLetter = next;
-                if (string.IsNullOrWhiteSpace(c.CoverArtist)) c.CoverArtist = c.CoverLetter;
+                c.CoverArtist = WithVariantName(c.CoverArtist, c.CoverLetter);
                 c.CoverLetter = next;
             }
         }
         if (!dryRun && found > 0) _db.SaveChanges();
         trace.AppendLine($"{found} cover(s) {(dryRun ? "to re-letter" : "re-lettered")} on {issues.Count} issue(s).");
+        return trace.ToString();
+    }
+
+    // The PRH picture's file name still carries the label the cover had when
+    // it was downloaded ("Sonic the Hedgehog x Godzilla_5_RI (15)_prh-isbn.jpg").
+    // Covers re-lettered before WithVariantName existed lost that label when
+    // they already had an artist - put "RI (15)" back in front of it, so the
+    // cover shows as "Incentive 1:15" again instead of "Cover D".
+    private static readonly Regex IncentiveTagInFileName = new(@"_(?<tag>RI(?: \(\d{1,4}\))?)_[^_\/]*\.(?:jpe?g|png)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private string RestoreIncentiveLabels(bool dryRun, out int found)
+    {
+        var trace = new System.Text.StringBuilder();
+        trace.AppendLine("4b. Incentive covers that lost their ratio label");
+        trace.AppendLine(new string('-', 60));
+        found = 0;
+        var covers = _db.Covers.Include(c => c.Issue).ThenInclude(i => i.Series)
+            .Where(c => c.CoverImagePath != null && c.CoverImagePath.Contains("_RI"))
+            .ToList();
+        foreach (var c in covers)
+        {
+            var m = IncentiveTagInFileName.Match(c.CoverImagePath!);
+            if (!m.Success || CoverLabel.IsIncentive(c)) continue;
+            found++;
+            var label = WithVariantName(c.CoverArtist, m.Groups["tag"].Value.ToUpperInvariant());
+            if (found <= 300) trace.AppendLine($"  {c.Issue.Series.Name} #{c.Issue.IssueNumber:0.##} cover {c.CoverLetter}: \"{c.CoverArtist}\" -> \"{label}\"");
+            if (!dryRun) c.CoverArtist = label;
+        }
+        if (!dryRun && found > 0) _db.SaveChanges();
+        trace.AppendLine($"{found} incentive label(s) {(dryRun ? "to restore" : "restored")}.");
         return trace.ToString();
     }
 
@@ -6031,6 +6063,15 @@ public partial class AutoFetchService : IAutoFetchService
     // real covers plus 4 dead ones).
     // A real cover-letter code ("A", "B", "AA") as opposed to a variant name
     // that ended up in the letter slot.
+    // A variant's name ("RI (15)", "Tony Parker") kept in front of the artist
+    // when a cover gets a real letter. Only filling an EMPTY artist lost the
+    // incentive ratio on 1,017 PRH covers ("RI (15)" + "Haines" -> "Haines",
+    // shown as plain "Cover D"); CoverLabel reads the ratio back from here.
+    internal static string WithVariantName(string? artist, string name) =>
+        string.IsNullOrWhiteSpace(artist) ? name
+        : artist.Contains(name, StringComparison.OrdinalIgnoreCase) ? artist
+        : $"{name} {artist}";
+
     internal static bool IsCoverLetterCode(string? letter) =>
         !string.IsNullOrEmpty(letter) && letter.Length <= 3
         && (letter.All(char.IsAsciiLetterUpper) || Regex.IsMatch(letter, @"^V\d+$")); // V2.. = NextFreeLetter past Z
@@ -7110,11 +7151,12 @@ public partial class AutoFetchService : IAutoFetchService
             // no Cover A at all). The phrase is the variant's label; the
             // letter is the next free one. Matched against both on re-scrape.
             string? variantName = IsCoverLetterCode(coverLetter) ? null : coverLetter;
-            if (variantName != null) carouselVariantArtist ??= variantName;
+            if (variantName != null) carouselVariantArtist = WithVariantName(carouselVariantArtist, variantName);
             var existingCover = variantName == null
                 ? issue.Covers.FirstOrDefault(c => string.Equals(c.CoverLetter, coverLetter, StringComparison.OrdinalIgnoreCase))
                 : issue.Covers.FirstOrDefault(c => string.Equals(c.CoverLetter, variantName, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(c.CoverArtist, variantName, StringComparison.OrdinalIgnoreCase));
+                    || string.Equals(c.CoverArtist, variantName, StringComparison.OrdinalIgnoreCase)
+                    || (c.CoverArtist ?? "").StartsWith(variantName + " ", StringComparison.OrdinalIgnoreCase));
             if (variantName != null && existingCover == null)
                 coverLetter = NextFreeLetter(issue.Covers.Select(c => c.CoverLetter).ToHashSet(StringComparer.OrdinalIgnoreCase), skipA: true);
             if (existingCover != null)

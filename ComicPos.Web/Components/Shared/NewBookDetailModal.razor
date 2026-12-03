@@ -52,7 +52,7 @@
                         </label>
                     }
                     <p class="cover-pick-label">@CoverLabel.Of(cover)</p>
-                    @if (CoverLabel.IsReprint(cover))
+                    @if (CoverLabel.IsReprint(cover) || CoverLabel.IsIncentive(cover))
                     {
                         <p class="cover-pick-sub">@cover.CoverArtist · code @cover.CoverLetter</p>
                     }
