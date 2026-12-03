@@ -27,15 +27,13 @@ public interface IWorkerService
     // Settings - a real chicken-and-egg lockout once the Workers table is
     // genuinely empty, not just "all inactive."
     //
-    // Call once at startup (ComicPos.Web/Program.cs, right after
-    // Database.Migrate()). Does nothing at all if even one Worker row
-    // already exists (seeded or real) - so this only ever fires on a
-    // brand-new install or right after a full reset, never on a normal
-    // already-running store. Seeds one active worker ("Admin", PIN
-    // "9876") using Worker's own ordinary Name/Pin fields - not a
-    // separate hardcoded bypass mechanism - so it behaves exactly like
-    // any other worker: visible and editable from Settings, its PIN can
-    // be changed there, and the store can rename or deactivate it once
-    // real workers are added.
-    void EnsureDefaultWorkerExists();
+    // First-run sign-up (2026-12-03, replaces the seeded Admin/9876 worker,
+    // whose PIN anyone reading this public repo knew). True when there are
+    // no workers at all, or the only one is that old default - installs from
+    // before this change get the sign-up screen once too.
+    bool NeedsFirstRunSetup();
+
+    // Creates the store's first worker (or turns the old default Admin into
+    // them). PIN: 4-8 digits.
+    Worker CompleteFirstRunSetup(string name, string pin);
 }

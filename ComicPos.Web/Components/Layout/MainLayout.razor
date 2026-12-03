@@ -5,6 +5,7 @@
 @inject CurrentWorkerContext CurrentWorker
 @inject IJSRuntime JS
 @inject UpdateService Updates
+@inject ComicPos.Core.Services.IWorkerService WorkerService
 @implements IDisposable
 
 @* Redesign 2026-12-02: icon sidebar in three groups (Store / Catalog /
@@ -78,7 +79,11 @@
                 <button class="btn-primary btn-sm" @onclick="InstallUpdate">Restart &amp; update</button>
             </div>
         }
-        @if (ShowGate)
+        @if (_needsSetup)
+        {
+            <FirstRunSetup OnDone="@(() => _needsSetup = false)" />
+        }
+        else if (ShowGate)
         {
             <WorkerGateOverlay />
         }
@@ -153,8 +158,13 @@
         return relative.TrimEnd('/');
     }
 
+    // First-run sign-up (FirstRunSetup) instead of every page until the store
+    // has its own first worker - see IWorkerService.NeedsFirstRunSetup.
+    private bool _needsSetup;
+
     protected override void OnInitialized()
     {
+        _needsSetup = WorkerService.NeedsFirstRunSetup();
         CurrentWorker.Changed += OnWorkerChanged;
         CurrentWorker.WentIdle += OnWentIdle;
         Updates.Changed += OnWorkerChanged;

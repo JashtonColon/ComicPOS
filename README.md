@@ -32,9 +32,9 @@ Windows app and attaches the zip to a new release.
    runs (in `%LOCALAPPDATA%\ComicPos\comic_pos.db`), and any future schema
    updates are applied automatically on startup too — there's nothing to
    run by hand.
-3. First login: on a brand-new (or reset) database the app creates one
-   worker, **Admin**, PIN **9876**. Change that PIN right away in
-   **Settings → Workers → Change PIN**, then add your real staff.
+3. First start: a **Set up your store** screen asks for the store's name,
+   sales tax, and your own name and PIN (4-8 digits) - that's the first
+   login. Add your staff afterwards in **Settings → Workers**.
 
 ## Day one: getting comics into the system
 

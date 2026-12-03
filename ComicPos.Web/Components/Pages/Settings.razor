@@ -425,9 +425,7 @@
         _newWorkerPin = "";
     }
 
-    // Inline "Change PIN" on one worker row at a time. Matters most for the
-    // seeded Admin/9876 worker (WorkerService.EnsureDefaultWorkerExists),
-    // whose PIN anyone reading the code knows.
+    // Inline "Change PIN" on one worker row at a time.
     private int? _pinEditWorkerId;
     private string _pinEditValue = "";
     private string? _pinError;
