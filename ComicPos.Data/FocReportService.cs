@@ -23,6 +23,16 @@ public class FocReportService : IFocReportService
             .Where(i => i.FocDate != null && i.FocDate >= today && i.FocDate <= through)
             .ToList();
 
+        // Speed (2026-12-02): every active subscription in ONE query, grouped
+        // by series - this used to query the pull lists once per issue in the
+        // window (hundreds of round trips for a month of FOCs).
+        var seriesIds = issues.Select(i => i.SeriesId).ToHashSet();
+        var pullsBySeries = _db.PullListEntries
+            .Include(p => p.Customer)
+            .Where(p => p.IsActive && seriesIds.Contains(p.SeriesId))
+            .ToList()
+            .ToLookup(p => p.SeriesId);
+
         var result = new List<FocReportEntry>();
 
         foreach (var issue in issues)
@@ -33,10 +43,7 @@ public class FocReportService : IFocReportService
                 .OrderBy(c => c)
                 .ToList();
 
-            var subscribers = _db.PullListEntries
-                .Include(p => p.Customer)
-                .Where(p => p.IsActive && p.SeriesId == issue.SeriesId)
-                .ToList()
+            var subscribers = pullsBySeries[issue.SeriesId]
                 .Select(p => new FocReportSubscriber
                 {
                     CustomerName = p.Customer.Name,

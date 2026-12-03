@@ -153,24 +153,22 @@ app.UseAntiforgery();
 // Re-scan, a manual upload in Inventory, etc.), which invalidates this
 // automatically. No query-string cache-busting needed here the way
 // Inventory.razor's own <img> tags use one.
-app.MapGet("/api/cover-image/{coverId:int}", async (int coverId, ComicDbContext db) =>
+app.MapGet("/api/cover-image/{coverId:int}", async (int coverId, ComicDbContext db, HttpContext http) =>
 {
-    var cover = await db.Covers.FindAsync(coverId);
-    if (cover == null || string.IsNullOrWhiteSpace(cover.CoverImagePath) || !File.Exists(cover.CoverImagePath))
+    // Speed (2026-12-02): only the path is queried (not the whole Cover row),
+    // the file is streamed from disk instead of read into memory first, and
+    // the browser may reuse it for 5 minutes, then revalidates by date (a 304
+    // with no body). Before, a grid of 50 covers re-downloaded all 50 every
+    // render. Short on purpose: Repair can point a cover at a new file.
+    var path = await db.Covers.Where(c => c.Id == coverId).Select(c => c.CoverImagePath).FirstOrDefaultAsync();
+    if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
         return Results.NotFound();
-
-    var bytes = await File.ReadAllBytesAsync(cover.CoverImagePath);
-    var contentType = cover.CoverImagePath.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? "image/png" : "image/jpeg";
-    var lastModified = File.GetLastWriteTimeUtc(cover.CoverImagePath);
-    return Results.File(bytes, contentType, lastModified: lastModified, enableRangeProcessing: true);
+    http.Response.Headers.CacheControl = "private, max-age=300";
+    var contentType = path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? "image/png" : "image/jpeg";
+    return Results.File(path, contentType, lastModified: File.GetLastWriteTimeUtc(path), enableRangeProcessing: true);
 });
 
-// Full-size cover for the zoom popup (2026-12-01 blurry-popup fix): the
-// zoom CSS scales the image up to ~1200px, and every stored cover was a
-// 180-300px distributor thumbnail. Serves the archived hi-res copy, fetching
-// it from Lunar/PRH the first time (then local forever); falls back to the
-// thumbnail when the distributor has nothing bigger.
-app.MapGet("/api/cover-image/{coverId:int}/full", async (int coverId, IAutoFetchService autoFetch, ComicDbContext db) =>
+app.MapGet("/api/cover-image/{coverId:int}/full", async (int coverId, IAutoFetchService autoFetch, ComicDbContext db, HttpContext http) =>
 {
     var path = await Task.Run(() => autoFetch.GetHiResCoverPath(coverId));
     if (path == null)
@@ -180,7 +178,8 @@ app.MapGet("/api/cover-image/{coverId:int}/full", async (int coverId, IAutoFetch
     }
     if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return Results.NotFound();
     var contentType = path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? "image/png" : "image/jpeg";
-    return Results.File(await File.ReadAllBytesAsync(path), contentType, lastModified: File.GetLastWriteTimeUtc(path));
+    http.Response.Headers.CacheControl = "private, max-age=3600"; // hi-res copies don't change once archived
+    return Results.File(path, contentType, lastModified: File.GetLastWriteTimeUtc(path));
 });
 
 // Same idea as the cover-image endpoint above, but for

@@ -41,4 +41,28 @@ public class ComicDbContext : DbContext
         modelBuilder.Entity<SourceFile>().HasIndex(f => new { f.Distributor, f.Period, f.Sha256 }).IsUnique();
         modelBuilder.Entity<SourceFile>().HasIndex(f => f.Sha256);
     }
+
+    // Any saved change to the catalog invalidates CatalogCache's snapshots.
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        var catalog = TouchesCatalog();
+        var n = base.SaveChanges(acceptAllChangesOnSuccess);
+        if (catalog) CatalogCache.Invalidate();
+        return n;
+    }
+
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        var catalog = TouchesCatalog();
+        var n = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        if (catalog) CatalogCache.Invalidate();
+        return n;
+    }
+
+    private bool TouchesCatalog()
+    {
+        ChangeTracker.DetectChanges();
+        return ChangeTracker.Entries().Any(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted
+            && e.Entity is Series or Issue or Cover or SourceFile);
+    }
 }
