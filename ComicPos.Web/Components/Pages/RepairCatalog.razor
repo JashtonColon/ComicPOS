@@ -21,6 +21,12 @@
     archived files. Something neither distributor supplies is reported, never invented.
 </p>
 
+<CatalogHealthPanel @ref="_healthPanel" />
+
+<div style="height:12px"></div>
+<DistributorTools Open="@(Tools == "open")" OnCatalogChanged="@(() => _healthPanel?.Reload())" />
+
+<div class="section-head"><h2>Scan and repair</h2></div>
 <div class="toolbar">
     <button class="btn-primary btn-sm" disabled="@_busy" @onclick="Scan">1. Scan</button>
     @if (_scan != null && !_busy && !_confirming)
@@ -124,6 +130,8 @@
 }
 
 @code {
+    [SupplyParameterFromQuery(Name = "tools")] public string? Tools { get; set; }
+    private CatalogHealthPanel? _healthPanel;
     private CatalogScan? _scan;
     private CatalogScan? _before;
     private AutoFetchResult? _repairResult;

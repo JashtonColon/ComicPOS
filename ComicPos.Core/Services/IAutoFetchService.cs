@@ -92,6 +92,10 @@ public interface IAutoFetchService
     // tabs can actually reach every month in the database instead of
     // being capped before they ever see it.
     List<Issue> GetNewBooks();
+    // Same issues for the web New Books grid without each cover's
+    // solicitation text (the bulk of the memory: ~75k covers per open tab);
+    // the detail popup loads its one issue in full (InventoryService.GetIssue).
+    List<Issue> GetNewBooksForList();
 
     // A manual, explicit "fix my existing data" action - separate from the
     // normal weekly/Check Now flow and never run automatically. Re-verifies

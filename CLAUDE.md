@@ -115,8 +115,9 @@ somewhere durable.
 
 ## Known-open items as of 2026-11-27 (ask the user before assuming these are stale)
 
-- Task #75 — 4 weeks of Lunar backfill history that failed to import, not
-  fully recovered.
+- ~~Task #75 — 4 weeks of Lunar backfill history that failed to import~~ —
+  resolved: checked 2026-12-02, every Lunar week from 2021-01 to today is in
+  the distributor archive and imported (375 files, none with an import error).
 - Task #115 — parallelizing `ClearPlaceholderCovers()` (explicitly deferred
   by the user).
 - A pile of `.bak*`/`_fix_*.py` files at the repo root and inside

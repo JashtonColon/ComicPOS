@@ -3694,28 +3694,37 @@ public partial class AutoFetchService : IAutoFetchService
     private string RepairStartYears(bool dryRun, out int found)
     {
         var trace = new System.Text.StringBuilder();
-        trace.AppendLine("7. Series start year taken from its own #1");
+        trace.AppendLine("7. Series start year taken from its own #1 (or estimated from its lowest issue)");
         trace.AppendLine(new string('-', 60));
         found = 0;
         var early = _db.Issues
-            .Where(i => i.Type == IssueType.SingleIssue && (i.IssueNumber == 1 || i.IssueNumber == 2) && i.ReleaseDate != null)
+            .Where(i => i.Type == IssueType.SingleIssue && i.IssueNumber >= 1 && i.IssueNumber <= 6 && i.ReleaseDate != null)
             .Select(i => new { i.SeriesId, i.IssueNumber, Date = i.ReleaseDate!.Value })
             .ToList();
-        var firsts = new Dictionary<int, int>();
+        var firsts = new Dictionary<int, (int Year, bool Estimate)>();
         foreach (var g in early.GroupBy(x => x.SeriesId))
         {
             var one = g.Where(x => x.IssueNumber == 1).Select(x => x.Date).DefaultIfEmpty().Min();
-            if (one == default) continue;
+            if (one == default)
+            {
+                // No #1 on file (KILLADELPHIA: #2 shipped 2020-01, filed as 2024):
+                // count back a month per issue from the lowest one up to #6.
+                // Only ever lowers the year - a run can't start after its issues.
+                var low = g.OrderBy(x => x.IssueNumber).ThenBy(x => x.Date).First();
+                if (low.IssueNumber % 1 == 0) firsts[g.Key] = (low.Date.AddMonths(-(int)(low.IssueNumber - 1)).Year, true);
+                continue;
+            }
             // A #1 dated well after #2 carries a later printing's date (VOID
             // RIVALS #1 read 2025, its run began 2023) - that's no start year.
             var two = g.Where(x => x.IssueNumber == 2).Select(x => x.Date).DefaultIfEmpty().Min();
             if (two != default && one > two.AddDays(60)) continue;
-            firsts[g.Key] = one.Year;
+            firsts[g.Key] = (one.Year, false);
         }
         foreach (var s in _db.AllSeries.Where(s => firsts.Keys.Contains(s.Id)).ToList())
         {
             if (s.Name.Contains("Facsimile", StringComparison.OrdinalIgnoreCase)) continue;
-            var year = firsts[s.Id];
+            var (year, estimate) = firsts[s.Id];
+            if (estimate && s.StartYear <= year) continue; // an estimate only ever lowers the year
             if (s.StartYear == year) continue;
             found++;
             if (found <= 300) trace.AppendLine($"  {s.Name} #{s.Id}: ({s.StartYear}) -> ({year})");
@@ -3805,9 +3814,11 @@ public partial class AutoFetchService : IAutoFetchService
             // I Hate Fairyland #43 -> #44) is one run, not two volumes.
             static bool Continues(List<Issue> a, List<Issue> b) =>
                 Math.Abs(b.Min(i => i.IssueNumber) - (a.Max(i => i.IssueNumber) + 1)) < 0.01f;
+            var splitOff = 0;
             foreach (var v in volumes.Where(v => v.Upc != keep.Upc
                          && !volumes.Any(w => w.Upc != v.Upc && (Continues(w.Issues, v.Issues) || Continues(v.Issues, w.Issues)))))
             {
+                splitOff++;
                 var first = v.Issues.Min(i => i.ReleaseDate);
                 var nums = v.Issues.Select(i => i.IssueNumber).OrderBy(n => n).ToList();
                 trace.AppendLine($"  \"{series.Name}\" #{series.Id}: moving {v.Issues.Count} issue(s) #{nums[0]:0.##}-#{nums[^1]:0.##} (UPC {v.Upc}, from {first:MM/dd/yyyy}) to their own series; keeping #{keep.Issues.Min(i => i.IssueNumber):0.##}-#{keep.Issues.Max(i => i.IssueNumber):0.##} (UPC {keep.Upc})");
@@ -3826,7 +3837,10 @@ public partial class AutoFetchService : IAutoFetchService
                     MoveIssue(issue, split);
                 }
             }
-            if (!dryRun)
+            // Only when a volume really left: a run that merely changed UPC (I Hate
+            // Fairyland #43 -> #44) was re-dated to its newer UPC's first issue here
+            // and back by step 7 on every Repair (seen 2026-12-02: 2025 <-> 2022).
+            if (!dryRun && splitOff > 0)
                 series.StartYear = keep.Issues.Min(i => i.ReleaseDate)?.Year ?? series.StartYear;
         }
 
@@ -5372,6 +5386,15 @@ public partial class AutoFetchService : IAutoFetchService
         // being allowed to reach SaveChanges() and blow up the batch.
         var batchClaimedBarcodes = _db.Covers.Select(c => c.Barcode).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+        // A barcode already on file says which issue a row is, better than its
+        // name can (2026-12-02): PRH calls a series "Hellraiser (Facsimile
+        // Edition)" where the catalog has "Hellraiser Facsimile Edition", so
+        // every re-import made a NEW empty series + issue and then skipped all
+        // of its covers as "already in use" - one more empty shell per Repair.
+        var issueByBarcode = allSeries.SelectMany(s => s.Issues).SelectMany(i => i.Covers.Select(c => (c.Barcode, Issue: i)))
+            .GroupBy(x => x.Barcode, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().Issue, StringComparer.OrdinalIgnoreCase);
+
         foreach (var group in groups)
         {
             var (seriesName, issueNumber) = group.Key;
@@ -5381,8 +5404,11 @@ public partial class AutoFetchService : IAutoFetchService
 
             var groupVolumeUpc = VolumeUpcOf(group);
 
-            Series? series = null;
-            if (metronSeriesId.HasValue)
+            var onFile = group.Select(e => e.Upc).OfType<string>()
+                .Select(u => issueByBarcode.GetValueOrDefault(u))
+                .FirstOrDefault(i => i != null && Math.Abs(i.IssueNumber - issueNumber) < 0.01f);
+            Series? series = onFile?.Series;
+            if (series == null && metronSeriesId.HasValue)
                 seriesByMetronId.TryGetValue(metronSeriesId.Value, out series);
             if (series == null && seriesByName.TryGetValue(seriesKey, out var sameName))
                 series = PickVolume(sameName, groupVolumeUpc, startYearHint, volumeUpcsBySeries);
@@ -5454,7 +5480,7 @@ public partial class AutoFetchService : IAutoFetchService
             // aren't already on file for an issue that's already known;
             // only a genuinely brand-new issue number falls through to
             // the "create a new Issue" path below.
-            var existingIssue = series.Issues.FirstOrDefault(i => i.IssueNumber == issueNumber);
+            var existingIssue = onFile ?? series.Issues.FirstOrDefault(i => i.IssueNumber == issueNumber);
             if (existingIssue != null)
             {
                 // PRH's Format column (CB vs TR/HC) is the distributor's own word on
@@ -6450,6 +6476,26 @@ public partial class AutoFetchService : IAutoFetchService
     // month's tab on load (that logic lives in NewBooks.razor/
     // AutoFetchControl.cs, unchanged) - this only removes the invisible
     // ceiling underneath it.
+    public List<Issue> GetNewBooksForList() => CatalogCache.Get("newbooks", LoadNewBooksForList); // shared: read-only
+
+    private List<Issue> LoadNewBooksForList()
+    {
+        var series = _db.AllSeries.AsNoTracking().Select(s => new Series { Id = s.Id, Name = s.Name, StartYear = s.StartYear, CollectsSeriesId = s.CollectsSeriesId })
+            .ToDictionary(s => s.Id);
+        var covers = _db.Covers.AsNoTracking().Select(c => new Cover
+        {
+            Id = c.Id, IssueId = c.IssueId, Barcode = c.Barcode, CoverLetter = c.CoverLetter, CoverArtist = c.CoverArtist,
+            Price = c.Price, StockQuantity = c.StockQuantity, CoverImagePath = c.CoverImagePath, Distributor = c.Distributor,
+        }).ToList().ToLookup(c => c.IssueId);
+        return _db.Issues.AsNoTracking().ToList().Select(i =>
+        {
+            i.Series = series[i.SeriesId];
+            i.Covers = covers[i.Id].ToList();
+            foreach (var c in i.Covers) c.Issue = i;
+            return i;
+        }).ToList();
+    }
+
     public List<Issue> GetNewBooks()
     {
         // AsNoTracking: always read fresh. A tracked query hands back the copies

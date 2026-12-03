@@ -61,20 +61,98 @@ public class InventoryService : IInventoryService
     {
         return _db.AllSeries.ToList();
     }
+    // Names come in two styles - Lunar's "BLACK TOWER THE RAVEN CONSPIRACY",
+    // GCD's "Black Tower: The Raven Conspiracy" - so a plain LIKE missed a
+    // series when the search had a colon, hyphen or "The" its name lacks
+    // (2026-12-02: "amazing spiderman" didn't find AMAZING SPIDER-MAN). Match
+    // on letters and digits only; ~11k names, fine to filter in memory.
+    internal static List<Series> NameMatches(IQueryable<Series> series, string? text)
+    {
+        var key = GcdService.SeriesKey(text ?? ""); // typed text: not cached, only names are
+        return series.AsEnumerable().Where(s => SearchKeyOf(s.Name).Contains(key, StringComparison.Ordinal)).ToList();
+    }
+
+    // SeriesKey runs a regex; names barely change, so each one's key is
+    // computed once per process instead of 11k times per keystroke.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Keys = new();
+    public static string SearchKeyOf(string name) => Keys.GetOrAdd(name, GcdService.SeriesKey);
+    public static string TextKey(string text) => GcdService.SeriesKey(text); // uncached, for typed search text
+
     public List<Series> SearchSeriesForBrowse(string text)
     {
         var searching = !string.IsNullOrWhiteSpace(text);
-        return _db.AllSeries
-            .Where(s => EF.Functions.Like(s.Name, $"%{text}%")
-                && s.CollectsSeriesId == null
-                && (searching || s.Issues.Any(i => i.Type == IssueType.SingleIssue)))
-            .ToList();
+        return NameMatches(_db.AllSeries
+            .Where(s => s.CollectsSeriesId == null
+                && (searching || s.Issues.Any(i => i.Type == IssueType.SingleIssue))), text);
     }
 
-    public List<Series> SearchSeriesForDisplay(string text)
+    public List<Series> SearchSeriesForDisplay(string text) => NameMatches(_db.AllSeries, text);
+
+    public string SetCoverImage(int coverId, Stream image, string extension)
     {
-        return _db.AllSeries
-            .Where(s => EF.Functions.Like(s.Name, $"%{text}%"))
+        var cover = _db.Covers.Include(c => c.Issue).ThenInclude(i => i.Series).First(c => c.Id == coverId);
+        // CoverImages is where every import saves first; Repair files it into
+        // the series folder later (FileCoverImagesIntoSeries).
+        var dir = Path.Combine(ComicPos.Core.ComicPosPaths.DataFolder, "CoverImages");
+        Directory.CreateDirectory(dir);
+        var invalid = Path.GetInvalidFileNameChars();
+        var safe = new string($"{cover.Issue.Series.Name}_{cover.Issue.IssueNumber:0.##}_{cover.CoverLetter}".Select(ch => invalid.Contains(ch) ? '_' : ch).ToArray());
+        var ext = string.IsNullOrWhiteSpace(extension) ? ".jpg" : extension;
+        var path = Path.Combine(dir, $"{safe}_{Guid.NewGuid():N}{ext}");
+        using (var file = File.Create(path)) image.CopyTo(file);
+        cover.CoverImagePath = path;
+        _db.SaveChanges();
+        return path;
+    }
+
+    public Issue? GetIssue(int issueId) =>
+        _db.Issues.AsNoTracking().Include(i => i.Series).Include(i => i.Covers).FirstOrDefault(i => i.Id == issueId);
+
+    public List<SeriesCard> GetSeriesCards() => CatalogCache.Get("seriescards", LoadSeriesCards); // shared: read-only
+
+    private List<SeriesCard> LoadSeriesCards()
+    {
+        var series = _db.AllSeries.AsNoTracking().Select(s => new { s.Id, s.Name, s.StartYear, s.CollectsSeriesId }).ToList();
+        var names = series.ToDictionary(s => s.Id, s => s.Name);
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        // One row per issue with just what a card needs; the picture is the
+        // issue's Cover A when it has art, else any cover with art.
+        var issues = _db.Issues.AsNoTracking().Select(i => new
+        {
+            i.SeriesId, i.Type, i.ReleaseDate, i.IssueNumber, i.Publisher,
+            Stock = i.Covers.Sum(c => c.StockQuantity),
+            CoverId = i.Covers.Where(c => c.CoverImagePath != null && c.CoverImagePath != "")
+                .OrderBy(c => c.CoverLetter == "A" ? 0 : 1).Select(c => (int?)c.Id).FirstOrDefault()
+        }).ToList().ToLookup(i => i.SeriesId);
+        return series.Select(s =>
+        {
+            var mine = issues[s.Id].ToList();
+            var singles = mine.Where(i => i.Type == IssueType.SingleIssue).ToList();
+            var art = (singles.Count > 0 ? singles : mine).Where(i => i.CoverId != null)
+                .OrderByDescending(i => i.ReleaseDate ?? DateOnly.MinValue).ThenByDescending(i => i.IssueNumber).FirstOrDefault();
+            var latest = singles.OrderByDescending(i => i.ReleaseDate ?? DateOnly.MinValue).FirstOrDefault();
+            return new SeriesCard
+            {
+                Id = s.Id, Name = s.Name, SearchKey = SearchKeyOf(s.Name), StartYear = s.StartYear,
+                Publisher = mine.Select(i => i.Publisher).FirstOrDefault(p => !string.IsNullOrWhiteSpace(p)),
+                SingleIssues = singles.Count, CollectedEditions = mine.Count - singles.Count,
+                CollectsSeriesId = s.CollectsSeriesId,
+                CollectsSeriesName = s.CollectsSeriesId is int pid ? names.GetValueOrDefault(pid) : null,
+                CoverId = art?.CoverId,
+                FirstRelease = mine.Min(i => i.ReleaseDate), LatestRelease = mine.Max(i => i.ReleaseDate),
+                LatestOnSale = mine.Where(i => i.ReleaseDate <= today).Max(i => i.ReleaseDate),
+                LatestIssue = latest?.IssueNumber, InStock = mine.Sum(i => i.Stock),
+            };
+        }).ToList();
+    }
+
+    public List<Series> SearchSeriesForPullList(string text)
+    {
+        var hasSingles = _db.Issues.Where(i => i.Type == IssueType.SingleIssue).Select(i => i.SeriesId).Distinct().ToHashSet();
+        return NameMatches(_db.AllSeries, text)
+            .OrderByDescending(s => hasSingles.Contains(s.Id))
+            .ThenByDescending(s => s.StartYear)
+            .ThenBy(s => s.Name)
             .ToList();
     }
 
@@ -83,10 +161,8 @@ public class InventoryService : IInventoryService
     // Customers pull-list subscribe picker) and what "received" means here.
     public List<Series> SearchReceivedSeriesForDisplay(string text)
     {
-        return _db.AllSeries
-            .Where(s => EF.Functions.Like(s.Name, $"%{text}%")
-                && s.Issues.Any(i => i.Covers.Any(c => c.StockQuantity > 0)))
-            .ToList();
+        return NameMatches(_db.AllSeries
+            .Where(s => s.Issues.Any(i => i.Covers.Any(c => c.StockQuantity > 0))), text);
     }
 
     public List<Issue> GetReceivedIssuesForSeries(string seriesName, IssueType type)

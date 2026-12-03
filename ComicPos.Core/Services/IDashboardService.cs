@@ -40,13 +40,49 @@ public class CoverArtEntry
 public class UpcomingReleaseEntry
 {
     public int CoverId { get; set; }
+    public int SeriesId { get; set; }
+    public int IssueId { get; set; }
+    public string? Publisher { get; set; }
+    public bool HasImage { get; set; }
+    public int CoverCount { get; set; }
     public string SeriesName { get; set; } = "";
     public float IssueNumber { get; set; }
     public DateOnly? ReleaseDate { get; set; }
 }
 
+// Catalog at a glance (Dashboard, redesign 2026-12-02) - all real counts
+// from the database and the distributor archive's import records.
+public class CatalogHealth
+{
+    public int Series { get; set; }
+    public int Issues { get; set; }
+    public int Covers { get; set; }
+    public int CoversWithoutImage { get; set; }
+    public int IssuesWithoutCoverA { get; set; }
+    public int IssuesWithoutCovers { get; set; }
+    public int ReleasingNext30Days { get; set; }
+    public int UnverifiedCovers { get; set; } // no Lunar/PRH row on record yet
+    public ImportInfo? LatestLunar { get; set; }
+    public ImportInfo? LatestPrh { get; set; }
+}
+
+public class ImportInfo
+{
+    public string Period { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public DateTime At { get; set; }
+    public int? Rows { get; set; }
+    public string? Error { get; set; }
+}
+
 public interface IDashboardService
 {
+    CatalogHealth GetCatalogHealth();
+
+    // Single issues releasing from..to (Cover A, or the first cover with art),
+    // soonest first - Dashboard's "Out this week" / "Coming up".
+    List<UpcomingReleaseEntry> GetReleases(DateOnly from, DateOnly to, int count);
+
     decimal GetRevenue(DateTime from, DateTime to);
     List<TopSellerEntry> GetTopSellingSeries(int days, int topN);
     List<LowStockEntry> GetLowStock(int threshold);

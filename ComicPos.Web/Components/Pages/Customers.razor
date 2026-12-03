@@ -15,13 +15,15 @@
     <h1>Customers</h1>
 </div>
 
-<div class="breadcrumb">
-    @if (_screen != Screen.List)
-    {
+@* The list screen's title is the page header above; deeper screens get a
+   Back button and their own title (2026-12-02: "Customers" showed twice). *@
+@if (_screen != Screen.List)
+{
+    <div class="breadcrumb">
         <button class="btn-ghost btn-sm" @onclick="GoBack">&larr; Back</button>
-    }
-    <h1>@HeaderText</h1>
-</div>
+        <h1>@HeaderText</h1>
+    </div>
+}
 
 @if (_screen == Screen.List)
 {
@@ -243,6 +245,31 @@ else if (_screen == Screen.HistoryLines)
 }
 else if (_screen == Screen.PullList && _selectedCustomer != null)
 {
+    @* Add sits above the list (2026-12-02, user): a small button that opens the search. *@
+    <div class="toolbar">
+        <button class="btn-primary btn-sm" @onclick="TogglePullAdd">@(_pullAdding ? "Close" : "+ Add series")</button>
+    </div>
+    @if (_pullAdding)
+    {
+        <div class="panel" style="margin:8px 0 16px">
+            <ClearableSearchBox Value="@_pullSearch" Placeholder="Search a series to add..." OnInput="OnPullSearchInput" />
+            @if (_pullSeriesResults.Count > 0)
+            {
+                <div class="list-rows" style="margin-top:8px; max-height:320px; overflow-y:auto">
+                    @foreach (var s in _pullSeriesResults)
+                    {
+                        <div class="list-row" style="cursor:pointer" @onclick="@(() => OpenAddPullEntry(s))">
+                            <div class="list-row-main">
+                                <span class="list-row-title">@s.Name</span>
+                                <span class="list-row-sub">@s.StartYear</span>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+
     @if (_pullEntries.Count == 0)
     {
         <p class="empty-state">Nothing on this customer's pull list yet.</p>
@@ -265,24 +292,6 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
         </table>
     }
 
-    <div class="panel" style="margin-top:16px">
-        <p class="list-row-title">Add a series</p>
-        <ClearableSearchBox Value="@_pullSearch" Placeholder="Search a series to add..." OnInput="OnPullSearchInput" />
-        @if (_pullSeriesResults.Count > 0)
-        {
-            <div class="list-rows" style="margin-top:8px">
-                @foreach (var s in _pullSeriesResults)
-                {
-                    <div class="list-row" style="cursor:pointer" @onclick="@(() => OpenAddPullEntry(s))">
-                        <div class="list-row-main">
-                            <span class="list-row-title">@s.Name</span>
-                            <span class="list-row-sub">@s.StartYear</span>
-                        </div>
-                    </div>
-                }
-            </div>
-        }
-    </div>
 }
 
 <AddCustomerModal Show="_showAddCustomer" OnSaved="OnCustomerAdded" OnClose="@(() => _showAddCustomer = false)" />
@@ -331,6 +340,14 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
     private List<PullListEntry> _pullEntries = new();
     private string _pullSearch = "";
     private List<Series> _pullSeriesResults = new();
+    private bool _pullAdding;
+
+    private void TogglePullAdd()
+    {
+        _pullAdding = !_pullAdding;
+        _pullSearch = "";
+        _pullSeriesResults = new();
+    }
 
     private bool _showPullEntryModal;
     private string _pullModalSeriesLabel = "";
@@ -602,6 +619,7 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
     {
         if (_selectedCustomer == null) return;
         _screen = Screen.PullList;
+        _pullAdding = false;
         _pullSearch = "";
         _pullSeriesResults = new();
         RefreshPullEntries();
@@ -616,9 +634,7 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
     private void OnPullSearchInput(ChangeEventArgs e)
     {
         _pullSearch = e.Value?.ToString() ?? "";
-        _pullSeriesResults = string.IsNullOrWhiteSpace(_pullSearch)
-            ? Inventory.GetAllSeriesForDisplay()
-            : Inventory.SearchSeriesForDisplay(_pullSearch);
+        _pullSeriesResults = Inventory.SearchSeriesForPullList(_pullSearch); // singles first, newest start year first
     }
 
     private void OpenAddPullEntry(Series series)
@@ -658,6 +674,7 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
             PullLists.AddToPullList(_selectedCustomer.Id, _pullModalSeriesId, result.CoverLetter, result.Quantity, result.Notes);
             _pullSearch = "";
             _pullSeriesResults = new();
+            _pullAdding = false;
         }
 
         _showPullEntryModal = false;

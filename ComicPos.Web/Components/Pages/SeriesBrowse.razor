@@ -1,159 +1,266 @@
-@* Task #82 (2026-11-24): "a new page showing the same book data as New
-   Books but grouped/displayed BY SERIES rather than by release month."
-   Deliberately reuses the FULL catalog (SearchSeriesForDisplay/
-   GetIssuesForSeries - the same unfiltered "everything ever discovered"
-   data source Customers.razor's pull-list subscribe picker and New Books
-   both already use), not Inventory's received-only view - the point here
-   is browsing the whole catalog by series, the same scope New Books
-   already covers, just grouped differently. Also deliberately reuses
-   Inventory.razor's own series-list drill-down pattern (search box +
-   list-rows, see that file's own LoadSeriesList/GoToTypeChoice) and the
-   existing shared NewBookDetailModal for the per-issue cover/variant
-   detail popup, instead of building a parallel detail view from scratch -
-   same popup New Books already opens, same "Add to a Subscriber's Pull
-   List" action included for free. *@
+@* Series Browse (Task #82, 2026-11-24; redesigned 2026-12-02): the whole
+   catalog grouped by series. Cards come from one query (GetSeriesCards)
+   loaded once per visit - search, publisher filter and sort are then all
+   in memory, and only 60 cards render at a time ("Show more"), instead of
+   re-querying and rendering ~11k rows per keystroke as before.
+   Trades/HCs/omnibuses don't clutter the main list: they have their own
+   "Collected editions" tab, and inside a series they sit under its
+   Collected Editions section (Series.CollectsSeriesId - see
+   AutoFetchService.LinkCollectedEditions). Deep links: ?view=collected,
+   ?series=<id> (the Dashboard's book cards open a series this way).
+   The per-issue popup is the shared NewBookDetailModal, as before. *@
 @page "/series-browse"
+@using System.Globalization
 @using ComicPos.Core.Models
 @using ComicPos.Core.Services
 @inject IInventoryService InventoryService
+@inject NavigationManager Nav
 @inject IJSRuntime JS
 @rendermode InteractiveServer
 
-<PageTitle>Series Browse - Comic POS</PageTitle>
-
-<div class="page-header">
-    <h1>Series Browse</h1>
-</div>
-
-<div class="toolbar">
-    <ClearableSearchBox Value="@_search" Placeholder="Search series name..." OnInput="OnSearchInput" />
-</div>
-
-<div class="breadcrumb">
-    @if (_selected != null)
-    {
-        <button class="btn-ghost btn-sm" @onclick="GoBackToSeriesList">&larr; Back</button>
-    }
-    <h1>@(_selected == null ? "All Series" : $"{_selected.Name} ({_selected.StartYear})")</h1>
-</div>
+<PageTitle>@(_selected?.Name ?? "Series Browse") - Comic POS</PageTitle>
 
 @if (_selected == null)
 {
-    @if (_seriesRows.Count == 0)
+    <div class="page-header">
+        <div>
+            <h1>@(_collectedView ? "Collected Editions" : "Series Browse")</h1>
+            <p class="page-subtitle">@_filtered.Count.ToString("N0") @(_collectedView ? "collected-edition series" : "series") @(string.IsNullOrWhiteSpace(_search) && _publisher == null ? "on file" : "match")</p>
+        </div>
+        <div class="segmented" role="tablist" aria-label="What to browse">
+            <button role="tab" aria-selected="@(!_collectedView)" class="@(!_collectedView ? "active" : "")" @onclick="@(() => SetView(false))"><Icon Name="library" />Series <span class="count">@_seriesCount.ToString("N0")</span></button>
+            <button role="tab" aria-selected="@_collectedView" class="@(_collectedView ? "active" : "")" @onclick="@(() => SetView(true))"><Icon Name="layers" />Collected editions <span class="count">@_collectedCount.ToString("N0")</span></button>
+        </div>
+    </div>
+
+    <div class="filter-bar">
+        <ClearableSearchBox Value="@_search" Placeholder="Search series… (punctuation doesn't matter)" OnInput="OnSearchInput" />
+        <select aria-label="Publisher" @onchange="@(e => { _publisher = string.IsNullOrEmpty(e.Value?.ToString()) ? null : e.Value!.ToString(); ApplyFilter(); })">
+            <option value="" selected="@(_publisher == null)">All publishers</option>
+            @foreach (var p in _publishers)
+            {
+                <option value="@p" selected="@(p == _publisher)">@p</option>
+            }
+        </select>
+        <label class="filter-check" title="Hide series with no cover picture on file"><input type="checkbox" checked="@_withPictures" @onchange="@(e => { _withPictures = e.Value is true; ApplyFilter(); })" /> With pictures only</label>
+        <select aria-label="Sort" @onchange="@(e => { _sort = e.Value?.ToString() ?? "recent"; ApplyFilter(); })">
+            <option value="recent" selected="@(_sort == "recent")">Recently on sale</option>
+            <option value="name" selected="@(_sort == "name")">Name A–Z</option>
+            <option value="newest" selected="@(_sort == "newest")">Newest start year</option>
+            <option value="issues" selected="@(_sort == "issues")">Most issues</option>
+        </select>
+    </div>
+
+    @if (_cards == null)
     {
-        <p class="empty-state">@(string.IsNullOrWhiteSpace(_search) ? "No series on file yet." : "No series match that search.")</p>
+        <div class="series-grid">
+            @for (var i = 0; i < 12; i++)
+            {
+                <div><div class="skeleton" style="aspect-ratio:2/3"></div><div class="skeleton" style="height:14px;margin-top:8px;width:80%"></div></div>
+            }
+        </div>
+    }
+    else if (_filtered.Count == 0)
+    {
+        <div class="empty-state"><Icon Name="search" /><span>@(string.IsNullOrWhiteSpace(_search) ? "No series on file yet." : $"No series match \"{_search}\".")</span></div>
     }
     else
     {
-        <div class="list-rows">
-            @foreach (var s in _seriesRows)
+        <div class="series-grid">
+            @foreach (var s in _filtered.Take(_shown))
             {
-                <div class="list-row" style="cursor:pointer" @onclick="@(() => OpenSeries(s))">
-                    <div class="list-row-main">
-                        <span class="list-row-title">@s.Name</span>
-                        <span class="list-row-sub">@s.StartYear</span>
+                <button class="book-card series-card" @onclick="@(() => OpenSeries(s))" title="@s.Name (@s.StartYear)">
+                    <div class="cover-frame">
+                        <img loading="lazy" decoding="async" alt="@s.Name cover" class="@(s.CoverId == null ? "is-placeholder" : "")"
+                             src="@(s.CoverId is int c ? $"/api/cover-image/{c}" : "/img/no-cover.svg")"
+                             onerror="this.onerror=null;this.classList.add('is-placeholder');this.src='/img/no-cover.svg';" />
+                        <div class="cover-badges">
+                            @if (s.InStock > 0) { <span class="cover-badge is-accent">@s.InStock in stock</span> }
+                            @if (s.IsCollected) { <span class="cover-badge">Collected</span> }
+                        </div>
                     </div>
-                </div>
+                    <div class="book-meta">
+                        <div class="book-title">@s.Name</div>
+                        <div class="book-sub">@s.StartYear@(s.Publisher != null ? $" · {s.Publisher}" : "")</div>
+                        <div class="book-dates">
+                            @if (s.IsCollected)
+                            {
+                                <span>@(s.CollectsSeriesName != null ? $"Collects {s.CollectsSeriesName}" : $"{s.CollectedEditions} edition(s)")</span>
+                            }
+                            else
+                            {
+                                <span><b>@s.SingleIssues</b> issue@(s.SingleIssues == 1 ? "" : "s")</span>
+                                @if (s.LatestRelease is DateOnly d) { <span>latest @d.ToString("MMM yyyy", CultureInfo.InvariantCulture)</span> }
+                            }
+                        </div>
+                    </div>
+                </button>
             }
         </div>
+        @if (_shown < _filtered.Count)
+        {
+            <div style="display:flex;justify-content:center;margin-top:20px;gap:10px;align-items:center">
+                <button class="btn-ghost" @onclick="@(() => _shown += PageSize)">Show @Math.Min(PageSize, _filtered.Count - _shown) more</button>
+                <span class="help-text" style="margin:0">Showing @_shown.ToString("N0") of @_filtered.Count.ToString("N0")</span>
+            </div>
+        }
     }
 }
 else
 {
-    @* Collected editions live in their own series rows (a trade is its own
-       product); Series.CollectsSeriesId is what puts them here - see
-       AutoFetchService.LinkCollectedEditions for how that's decided.
-       (The GCD "Fill Missing Issues" button was removed 2026-12-01: Lunar
-       and PRH are the only catalog sources. Repair Catalog reports gaps
-       neither distributor supplies.) *@
-    <div class="month-pills">
-        <button class="month-pill @(!_showCollected ? "active" : "")" @onclick="@(() => _showCollected = false)">Single Issues (@_singles.Count)</button>
-        <button class="month-pill @(_showCollected ? "active" : "")" @onclick="@(() => _showCollected = true)">Collected Editions (@_collected.Count)</button>
-    </div>
+    <button class="back-link" @onclick="GoBackToSeriesList"><Icon Name="arrow-left" />@(_collectedView ? "Collected Editions" : "All series")</button>
+
+    <section class="series-hero">
+        <div class="cover-frame">
+            <img alt="@_selected.Name cover" class="@(_selectedCard?.CoverId == null ? "is-placeholder" : "")"
+                 src="@(_selectedCard?.CoverId is int c ? $"/api/cover-image/{c}" : "/img/no-cover.svg")"
+                 onerror="this.onerror=null;this.classList.add('is-placeholder');this.src='/img/no-cover.svg';" />
+        </div>
+        <div style="min-width:0">
+            <h1>@_selected.Name</h1>
+            <p class="page-subtitle">@(_selectedCard?.Publisher ?? "Publisher not on file") · started @_selected.StartYear@(_selectedCard?.CollectsSeriesName != null ? $" · collects {_selectedCard.CollectsSeriesName}" : "")</p>
+            <div class="series-facts">
+                <div class="fact"><span class="fact-label">Regular issues</span><span class="fact-value">@_singles.Count</span></div>
+                <div class="fact"><span class="fact-label">Collected editions</span><span class="fact-value">@_collected.Count</span></div>
+                <div class="fact"><span class="fact-label">Issues numbered</span><span class="fact-value">@NumberRange</span></div>
+                <div class="fact"><span class="fact-label">Releases</span><span class="fact-value">@DateRange</span></div>
+                <div class="fact"><span class="fact-label">In stock</span><span class="fact-value">@(_singles.Concat(_collected).Sum(i => i.Covers.Sum(c => c.StockQuantity)))</span></div>
+            </div>
+            <div class="segmented" role="tablist" aria-label="Series sections">
+                <button role="tab" aria-selected="@(!_showCollected)" class="@(!_showCollected ? "active" : "")" @onclick="@(() => _showCollected = false)">Regular issues <span class="count">@_singles.Count</span></button>
+                <button role="tab" aria-selected="@_showCollected" class="@(_showCollected ? "active" : "")" @onclick="@(() => _showCollected = true)">Collected editions <span class="count">@_collected.Count</span></button>
+            </div>
+        </div>
+    </section>
+
     @if (_issueRows.Count == 0)
     {
-        <p class="empty-state">@(_showCollected ? "No collected editions linked to this series yet." : "No single issues on file for this series yet.")</p>
+        <div class="empty-state"><Icon Name="book-open" /><span>@(_showCollected ? "No collected editions linked to this series yet." : "No single issues on file for this series yet.")</span></div>
     }
     else
     {
-        <table class="pos-table">
-            <thead>
-                <tr><th></th><th>@(_showCollected ? "Title" : "Issue #")</th><th>Type</th><th>Publisher</th><th>Release Date</th><th>FOC Date</th><th>Price</th><th>Stock</th></tr>
-            </thead>
-            <tbody>
-                @foreach (var issue in _issueRows)
-                {
-                    var primaryCover = ComicPos.Core.CoverLabel.Ordered(issue.Covers).OrderBy(c => !HasImage(c)).FirstOrDefault(); @* main cover first, but never hide a real picture behind an imageless stand-in *@
-                    <tr style="cursor:pointer" @onclick="@(() => OpenDetail(issue))">
-                        <td>
-                            <img class="cover-thumb-detail" src="@(HasImage(primaryCover) ? $"/api/cover-image/{primaryCover!.Id}" : "/img/no-cover.svg")"
-                                 alt="cover" onerror="this.onerror=null;this.src='/img/no-cover.svg';" />
-                        </td>
-                        <td>@(_showCollected ? issue.Series.Name : issue.IssueNumber.ToString("0.##"))</td>
-                        <td>@(issue.Type == IssueType.CollectedEdition ? "Collected Edition" : "Single Issue")</td>
-                        <td>@issue.Publisher</td>
-                        <td>@(issue.ReleaseDate?.ToString("MM/dd/yyyy") ?? "—")</td>
-                        <td>@(issue.FocDate?.ToString("MM/dd/yyyy") ?? "—")</td>
-                        <td>@(primaryCover != null && primaryCover.Price > 0 ? primaryCover.Price.ToString("C") : "—")</td>
-                        <td>@issue.Covers.Sum(c => c.StockQuantity)</td>
-                    </tr>
-                }
-            </tbody>
-        </table>
+        <div class="book-grid">
+            @foreach (var issue in _issueRows)
+            {
+                var primary = ComicPos.Core.CoverLabel.Ordered(issue.Covers).OrderBy(c => !HasImage(c)).FirstOrDefault(); @* main cover first, but never hide a real picture behind an imageless stand-in *@
+                var stock = issue.Covers.Sum(c => c.StockQuantity);
+                <button class="book-card" @onclick="@(() => OpenDetail(issue))" title="@issue.Series.Name #@issue.IssueNumber.ToString("0.##")">
+                    <div class="cover-frame">
+                        <img loading="lazy" decoding="async" alt="cover" class="@(HasImage(primary) ? "" : "is-placeholder")"
+                             src="@(HasImage(primary) ? $"/api/cover-image/{primary!.Id}" : "/img/no-cover.svg")"
+                             onerror="this.onerror=null;this.classList.add('is-placeholder');this.src='/img/no-cover.svg';" />
+                        <div class="cover-badges">
+                            @if (issue.Covers.Count > 1) { <span class="cover-badge">@issue.Covers.Count covers</span> }
+                            @if (stock > 0) { <span class="cover-badge is-accent">@stock in stock</span> }
+                        </div>
+                    </div>
+                    <div class="book-meta">
+                        <div class="book-title">
+                            @if (_showCollected) { @issue.Series.Name }
+                            else { <span class="book-num">#@issue.IssueNumber.ToString("0.##")</span> }
+                        </div>
+                        <div class="book-dates">
+                            <span><b>@(issue.ReleaseDate?.ToString("MMM d, yyyy", CultureInfo.InvariantCulture) ?? "No date")</b></span>
+                            @if (primary != null && primary.Price > 0) { <span>@primary.Price.ToString("C")</span> }
+                        </div>
+                    </div>
+                </button>
+            }
+        </div>
     }
 }
 
 <NewBookDetailModal Show="_showDetail" Issue="_detailIssue" OnClose="@(() => _showDetail = false)" />
 
 @code {
+    private const int PageSize = 60;
+
+    [SupplyParameterFromQuery(Name = "view")] public string? View { get; set; }
+    [SupplyParameterFromQuery(Name = "series")] public int? SeriesParam { get; set; }
+
+    private List<SeriesCard>? _cards;
+    private List<SeriesCard> _filtered = new();
+    private List<string> _publishers = new();
+    private int _seriesCount, _collectedCount, _shown = PageSize;
     private string _search = "";
+    private string? _publisher;
+    private string _sort = "recent";
+    private bool _collectedView;
+    private bool _withPictures; // off by default: never hide data unless asked
+
     private Series? _selected;
+    private SeriesCard? _selectedCard;
     private List<Issue> _singles = new();
     private List<Issue> _collected = new();
     private bool _showCollected;
-    private List<Series> _seriesRows = new();
     private List<Issue> _issueRows => _showCollected ? _collected : _singles;
 
     private bool _showDetail;
     private Issue? _detailIssue;
 
-    protected override void OnInitialized() => LoadSeriesList();
+    protected override void OnParametersSet()
+    {
+        _cards ??= InventoryService.GetSeriesCards();
+        _seriesCount = _cards.Count(c => !c.IsCollected && c.SingleIssues > 0 && !IsStorePack(c.Name));
+        _collectedCount = _cards.Count(c => c.IsCollected && !IsStorePack(c.Name));
+        _collectedView = View == "collected";
+        if (SeriesParam is int id && _cards.FirstOrDefault(c => c.Id == id) is { } card) SelectSeries(card);
+        else _selected = null;
+        ApplyFilter();
+    }
+
+    private static bool IsStorePack(string name) =>
+        name.Contains("BUNDLE", StringComparison.OrdinalIgnoreCase) || name.Contains("(NET)", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("PALLET OF", StringComparison.OrdinalIgnoreCase);
+
+    private void SetView(bool collected) => Nav.NavigateTo(collected ? "series-browse?view=collected" : "series-browse");
 
     private void OnSearchInput(ChangeEventArgs e)
     {
         _search = e.Value?.ToString() ?? "";
-        LoadSeriesList();
+        ApplyFilter();
     }
 
-    private void LoadSeriesList()
+    private void ApplyFilter()
     {
-        _selected = null;
-        _singles = new();
-        _collected = new();
-        // Alphabetical - neither SearchSeriesForDisplay nor the DB itself
-        // guarantees an order, and a full-catalog browse page is exactly
-        // where that matters most for actually finding something.
-        _seriesRows = InventoryService.SearchSeriesForBrowse(_search).OrderBy(s => s.Name).ToList();
+        if (_cards == null) return;
+        var key = ComicPos.Data.InventoryService.TextKey(_search);
+        var inView = _cards.Where(c => _collectedView ? c.IsCollected : !c.IsCollected && c.SingleIssues > 0).ToList();
+        _publishers = inView.Select(c => c.Publisher).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(p => p).ToList();
+        // Lunar's store packs ("... BUNDLES OF 25 ...", "(NET)", "PALLET OF 85")
+        // aren't series anyone browses - shown only when searched for.
+        var q = inView.Where(c => (key.Length == 0 ? !IsStorePack(c.Name) : c.SearchKey.Contains(key, StringComparison.Ordinal))
+            && (_publisher == null || string.Equals(c.Publisher, _publisher, StringComparison.OrdinalIgnoreCase))
+            && (!_withPictures || c.CoverId != null));
+        _filtered = (_sort switch
+        {
+            "name" => q.OrderBy(c => c.Name),
+            "newest" => q.OrderByDescending(c => c.StartYear).ThenBy(c => c.Name),
+            "issues" => q.OrderByDescending(c => c.SingleIssues + c.CollectedEditions).ThenBy(c => c.Name),
+            // An exact name match first, then series with a picture, then what's
+            // been on sale most recently (far-future solicitations don't lead).
+            _ => q.OrderByDescending(c => key.Length > 0 && c.SearchKey == key).ThenByDescending(c => c.CoverId != null)
+                  .ThenByDescending(c => c.LatestOnSale ?? DateOnly.MinValue).ThenBy(c => c.Name),
+        }).ToList();
+        _shown = PageSize;
     }
 
-    // The list and the series view are the same page (no navigation), so the
-    // browser keeps its scroll offset across the swap: a series opened from far
-    // down the list used to open halfway down. Scroll to top on open, and put
-    // the list back where it was on Back. Applied after render, once the new
-    // content exists.
+    // The list and the series view are one page (no navigation), so keep the
+    // list's scroll offset across the swap: open at the top, Back returns.
     private double _listScrollY;
     private double? _scrollAfterRender;
 
-    private async Task OpenSeries(Series series)
+    private async Task OpenSeries(SeriesCard card)
     {
         try { _listScrollY = await JS.InvokeAsync<double>("eval", "window.scrollY"); } catch { _listScrollY = 0; }
-        SelectSeries(series);
+        SelectSeries(card);
         _scrollAfterRender = 0;
     }
 
     private void GoBackToSeriesList()
     {
-        LoadSeriesList();
+        if (SeriesParam != null) { Nav.NavigateTo(_collectedView ? "series-browse?view=collected" : "series-browse"); return; }
+        _selected = null;
         _scrollAfterRender = _listScrollY;
     }
 
@@ -165,13 +272,29 @@ else
     }
 
     // By Id, not name: two volumes can share one ("BATMAN" 2016 and 2025).
-    private void SelectSeries(Series series)
+    private void SelectSeries(SeriesCard card)
     {
-        _selected = series;
-        _singles = InventoryService.GetSingleIssuesForSeries(series.Id).OrderBy(i => i.IssueNumber).ToList();
-        _collected = InventoryService.GetCollectedEditionsForSeries(series.Id).OrderBy(i => i.ReleaseDate).ToList();
+        _selectedCard = card;
+        _singles = InventoryService.GetSingleIssuesForSeries(card.Id).OrderBy(i => i.IssueNumber).ToList();
+        _collected = InventoryService.GetCollectedEditionsForSeries(card.Id).OrderBy(i => i.ReleaseDate).ToList();
+        _selected = _singles.Concat(_collected).Select(i => i.Series).FirstOrDefault(s => s.Id == card.Id)
+            ?? new Series { Id = card.Id, Name = card.Name, StartYear = card.StartYear };
         // A trade-only series (e.g. "Absolute Batman Vol. 1: The Zoo") opens on its trades.
         _showCollected = _singles.Count == 0 && _collected.Count > 0;
+    }
+
+    private string NumberRange => _singles.Count == 0 ? "—"
+        : _singles.Count == 1 ? $"#{_singles[0].IssueNumber:0.##}" : $"#{_singles.Min(i => i.IssueNumber):0.##}–#{_singles.Max(i => i.IssueNumber):0.##}";
+
+    private string DateRange
+    {
+        get
+        {
+            var dates = _singles.Concat(_collected).Select(i => i.ReleaseDate).OfType<DateOnly>().ToList();
+            if (dates.Count == 0) return "—";
+            string F(DateOnly d) => d.ToString("MMM yyyy", CultureInfo.InvariantCulture);
+            return dates.Min() == dates.Max() ? F(dates.Min()) : $"{F(dates.Min())} – {F(dates.Max())}";
+        }
     }
 
     private void OpenDetail(Issue issue)

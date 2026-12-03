@@ -6,42 +6,64 @@
 @inject IJSRuntime JS
 @implements IDisposable
 
-<div class="pos-shell">
-    <nav class="pos-sidebar">
-        <div class="pos-brand">Comic<span>POS</span></div>
+@* Redesign 2026-12-02: icon sidebar in three groups (Store / Catalog /
+   Distributors), Repair Catalog as a marked action instead of a buried
+   button, Dark/Light/System switch at the bottom (pure JS, site.js
+   comicPosTheme), and a slide-in menu on narrow screens. Links still go
+   through GoTo - see its comment for why these are plain <a> tags. *@
+<div class="pos-shell @(_navOpen ? "nav-open" : "")">
+    <header class="pos-topbar">
+        <button class="pos-menu-btn" aria-label="Open menu" @onclick="@(() => _navOpen = true)"><Icon Name="menu" /></button>
+        <div class="pos-brand"><span class="pos-brand-mark">CP</span>Comic<span>POS</span></div>
+    </header>
+    @if (_navOpen)
+    {
+        <div class="pos-nav-scrim" @onclick="@(() => _navOpen = false)"></div>
+    }
+    <nav class="pos-sidebar" aria-label="Main">
+        <div class="pos-brand"><span class="pos-brand-mark">CP</span>Comic<span>POS</span></div>
 
         <div class="pos-nav-group">
-            <a href="" class="pos-nav-item @ActiveClass("")" @onclick="@(() => GoTo(""))" @onclick:preventDefault>Dashboard</a>
-            <a href="inventory" class="pos-nav-item @ActiveClass("inventory")" @onclick="@(() => GoTo("inventory"))" @onclick:preventDefault>Inventory</a>
-            <a href="checkout" class="pos-nav-item @ActiveClass("checkout")" @onclick="@(() => GoTo("checkout"))" @onclick:preventDefault>Checkout</a>
-            <a href="history" class="pos-nav-item @ActiveClass("history")" @onclick="@(() => GoTo("history"))" @onclick:preventDefault>History</a>
-            <a href="customers" class="pos-nav-item @ActiveClass("customers")" @onclick="@(() => GoTo("customers"))" @onclick:preventDefault>Customers</a>
+            <div class="pos-nav-heading">Store</div>
+            @NavItem("", "dashboard", "Dashboard")
+            @NavItem("checkout", "cart", "Checkout")
+            @NavItem("customers", "users", "Customers & Pulls")
+            @NavItem("inventory", "package", "Inventory")
+            @NavItem("history", "receipt", "Sales History")
         </div>
 
         <div class="pos-nav-group">
-            <div class="pos-nav-heading">Stock</div>
-            <a href="import" class="pos-nav-item @ActiveClass("import")" @onclick="@(() => GoTo("import"))" @onclick:preventDefault>Import</a>
-            <a href="new-books" class="pos-nav-item @ActiveClass("new-books")" @onclick="@(() => GoTo("new-books"))" @onclick:preventDefault>New Books</a>
-            <a href="series-browse" class="pos-nav-item @ActiveClass("series-browse")" @onclick="@(() => GoTo("series-browse"))" @onclick:preventDefault>Series Browse</a>
-            <a href="foc-report" class="pos-nav-item @ActiveClass("foc-report")" @onclick="@(() => GoTo("foc-report"))" @onclick:preventDefault>FOC Report</a>
-            <a href="repair-catalog" class="pos-nav-item @ActiveClass("repair-catalog")" @onclick="@(() => GoTo("repair-catalog"))" @onclick:preventDefault>Repair Catalog</a>
+            <div class="pos-nav-heading">Catalog</div>
+            @NavItem("new-books", "book-open", "New Books")
+            @NavItem("series-browse", "library", "Series Browse")
+            @NavItem("series-browse?view=collected", "layers", "Collected Editions")
+            @NavItem("foc-report", "calendar", "FOC Report")
+        </div>
+
+        <div class="pos-nav-group">
+            <div class="pos-nav-heading">Distributors</div>
+            @NavItem("repair-catalog?tools=open", "sync", "Lunar & PRH Sync")
+            @NavItem("import", "upload", "Import Files")
+            @NavItem("repair-catalog", "wrench", "Repair Catalog", "pos-nav-cta")
         </div>
 
         <div class="pos-nav-group pos-nav-group-bottom">
-            <div class="pos-worker-chip" @onclick="OpenWorkerLogin">
-                <div class="pos-worker-chip-label">Working as</div>
-                @* Bug fix (2026-11-24): this used to show CurrentWorker.Current?.Name
-                   even after the 1-minute inactivity lockout kicked in - Current is
-                   deliberately left set (not nulled) on lockout, so WorkerGateOverlay's
-                   re-login flow can still know who was last working, but that meant
-                   this chip kept showing the last worker's name here in the sidebar
-                   (visible even while the gate overlay covers the gated page body)
-                   as if they were still actively logged in. Now shows "Not set" the
-                   same as a real logout whenever IsLocked is true. *@
-                <div class="pos-worker-chip-name">@((CurrentWorker.Current != null && !CurrentWorker.IsLocked) ? CurrentWorker.Current.Name : "Not set")</div>
-                <button class="btn-ghost btn-sm" style="width:100%;margin-top:6px" @onclick="OpenWorkerLogin" @onclick:stopPropagation>Switch</button>
+            <div class="theme-switch" role="group" aria-label="Theme">
+                <button type="button" data-theme-opt="dark" onclick="comicPosTheme.set('dark')" title="Dark theme"><Icon Name="moon" />Dark</button>
+                <button type="button" data-theme-opt="light" onclick="comicPosTheme.set('light')" title="Light theme"><Icon Name="sun" />Light</button>
+                <button type="button" data-theme-opt="system" onclick="comicPosTheme.set('system')" title="Follow the computer's setting"><Icon Name="monitor" />Auto</button>
             </div>
-            <a href="settings" class="pos-nav-item @ActiveClass("settings")" @onclick="@(() => GoTo("settings"))" @onclick:preventDefault>Settings</a>
+            @* Shows "Not set" while locked: Current stays set on lockout (so the
+               gate knows who was working), but they are not logged in. *@
+            <div class="pos-worker-chip" role="button" tabindex="0" title="Switch worker" @onclick="OpenWorkerLogin">
+                <div class="pos-worker-avatar">@WorkerInitials</div>
+                <div style="min-width:0;flex:1">
+                    <div class="pos-worker-chip-label">Working as</div>
+                    <div class="pos-worker-chip-name">@WorkerName</div>
+                </div>
+                <Icon Name="sync" Class="pos-worker-switch" />
+            </div>
+            @NavItem("settings", "settings", "Settings")
         </div>
     </nav>
 
@@ -52,7 +74,9 @@
         }
         else
         {
-            @Body
+            @* Re-keyed by a click on the page you're already on: Blazor throws the
+               page away and builds it fresh, with no reload (see GoTo). *@
+            <div @key="_pageKey" style="display:contents">@Body</div>
         }
     </main>
 </div>
@@ -61,6 +85,18 @@
 
 @code {
     private bool _showWorkerLogin;
+    private bool _navOpen;
+
+    private string WorkerName => CurrentWorker.Current != null && !CurrentWorker.IsLocked ? CurrentWorker.Current.Name : "Not set";
+    private string WorkerInitials => WorkerName == "Not set" ? "?"
+        : string.Concat(WorkerName.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(w => char.ToUpperInvariant(w[0])));
+
+    private RenderFragment NavItem(string href, string icon, string label, string extra = "") => __builder =>
+    {
+        <a href="@href" class="pos-nav-item @extra @ActiveClass(href)" @onclick="@(() => GoTo(href))" @onclick:preventDefault>
+            <Icon Name="@icon" /><span>@label</span>
+        </a>
+    };
     private DotNetObjectReference<MainLayout>? _activitySelfRef;
 
     // Gated routes need SOME worker logged in and not auto-locked from
@@ -168,10 +204,10 @@
     // while already deep in an Inventory drill-down (Series > Issue >
     // Covers) would otherwise silently do nothing, which read as "the
     // tab doesn't go all the way back." Taking over every nav click here
-    // (preventDefault + do it ourselves) means a same-page click can ask
-    // for a real reload instead - every page component starts fresh,
+    // (preventDefault + do it ourselves) means a same-page click can
+    // rebuild the page instead - every page component starts fresh,
     // resetting whatever internal drill-down/filter state it had, the
-    // same as a brand new visit to that page.
+    // same as a brand new visit to that page (via _pageKey, not a reload).
     //
     // This uses plain <a> tags instead of NavLink: Blazor's compiler
     // doesn't allow @onclick:preventDefault together with an explicit
@@ -181,7 +217,14 @@
     // NavLink would have given for free.
     private void GoTo(string relativeHref)
     {
-        var isSamePage = IsSamePage(relativeHref);
-        Nav.NavigateTo(relativeHref, forceLoad: isSamePage);
+        _navOpen = false;
+        // A click on the page you're on used to force a full reload so the page
+        // started fresh - but a reload opens a new circuit, and the worker login
+        // (CurrentWorkerContext) lives in the circuit, so it signed the worker
+        // out (found 2026-12-02). Re-keying the page does the same reset in place.
+        if (IsSamePage(relativeHref)) { _pageKey++; return; }
+        Nav.NavigateTo(relativeHref);
     }
+
+    private int _pageKey;
 }

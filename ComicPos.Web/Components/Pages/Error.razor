@@ -1,0 +1,14 @@
+@page "/Error"
+
+@* Program.cs sends unhandled request errors here outside Development
+   (UseExceptionHandler("/Error")). It never existed, so a release would have
+   answered a crash with a second "not found" error instead of this page. *@
+<PageTitle>Error - Comic POS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1>Something went wrong</h1>
+        <p class="page-subtitle">That page hit an error. Nothing was lost - go back and try again. If it keeps happening, note what you clicked and restart Comic POS.</p>
+    </div>
+</div>
+<a class="btn-ghost" href="">Back to the dashboard</a>

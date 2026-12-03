@@ -122,7 +122,9 @@ public sealed class GcdDump
     {
         var db = Directory.Exists(Folder) ? Directory.GetFiles(Folder, "*.db").OrderByDescending(f => f).FirstOrDefault() : null;
         if (db == null) return null;
-        var cache = Path.ChangeExtension(db, $".issues-{since:yyyy-MM}.json");
+        // v2: keeps a main issue whose number is a GCD typo (see ReadIssues) - a new
+        // name so the old cache, which left those out, isn't reused.
+        var cache = Path.ChangeExtension(db, $".issues2-{since:yyyy-MM}.json");
         if (File.Exists(cache)) return JsonSerializer.Deserialize<List<IssueRow>>(File.ReadAllText(cache));
         var rows = ReadIssues(db, since, onProgress);
         File.WriteAllText(cache, JsonSerializer.Serialize(rows));
@@ -160,12 +162,20 @@ public sealed class GcdDump
                 ?? (x.VariantOf is long b && depth < 3 ? ReleaseOf(b, depth + 1) : null)
                 ?? (Month(x.KeyDate, -2) is DateOnly m ? FirstWednesday(m) : null);
         }
+        // A main issue's own number is sometimes a GCD typo ("2.1" for Doctor Who:
+        // The Thirteenth Doctor #1) while its variants say 1: those numbers count too.
+        var variantsOf = raw.Where(p => p.Value.VariantOf != null).ToLookup(p => p.Value.VariantOf!.Value, p => p.Key);
+        int? Whole(string number) => GcdService.LeadingNumber(number) is float n && n % 1 == 0 ? (int)n : null;
         var keep = new List<(long Id, DateOnly Release, int Number)>();
         foreach (var (id, x) in raw)
         {
             // Direct market, first printing, add-on = the issue's own number (else another book's copy).
-            if (x.Digits[16] != '1' || GcdService.LeadingNumber(x.Number) is not float n || n % 1 != 0 || (int)n != int.Parse(x.Digits.Substring(12, 3))) continue;
-            if (ReleaseOf(id) is DateOnly rel && rel >= since && rel <= DateOnly.FromDateTime(DateTime.Today)) keep.Add((id, rel, (int)n));
+            var addOn = int.Parse(x.Digits.Substring(12, 3));
+            if (x.Digits[16] != '1') continue;
+            if (Whole(x.Number) != addOn && (x.VariantOf != null || !variantsOf[id].Any(v => Whole(raw[v].Number) == addOn))) continue;
+            // A main issue with no date of its own ships with its variants.
+            var release = ReleaseOf(id) ?? (x.VariantOf == null ? variantsOf[id].Select(v => Day(raw[v].OnSale)).Min() : null);
+            if (release is DateOnly rel && rel >= since && rel <= DateOnly.FromDateTime(DateTime.Today)) keep.Add((id, rel, addOn));
         }
 
         // Credits for base issues: GCD keeps them per story (comic story = 19, cover = 6).

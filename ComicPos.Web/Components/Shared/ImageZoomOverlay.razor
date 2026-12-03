@@ -1,9 +1,21 @@
 @namespace ComicPos.Web.Components.Shared
 
+@* Full-screen cover view. Src is the high-resolution /full image (the
+   archive's hires copy, fetched from Lunar/PRH on first view - see
+   AutoFetchService.GetHiResCoverPath); site.js sizes it so a small scan is
+   never stretched into mush. Redesign 2026-12-02: caption, close button,
+   a spinner until the big image arrives, and a short fade/scale-in.
+   Click anywhere or press Escape to close (site.js clicks .zoom-overlay). *@
 @if (!string.IsNullOrWhiteSpace(Src))
 {
-    <div class="zoom-overlay" @onclick="@(() => OnClose.InvokeAsync())">
-        <img src="@Src" alt="@Title" />
+    <div class="zoom-overlay" role="dialog" aria-modal="true" aria-label="@Title" @onclick="@(() => OnClose.InvokeAsync())">
+        <button class="zoom-close" aria-label="Close" title="Close (Esc)">&times;</button>
+        <img src="@Src" alt="@Title" onload="this.classList.add('is-loaded')" />
+        <span class="zoom-loading" aria-hidden="true"></span>
+        @if (!string.IsNullOrWhiteSpace(Title))
+        {
+            <div class="zoom-caption">@Title</div>
+        }
     </div>
 }
 

@@ -134,4 +134,61 @@ public class DashboardService : IDashboardService
             })
             .ToList();
     }
+
+    public CatalogHealth GetCatalogHealth() => CatalogCache.Get("health", LoadCatalogHealth);
+
+    private CatalogHealth LoadCatalogHealth()
+    {
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        ImportInfo? Latest(string dist) => _db.SourceFiles.AsNoTracking()
+            .Where(f => f.Distributor == dist && f.ImportedAt != null)
+            .OrderByDescending(f => f.ImportedAt)
+            .Select(f => new ImportInfo { Period = f.Period, Kind = f.Kind, At = f.ImportedAt!.Value, Rows = f.RowCount, Error = f.ImportError })
+            .FirstOrDefault();
+        return new CatalogHealth
+        {
+            Series = _db.AllSeries.Count(),
+            Issues = _db.Issues.Count(),
+            Covers = _db.Covers.Count(),
+            CoversWithoutImage = _db.Covers.Count(c => c.CoverImagePath == null || c.CoverImagePath == ""),
+            IssuesWithoutCoverA = _db.Issues.Count(i => i.Covers.Any() && !i.Covers.Any(c => c.CoverLetter == "A")),
+            IssuesWithoutCovers = _db.Issues.Count(i => !i.Covers.Any()),
+            ReleasingNext30Days = _db.Issues.Count(i => i.Type == ComicPos.Core.Models.IssueType.SingleIssue && i.ReleaseDate >= today && i.ReleaseDate <= today.AddDays(30)),
+            UnverifiedCovers = _db.Covers.Count(c => c.Distributor == null),
+            LatestLunar = Latest(DistributorArchive.Lunar),
+            LatestPrh = Latest(DistributorArchive.Prh),
+        };
+    }
+
+    public List<UpcomingReleaseEntry> GetReleases(DateOnly from, DateOnly to, int count) =>
+        CatalogCache.Get($"releases {from} {to} {count}", () => LoadReleases(from, to, count));
+
+    private List<UpcomingReleaseEntry> LoadReleases(DateOnly from, DateOnly to, int count)
+    {
+        // One projection query: the issue plus its best cover (A first, then
+        // any with art) - no Include of every cover row.
+        return _db.Issues.AsNoTracking()
+            .Where(i => i.Type == ComicPos.Core.Models.IssueType.SingleIssue && i.ReleaseDate >= from && i.ReleaseDate <= to
+                && i.Covers.Any(c => c.CoverImagePath != null && c.CoverImagePath != "") // the dashboard shows only books with a picture
+                && !i.Series.Name.Contains("BUNDLE")) // Lunar's "BUNDLES OF 25" store packs aren't shelf books
+            .OrderBy(i => i.ReleaseDate).ThenBy(i => i.Series.Name)
+            .Take(count)
+            .Select(i => new
+            {
+                i.Id, i.SeriesId, SeriesName = i.Series.Name, i.IssueNumber, i.ReleaseDate, i.Publisher,
+                CoverCount = i.Covers.Count(),
+                Cover = i.Covers.OrderBy(c => c.CoverImagePath == null || c.CoverImagePath == "" ? 1 : 0)
+                    .ThenBy(c => c.CoverLetter == "A" ? 0 : 1)
+                    .Select(c => new { c.Id, HasImage = c.CoverImagePath != null && c.CoverImagePath != "" })
+                    .First()
+            })
+            .ToList()
+            .Select(x => new UpcomingReleaseEntry
+            {
+                CoverId = x.Cover.Id, HasImage = x.Cover.HasImage, IssueId = x.Id, SeriesId = x.SeriesId,
+                SeriesName = x.SeriesName, IssueNumber = x.IssueNumber, ReleaseDate = x.ReleaseDate,
+                Publisher = x.Publisher, CoverCount = x.CoverCount
+            })
+            .ToList();
+    }
 }

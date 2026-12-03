@@ -496,3 +496,6 @@ ComicPos.Data/*.py
 
 # graphify knowledge-graph output (regenerated with /graphify)
 graphify-out/
+
+# Linux FUSE leftovers from file sync
+.fuse_hidden*
