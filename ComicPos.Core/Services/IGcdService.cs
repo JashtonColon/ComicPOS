@@ -114,9 +114,17 @@ public class GcdCoverLookupResult
 
     public bool Success => !string.IsNullOrWhiteSpace(ImagePath);
 
-    // See MetronCoverLookupResult.AllCovers (CoverCandidate is shared
+    // One image per distinct cover found (CoverCandidate below; was shared
     // between both services, defined in IMetronService.cs) - always
     // populated alongside ImagePath, just [primary] in the common
     // maxCoversNeeded=1 case.
     public List<CoverCandidate> AllCovers { get; set; } = new();
+}
+
+// One cover image a lookup found, with the source's own label when it gave
+// one ("Variant"). Was on IMetronService until that source was removed.
+public class CoverCandidate
+{
+    public string? Label { get; set; }
+    public string ImagePath { get; set; } = "";
 }

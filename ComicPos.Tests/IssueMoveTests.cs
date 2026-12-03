@@ -119,8 +119,7 @@ public class CoverAGapCleanupTests
             using (var db = new ComicDbContext())
             {
                 var settings = new StoreSettingsService();
-                var svc = new AutoFetchService(db, new ComicVineService(settings), new ComicListService(), new ComicadeFocService(),
-                    new GcdService(), new MetronService(settings), new LocgService(), settings, new CustomerService(db));
+                var svc = new AutoFetchService(db, new GcdService(), settings, new CustomerService(db));
                 svc.RepairCoverAGaps(dryRun: false, out var found);
                 Assert.Equal(2, found);
             }

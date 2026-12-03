@@ -26,14 +26,14 @@ A POS (point-of-sale) system for a comic book store, in C#/.NET:
   below) — it's kept building/running but not actively extended.
 - `ComicPos.Core` / `ComicPos.Data` / `ComicPos.Importers` — shared domain
   models, EF Core + SQLite data access, and per-source catalog
-  parsers/importers (Lunar Distribution, PRH/Penguin Random House, Metron,
-  LOCG, Comic Vine, ComicList/Comicade, etc).
+  parsers/importers for Lunar Distribution and PRH/Penguin Random House,
+  plus the GCD (Grand Comics Database) dump for back issues. Metron, LOCG,
+  Comic Vine and ComicList/Comicade were removed 2026-12-03.
 - Data lives in SQLite (`comic_pos.db`) in a sibling `ComicPos-Data` folder,
   not inside this repo.
 
 The system ingests weekly/monthly distributor catalogs (Lunar's own weekly
-`.xlsx`, PRH's "Comics Retail" catalog + per-publisher pages, Metron's API,
-etc.), matches them against existing Series/Issues, backfills cover art and
+`.xlsx`, PRH's "Comics Retail" catalog + per-publisher pages), matches them against existing Series/Issues, backfills cover art and
 variant covers, manages customer pull-list subscriptions, and is meant to
 eventually email an admin a compact "what to buy before FOC" view of
 subscriber pull lists.
@@ -118,11 +118,13 @@ somewhere durable.
 - ~~Task #75 — 4 weeks of Lunar backfill history that failed to import~~ —
   resolved: checked 2026-12-02, every Lunar week from 2021-01 to today is in
   the distributor archive and imported (375 files, none with an import error).
-- Task #115 — parallelizing `ClearPlaceholderCovers()` (explicitly deferred
-  by the user).
+- ~~Task #115 — parallelizing `ClearPlaceholderCovers()`~~ — moot: its only
+  caller was the Comic Vine re-scan, removed with the legacy sources 2026-12-03.
 - A pile of `.bak*`/`_fix_*.py` files at the repo root and inside
   `ComicPos.Data/` from this editing pattern — harmless, untracked, safe to
   leave or clean up, not safe to assume are "finished work in progress."
 - The Lunar Distribution archive-walk fix and the default-admin-worker fix
-  (both described in `full-reset-2026-11-27.md`) were not yet build-tested
-  as of this file's writing.
+  (both described in `full-reset-2026-11-27.md`) are build- and run-tested:
+  2026-12-03, a fresh install seeded Admin and every Lunar week is imported.
+- The store runs the Windows release from GitHub Releases (v1.0.2+ updates
+  itself; see docs/release-notes.md). Cut a release by pushing a `v*` tag.

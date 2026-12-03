@@ -1,7 +1,7 @@
 # Comic POS
 
 A point-of-sale system for a comic book store: inventory, checkout, customer
-pull lists, automatic discovery of new releases from Comic Vine, FOC (Final
+pull lists, new releases from Lunar Distribution and Penguin Random House, FOC (Final
 Order Cutoff) buy reports with automatic email alerts, sales history, a
 dashboard, and database backups.
 
@@ -51,8 +51,8 @@ changes, received quantities) instead of duplicating them.
 
 When a box actually arrives, you don't have to retype anything: in
 **Inventory**, click **+ Add New Item**, scan (or type) the barcode, and
-the item's details auto-fill from whatever Comic Vine data the app already
-has for it (from a prior New Books check or CSV import) — just confirm the
+the item's details auto-fill from whatever the app already has for it (from
+a Lunar/PRH import or CSV import) — just confirm the
 price and stock quantity and save.
 
 ## Daily use
@@ -88,8 +88,8 @@ price and stock quantity and save.
     hours; a Wi-Fi drop stops it cleanly and says what to re-run.
 
   Everything found is added to inventory as not-yet-received, zero-stock
-  items, ready for the receiving workflow above. The older weekly Comic
-  Vine / Metron checks are still there as fallbacks.
+  items, ready for the receiving workflow above. (The older Comic Vine,
+  Metron, LOCG, ComicList and Comicade sources were removed in v1.0.3.)
 - **FOC Report** — before each Final Order Cutoff date, open this tab,
   generate the report, and either read it on screen or click **Send Email
   to Admin** to email a subscriber-by-subscriber buy list (set up the SMTP
@@ -100,9 +100,9 @@ price and stock quantity and save.
 ## Settings
 
 Set your store name and sales tax rate, your email settings for the FOC
-report (including the daily auto-send option above), your Comic Vine API
-key and the publishers you want New Books to watch (comma-separated,
-spelled exactly as Comic Vine has them, e.g. `Marvel, DC Comics, Image`),
+report (including the daily auto-send option above), the publishers the
+Lunar/PRH imports keep (comma-separated; each name is matched as text
+inside the publisher, e.g. `Marvel, DC Comics, Image`),
 and you can trigger a one-click database backup (saved to
 `%LOCALAPPDATA%\ComicPos\Backups\`) any time. It's a good habit to do this
 every so often, or before any major data import.

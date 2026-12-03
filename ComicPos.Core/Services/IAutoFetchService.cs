@@ -25,8 +25,9 @@ public class AutoFetchResult
     public int SeriesAutoLinked;
     public int NewIssuesAdded;
 
-    // Only ever incremented by RescanExistingBooks - a backfilled cover on
-    // an issue that already existed isn't a "new issue", so it's kept
+    // Pictures found for covers already on file (Repair, the PRH image
+    // backfill, GCD) - a backfilled cover on an issue that already existed
+    // isn't a "new issue", so it's kept
     // separate from NewIssuesAdded instead of conflating the two in the
     // result popup.
     public int CoversBackfilled;
@@ -97,100 +98,11 @@ public interface IAutoFetchService
     // the detail popup loads its one issue in full (InventoryService.GetIssue).
     List<Issue> GetNewBooksForList();
 
-    // A manual, explicit "fix my existing data" action - separate from the
-    // normal weekly/Check Now flow and never run automatically. Re-verifies
-    // every already-linked series' Comic Vine volume (undoing a bad link
-    // made before better matching logic existed, e.g. a decades-old
-    // character linked to its original volume instead of whichever one is
-    // actually publishing the issue numbers already on file), and
-    // backfills missing cover art for every issue on file - not just
-    // whatever falls inside the normal rolling few-months discovery
-    // window, and ignoring the normal recheck cooldown. This can mean a
-    // lot of Comic Vine calls for a store with a large catalog, so it's
-    // meant to be run occasionally by hand, not on a schedule.
-    AutoFetchResult RescanExistingBooks();
 
-    // A separate, one-time/on-demand historical backfill - not something
-    // that runs as part of the normal weekly Check Now flow, and never
-    // run automatically (same spirit as RescanExistingBooks above).
-    // Pulls every week of the given year from League of Comic Geeks (see
-    // ILocgService) and feeds each week into the same series/issue/cover
-    // creation logic as ComicList/GCD (AddEntriesAsIssues), with a
-    // mandatory delay between weeks to respect LOCG's own robots.txt
-    // crawl-delay - and, confirmed live, LOCG's own AJAX endpoint only
-    // actually lets a request through roughly once every few minutes
-    // regardless (see LocgService.FetchWeekJsonWithRetryAsync), so a
-    // full year can take several hours in practice, not minutes. A
-    // single real browser session is kept open for the whole run rather
-    // than one per week - meant to be kicked off and left running in the
-    // background, not something to repeat casually.
-    //
-    // onProgress, when given, is called after every single week (success
-    // or failure) with a short one-line status - this is a long enough
-    // run (hours, now that EnrichIssueDetails adds a detail-page fetch
-    // per brand-new issue/cover too) that a caller with no feedback at
-    // all until the very end looks hung even when it's working fine.
-    // Called from a background thread (see NewBooks.razor's
-    // Task.Run(() => AutoFetch.BackfillYearFromLocg(...))) - a caller on
-    // Blazor Server's synchronization context needs to marshal back with
-    // InvokeAsync(StateHasChanged) itself; this never assumes any
-    // particular thread.
-    AutoFetchResult BackfillYearFromLocg(int year, Action<string>? onProgress = null);
 
-    // The PRIMARY discovery call as of 2026-11-22 (see IMetronService for
-    // why Metron replaced LOCG in this role) - NewBooks.razor's "Check
-    // Now" button calls this with a rolling window (recent past through
-    // several weeks/months out, long enough to surface FOC deadlines
-    // before they pass), and its "Backfill Year" button calls it with a
-    // full calendar year to rebuild history after a catalog reset.
-    // Internally chunked into weekly spans against Metron (even though
-    // Metron's own pagination could do the whole range in one logical
-    // call) purely so a failure partway through only loses that one
-    // week's results, not the whole run, and so progress can be reported
-    // the same granular way as BackfillYearFromLocg above. onProgress
-    // fires once per week-chunk processed; same threading contract as
-    // BackfillYearFromLocg (assume nothing about which thread calls this
-    // on - marshal back to the UI thread yourself).
-    AutoFetchResult CheckForNewIssuesViaMetron(DateOnly after, DateOnly before, Action<string>? onProgress = null);
 
-    // One-time catch-up pass for Metron-sourced issues whose per-issue
-    // detail call failed when they were first added (see
-    // AutoFetchService.RetryMetronEnrichment's own doc comment - the
-    // 2026-11-22 decimal-as-string bug is the concrete case this exists
-    // for) - fills in real Price/UPC/Publisher/Description and adds any
-    // cover variants Metron has on file that never got pulled in. Never
-    // run automatically, same spirit as RescanExistingBooks above.
-    // limit caps how many candidate issues are processed (first N found) -
-    // for the "Retry Metron Enrichment (Test 5)" button, so a change to
-    // this method can be sanity-checked on a handful of issues in well
-    // under a minute instead of committing to the full multi-hour run
-    // blind (added 2026-11-23 after a full run came back 0/806 with no
-    // way to tell why until FindIssueId's FailureReason existed either).
-    // Null means no cap - the real, full run.
-    AutoFetchResult RetryMetronEnrichment(Action<string>? onProgress = null, int? limit = null);
 
-    // Same catch-up job as RetryMetronEnrichment above, sourced from LOCG
-    // instead - added 2026-11-23 specifically because Metron itself is
-    // IP/network-blocked right now (see metron-integration-notes.md), so
-    // this is the one path that can still make progress on the backlog of
-    // issues showing a placeholder Publisher/UPC/price while that's
-    // sorted out. Matches both "MTR-" and "LOCG-" placeholder covers (see
-    // AutoFetchService.RetryLocgEnrichment's own doc comment for why it's
-    // not narrowly Metron-only). Same limit/Test-5-button contract as
-    // RetryMetronEnrichment - null means the real, full run.
-    AutoFetchResult RetryLocgEnrichment(Action<string>? onProgress = null, int? limit = null);
 
-    // Hand-picked diagnostic button, added 2026-11-24 - hardcoded to two
-    // specific issues (Absolute Wonder Woman #26, Absolute Flash #21),
-    // checked against comicade.com's FOC catalogue specifically (NOT
-    // LOCG) since that's the no-Cloudflare source that actually carries
-    // real UPC data. Updates whatever's on file for these two regardless
-    // of whether they currently show a placeholder - see
-    // AutoFetchService.RetryComicadeEnrichmentForSpecificIssues's own doc
-    // comment, including the important caveat that Comicade's catalogue
-    // is forward-looking only (no historical/past-week data). Not a
-    // general-purpose "enrich any issue by name" feature.
-    AutoFetchResult RetryComicadeEnrichmentForSpecificIssues(Action<string>? onProgress = null);
 
     // Imports a Lunar Distribution weekly release .xlsx file (the kind
     // the store receives directly from its own distributor) - added
@@ -203,7 +115,7 @@ public interface IAutoFetchService
     // once per uploaded file from NewBooks.razor's file picker - never
     // run automatically, since there's no way to know when the store has
     // this week's file in hand. Same onProgress contract as
-    // BackfillYearFromLocg above (assume nothing about which thread calls
+    // the long imports above (assume nothing about which thread calls
     // this on).
     AutoFetchResult ImportLunarDistributionRelease(string filePath, Action<string>? onProgress = null);
 
@@ -328,13 +240,6 @@ public interface IAutoFetchService
     // issues of this exact run (same base UPC) are added. Slow - minutes.
     AutoFetchResult FillGapsFromGcd(int seriesId, Action<string>? onProgress = null);
 
-    // Hand-picked one-time cleanup, added 2026-11-24 - hardcoded to the
-    // exact two duplicate series found on the user's own real data that
-    // night. See AutoFetchService.DeleteKnownDuplicateSeries's own doc
-    // comment for exactly which rows and why this is a plain delete
-    // rather than MergeDuplicateSeries above. Not a general-purpose
-    // "delete any series" feature.
-    AutoFetchResult DeleteKnownDuplicateSeries(Action<string>? onProgress = null);
 
     // One-time cleanup, added 2026-11-24 after the UPC/Publisher-not-saving
     // investigation (see AutoFetchService.AddMissingCoverVariants's own doc
@@ -346,7 +251,7 @@ public interface IAutoFetchService
     // Lunar cover that DID get a real UPC is indistinguishable from any
     // other source's and is already correctly saved, so it's left alone.
     // Confirm-gated and genuinely deletes - not reversible from inside the
-    // app, same as DeleteKnownDuplicateSeries/MergeDuplicateSeries above.
+    // app, same as MergeDuplicateSeries above.
     AutoFetchResult DeleteLunarPlaceholderCovers(Action<string>? onProgress = null);
 
     // Full historical backfill - added 2026-11-24 after the store asked
@@ -366,8 +271,8 @@ public interface IAutoFetchService
     // See AutoFetchService.BackfillAllLunarHistory's own doc comment for
     // the full investigation, including how it recovers from the one rare
     // dead/gap date confirmed in the server's own chain. Can mean dozens
-    // of file downloads in one run, so like BackfillYearFromLocg/
-    // CheckForNewIssuesViaMetron this reports progress once per week
+    // of file downloads in one run, so like the other long imports
+    // this reports progress once per week
     // rather than only at the end - same onProgress/threading contract as
     // every other method here. Never run automatically; meant to be a
     // one-time catch-up (or an occasional re-run to pick up newly
@@ -382,57 +287,7 @@ public interface IAutoFetchService
     // PRH], all the way back" request.
     AutoFetchResult FetchAllHistoryBothDistributors(Action<string>? onProgress = null);
 
-    // Dev/demo seed data - added 2026-11-24, the store asked for fake
-    // customers, a fake sales history, and (added later the same day)
-    // fake pull-list subscriptions, all built from the real (now
-    // correctly-saved) inventory, so Dashboard/History/Customers/FOC
-    // Report/"Who's Pulling This?" all have something realistic to show
-    // while the rest of the app is still being built out. See
-    // AutoFetchService.GenerateFakeCustomersAndSalesHistory's own doc
-    // comment for exactly what counts as "real" here (any non-placeholder
-    // cover currently in inventory, not literally only Lunar's - there's
-    // no column that records which source added a given row) and why
-    // it's safe to click more than once (existing customers and
-    // subscriptions aren't duplicated; sales are always added fresh).
-    // Decrements real stock for each fake sale, the same way a real
-    // checkout would - but unlike a real checkout, never lets it go
-    // negative: an item with no stock yet gets a small simulated receiving
-    // bump first, so this never puts a never-received book into negative
-    // stock (which would also make it wrongly show up in the Inventory
-    // page's now-received-only view). Never run automatically.
-    AutoFetchResult GenerateFakeCustomersAndSalesHistory(int customerCount = 15, int saleCount = 60, Action<string>? onProgress = null);
 
-    // Retroactive catch-up pass, added 2026-11-24 after confirming
-    // ComicVineService's two issue-fetching methods had always pulled Comic
-    // Vine's smaller "medium_url" image variant, not a display-quality one
-    // (see ComicVineService.GetBestImageUrl's own doc comment) - root
-    // causing persistent pixelation on every Comic-Vine-sourced cover
-    // already saved before today's fix, independent of any CSS/JS display-
-    // side scaling (the New Books detail modal's own cover card is a
-    // completely different element from the zoom-overlay, which already
-    // got its own separate fix earlier). Checks every cover's actual saved
-    // image dimensions on disk (ComicPos.Core.ImageDimensionReader, no
-    // image-processing dependency needed) rather than trusting a source
-    // column that doesn't exist, and for anything narrower than the low-res
-    // threshold, asks Comic Vine for a fresh, higher-resolution copy of
-    // EXACTLY that series+issue (ComicVineService.FindBestCoverImageUrl).
-    //
-    // Not limited to covers that were already Comic-Vine-linked (fixed the
-    // same day, right after this first shipped): a low-res cover from a
-    // source that embeds its OWN low-res photo directly - confirmed live,
-    // this is most of them, since the Lunar .xlsx importer embeds its own
-    // cover photo and never touches Comic Vine at all - gets a real,
-    // conservative attempt to auto-link its Series to Comic Vine first
-    // (the SAME exact-name-match logic AutoFetchService.TryAutoLink already
-    // uses for the normal weekly discovery flow, including its 24h retry
-    // cooldown for a title Comic Vine will never carry), before giving up.
-    // A series Comic Vine doesn't carry at all, or whose exact issue number
-    // isn't found there once linked, is still left completely untouched -
-    // same conservative, never-guess spirit as RescanExistingBooks/
-    // RetryMetronEnrichment either way. limit caps how many candidates get
-    // processed in one run, same Test-N-button contract as
-    // RetryMetronEnrichment above. Never run automatically.
-    AutoFetchResult UpgradeLowResolutionCovers(Action<string>? onProgress = null, int? limit = null);
 
     // Added 2026-11-25/26, right after Bug #15's Comic-Vine-auto-link fix
     // shipped for "lots of covers missing" - the user pushed back ("ok but
@@ -450,7 +305,7 @@ public interface IAutoFetchService
     // on file yet" response is told apart from a real cover via the shared
     // PlaceholderImageRegistry). limit caps how many candidates get
     // processed in one run, same Test-N-button contract as
-    // RetryMetronEnrichment/UpgradeLowResolutionCovers above. Never run
+    // BackfillCoverVariantsFromPrhBookPages below. Never run
     // automatically.
     AutoFetchResult BackfillCoversFromPrhImageCdn(Action<string>? onProgress = null, int? limit = null);
 
@@ -483,7 +338,7 @@ public interface IAutoFetchService
     // BackfillCoverVariantsFromPrhBookPages's own doc comment for exactly
     // which issues qualify as candidates and how a real barcode replaces
     // an existing placeholder/derived one. Same Test-N-button contract as
-    // RetryMetronEnrichment/BackfillCoversFromPrhImageCdn above. Never run
+    // BackfillCoversFromPrhImageCdn above. Never run
     // automatically.
     AutoFetchResult BackfillCoverVariantsFromPrhBookPages(Action<string>? onProgress = null, int? limit = null);
 }
