@@ -68,7 +68,7 @@
         <button class="month-pill @(_selectedWeekStart == null ? "active" : "")" @onclick="@(() => SelectWeek(null))">All weeks</button>
         @foreach (var week in _weekStarts)
         {
-            <button class="month-pill @(_selectedWeekStart == week ? "active" : "")" @onclick="@(() => SelectWeek(week))">@week.ToString("MMM d", CultureInfo.InvariantCulture)</button>
+            <button class="month-pill @(_selectedWeekStart == week ? "active" : "")" @onclick="@(() => SelectWeek(week))">@WeekLabel(week)</button>
         }
     </div>
 }
@@ -336,6 +336,8 @@ else
     private Task OnYearChanged(string? year)
     {
         _selYear = string.IsNullOrEmpty(year) ? null : year;
+        if (_selYear != null && _selMonth != null && !_monthTabs.Contains($"{_selMonth} {_selYear}"))
+            _selMonth = MonthNameOptions.FirstOrDefault(m => _monthTabs.Contains($"{m} {_selYear}")) ?? _selMonth;
         return AfterPeriodChanged();
     }
 
@@ -384,6 +386,12 @@ else
     // Monday). DateOnly.DayOfWeek: Sunday=0..Saturday=6; this maps
     // Monday=0..Sunday=6 instead so subtracting it always lands on the
     // Monday on/before the given date.
+    // Weeks are grouped Monday-Sunday, but the pill names the day the books
+    // are in the store: new comics come out Wednesday (Monday + 2). Sorted by
+    // FOC the Monday stays - FOC deadlines are Mondays.
+    private string WeekLabel(DateOnly weekStart) =>
+        (_sortBy == SortFoc ? weekStart : weekStart.AddDays(2)).ToString("MMM d", CultureInfo.InvariantCulture);
+
     private static DateOnly WeekStart(DateOnly date) => date.AddDays(-(((int)date.DayOfWeek + 6) % 7));
 
     private DateOnly GroupWeekFor(Issue issue) =>
@@ -506,7 +514,10 @@ else
             _monthOptions = MonthNameOptions
                 .Where(m => m == _selMonth || periods.Any(p => p[0] == m && (_selYear == null || p[1] == _selYear)))
                 .ToList();
-            _yearOptions = periods.Where(p => _selMonth == null || p[0] == _selMonth).Select(p => p[1])
+            // Every year with books, NOT narrowed by the month: on "December"
+            // that hid 2027 (no December 2027 books yet) though January 2027
+            // had some. OnYearChanged moves the month when the pair is empty.
+            _yearOptions = periods.Select(p => p[1])
                 .Append(_selYear).OfType<string>().Distinct().OrderBy(y => y).ToList();
 
             if (_selMonth != null || _selYear != null)
