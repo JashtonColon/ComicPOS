@@ -3345,6 +3345,7 @@ public partial class AutoFetchService : IAutoFetchService
         onProgress?.Invoke("4/6 Checking cover letters that are really variant names...");
         trace.AppendLine(RepairNamedCoverLetters(dryRun, out var n4a));
         trace.AppendLine(RestoreIncentiveLabels(dryRun, out var n4b));
+        trace.AppendLine(RemoveStandInCovers(dryRun, out var n4c));
         onProgress?.Invoke("4/6 Checking Cover A is the main first printing...");
         trace.AppendLine(RepairMainCoverLetters(dryRun, out var n4));
         onProgress?.Invoke("5/6 Checking for two volumes merged under one name...");
@@ -3364,6 +3365,7 @@ public partial class AutoFetchService : IAutoFetchService
         if (n3 > 0) result.Added.Add($"{n3} Lunar trade(s) duplicated by PRH");
         if (n4a > 0) result.Added.Add($"{n4a} cover(s) with a variant name in the letter slot");
         if (n4b > 0) result.Added.Add($"{n4b} incentive cover label(s) restored");
+        if (n4c > 0) result.Added.Add($"{n4c} ComicList stand-in cover(s) removed");
         if (n4 > 0) result.Added.Add($"{n4} issue(s) with the wrong Cover A");
         if (n5 > 0) result.Added.Add($"{n5} volume(s) split out of a same-named series");
         if (n6 > 0) result.Added.Add($"{n6} collected-edition link(s) to set");
@@ -4267,6 +4269,43 @@ public partial class AutoFetchService : IAutoFetchService
         }
         if (!dryRun && found > 0) _db.SaveChanges();
         trace.AppendLine($"{found} incentive label(s) {(dryRun ? "to restore" : "restored")}.");
+        return trace.ToString();
+    }
+
+    // ComicList stand-ins ("CLF-..." barcode, no picture, no price) left next
+    // to the real Lunar/PRH covers once those arrived: Sonic x Godzilla #5 had
+    // A, B, the 1:15 incentive AND a "Cover C" that doesn't exist (2026-12-03).
+    // Lunar/PRH are the only sources now, so a stand-in on an issue they
+    // supply is a ghost. Deleted only when nothing points at it: no stock,
+    // never sold, no open hold or active pull list on its letter.
+    private string RemoveStandInCovers(bool dryRun, out int found)
+    {
+        var trace = new System.Text.StringBuilder();
+        trace.AppendLine("4c. ComicList stand-in covers next to real distributor covers");
+        trace.AppendLine(new string('-', 60));
+        found = 0;
+        var candidates = _db.Covers.Include(c => c.Issue).ThenInclude(i => i.Series).Include(c => c.Issue).ThenInclude(i => i.Covers)
+            .Where(c => (c.Barcode.StartsWith("CL-") || c.Barcode.StartsWith("CLF-") || c.Barcode.StartsWith("CV-"))
+                && c.StockQuantity == 0 && (c.CoverImagePath == null || c.CoverImagePath == ""))
+            .ToList()
+            .Where(c => c.Issue.Covers.Any(o => o.Id != c.Id && (o.Distributor != null || IsRealBarcode(o.Barcode))))
+            .ToList();
+        var sold = _db.SaleLines.Select(l => l.CoverId).Distinct().ToHashSet();
+        var held = _db.IssueHolds.Where(h => !h.IsFulfilled && !h.IsCancelled).Select(h => new { h.IssueId, h.CoverLetter }).ToList()
+            .Select(h => (h.IssueId, h.CoverLetter.ToUpperInvariant())).ToHashSet();
+        var pulled = _db.PullListEntries.Where(p => p.IsActive).Select(p => new { p.SeriesId, p.PreferredCoverLetter }).ToList()
+            .Select(p => (p.SeriesId, p.PreferredCoverLetter.ToUpperInvariant())).ToHashSet();
+        var kept = 0;
+        foreach (var c in candidates)
+        {
+            var letter = c.CoverLetter.ToUpperInvariant();
+            if (sold.Contains(c.Id) || held.Contains((c.IssueId, letter)) || pulled.Contains((c.Issue.SeriesId, letter))) { kept++; continue; }
+            found++;
+            if (found <= 300) trace.AppendLine($"  {c.Issue.Series.Name} #{c.Issue.IssueNumber:0.##} cover {c.CoverLetter} ({c.Barcode})");
+            if (!dryRun) _db.Covers.Remove(c);
+        }
+        if (!dryRun && found > 0) _db.SaveChanges();
+        trace.AppendLine($"{found} stand-in cover(s) {(dryRun ? "to remove" : "removed")}; {kept} kept (sold, held or on a pull list).");
         return trace.ToString();
     }
 
