@@ -6,6 +6,7 @@
 @page "/repair-catalog"
 @using ComicPos.Core.Services
 @inject IServiceScopeFactory ScopeFactory
+@inject ComicPos.Web.Services.CurrentWorkerContext Worker
 @rendermode InteractiveServer
 @implements IDisposable
 
@@ -135,7 +136,9 @@
     private CatalogScan? _scan;
     private CatalogScan? _before;
     private AutoFetchResult? _repairResult;
-    private bool _busy;
+    // Busy also tells the idle redirect to stay put: leaving this page cancels the run.
+    private bool _busy { get => _busyValue; set { _busyValue = value; Worker.SetBusy(this, value); } }
+    private bool _busyValue;
     private bool _confirming;
     private string? _running;
     private string? _status;
@@ -211,5 +214,5 @@
         return run(scope.ServiceProvider.GetRequiredService<IAutoFetchService>());
     }
 
-    public void Dispose() => _cts?.Cancel();
+    public void Dispose() { _cts?.Cancel(); Worker.SetBusy(this, false); }
 }

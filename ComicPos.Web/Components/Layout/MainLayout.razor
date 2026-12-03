@@ -146,6 +146,7 @@
     protected override void OnInitialized()
     {
         CurrentWorker.Changed += OnWorkerChanged;
+        CurrentWorker.WentIdle += OnWentIdle;
 
         // NavLink normally re-renders itself on every navigation to keep
         // its "active" class current - since plain <a> tags are used here
@@ -177,6 +178,16 @@
 
     private void OnWorkerChanged() => InvokeAsync(StateHasChanged);
 
+    // Idle (see CurrentWorkerContext.WentIdle): back to the Dashboard, the
+    // ungated landing page, unless a page is mid-job or already there.
+    private void OnWentIdle() => InvokeAsync(() =>
+    {
+        if (CurrentWorker.JobRunning || CurrentRelativePath() == "") return;
+        _navOpen = false;
+        _showWorkerLogin = false;
+        Nav.NavigateTo("");
+    });
+
     private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => InvokeAsync(StateHasChanged);
 
     private void OpenWorkerLogin() => _showWorkerLogin = true;
@@ -186,6 +197,7 @@
     public void Dispose()
     {
         CurrentWorker.Changed -= OnWorkerChanged;
+        CurrentWorker.WentIdle -= OnWentIdle;
         Nav.LocationChanged -= OnLocationChanged;
         _activitySelfRef?.Dispose();
     }

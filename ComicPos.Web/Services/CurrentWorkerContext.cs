@@ -37,6 +37,20 @@ public class CurrentWorkerContext : IDisposable
 
     public event Action? Changed;
 
+    // Raised once per idle stretch (LockoutAfter with no activity), logged in
+    // or not - MainLayout sends the screen back to the Dashboard (2026-12-03
+    // request), so an unattended register never sits on a customer's pull
+    // list or a half-rung sale.
+    public event Action? WentIdle;
+    private bool _idleRaised;
+
+    // Pages running a long job (Repair, distributor fetches) mark themselves
+    // busy: leaving Repair cancels its run, so going idle must not navigate
+    // away from it mid-job.
+    private readonly HashSet<object> _busy = new();
+    public void SetBusy(object owner, bool busy) { lock (_busy) { if (busy) _busy.Add(owner); else _busy.Remove(owner); } }
+    public bool JobRunning { get { lock (_busy) return _busy.Count > 0; } }
+
     public CurrentWorkerContext()
     {
         _inactivityTimer = new Timer(_ => CheckInactivity(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
@@ -47,6 +61,7 @@ public class CurrentWorkerContext : IDisposable
         Current = worker;
         IsLocked = false;
         _lastActivityUtc = DateTime.UtcNow;
+        _idleRaised = false;
         Changed?.Invoke();
     }
 
@@ -60,6 +75,7 @@ public class CurrentWorkerContext : IDisposable
     public void NotifyActivity()
     {
         _lastActivityUtc = DateTime.UtcNow;
+        _idleRaised = false;
     }
 
     // Runs on this context's own background timer (every 5s), NOT on the
@@ -69,11 +85,15 @@ public class CurrentWorkerContext : IDisposable
     // here.
     private void CheckInactivity()
     {
-        if (Current == null || IsLocked) return;
-        if (DateTime.UtcNow - _lastActivityUtc < LockoutAfter) return;
+        if (_idleRaised || DateTime.UtcNow - _lastActivityUtc < LockoutAfter) return;
+        _idleRaised = true;
 
-        IsLocked = true;
-        Changed?.Invoke();
+        if (Current != null && !IsLocked)
+        {
+            IsLocked = true;
+            Changed?.Invoke();
+        }
+        WentIdle?.Invoke();
     }
 
     public void Dispose() => _inactivityTimer.Dispose();
