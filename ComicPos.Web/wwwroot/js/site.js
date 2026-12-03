@@ -158,3 +158,29 @@ document.addEventListener('keydown', function (e) {
         syncBodyScrollLock();
     }
 })();
+
+// Theme switch (redesign 2026-12-02). App.razor's inline <head> script sets
+// data-theme / data-theme-pref before first paint; this is the switch the
+// sidebar buttons call. Pure DOM + localStorage - no server round trip, so
+// it applies instantly and survives restarts. "system" follows the OS live.
+window.comicPosTheme = (function () {
+    var KEY = 'comicpos-theme';
+    var media = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
+    function apply(pref) {
+        var dark = pref === 'dark' || (pref === 'system' && !(media && media.matches));
+        document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+        document.documentElement.setAttribute('data-theme-pref', pref);
+    }
+    function current() {
+        try { return localStorage.getItem(KEY) || 'dark'; } catch (e) { return 'dark'; }
+    }
+    if (media && media.addEventListener)
+        media.addEventListener('change', function () { if (current() === 'system') apply('system'); });
+    return {
+        set: function (pref) {
+            try { localStorage.setItem(KEY, pref); } catch (e) { }
+            apply(pref);
+        },
+        get: current
+    };
+})();
