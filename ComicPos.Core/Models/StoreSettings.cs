@@ -69,4 +69,8 @@ public class StoreSettings
     // so Re-scan can correctly refill them) runs exactly once, not on
     // every startup.
     public bool WrongEraCoverCleanupApplied { get; set; }
+
+    // Set once the first-start catalog fill (BackgroundJobsService) finished,
+    // or was skipped because the store already had its catalog.
+    public bool FirstCatalogFillDone { get; set; }
 }
