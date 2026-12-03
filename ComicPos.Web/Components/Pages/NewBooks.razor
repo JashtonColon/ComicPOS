@@ -336,6 +336,8 @@ else
     private Task OnYearChanged(string? year)
     {
         _selYear = string.IsNullOrEmpty(year) ? null : year;
+        if (_selYear != null && _selMonth != null && !_monthTabs.Contains($"{_selMonth} {_selYear}"))
+            _selMonth = MonthNameOptions.FirstOrDefault(m => _monthTabs.Contains($"{m} {_selYear}")) ?? _selMonth;
         return AfterPeriodChanged();
     }
 
@@ -512,7 +514,10 @@ else
             _monthOptions = MonthNameOptions
                 .Where(m => m == _selMonth || periods.Any(p => p[0] == m && (_selYear == null || p[1] == _selYear)))
                 .ToList();
-            _yearOptions = periods.Where(p => _selMonth == null || p[0] == _selMonth).Select(p => p[1])
+            // Every year with books, NOT narrowed by the month: on "December"
+            // that hid 2027 (no December 2027 books yet) though January 2027
+            // had some. OnYearChanged moves the month when the pair is empty.
+            _yearOptions = periods.Select(p => p[1])
                 .Append(_selYear).OfType<string>().Distinct().OrderBy(y => y).ToList();
 
             if (_selMonth != null || _selYear != null)
