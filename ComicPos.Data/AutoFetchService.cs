@@ -2932,7 +2932,11 @@ public partial class AutoFetchService : IAutoFetchService
             .Where(c => (c.Barcode.StartsWith("CL-") || c.Barcode.StartsWith("CLF-") || c.Barcode.StartsWith("CV-"))
                 && c.StockQuantity == 0 && (c.CoverImagePath == null || c.CoverImagePath == ""))
             .ToList()
-            .Where(c => c.Issue.Covers.Any(o => o.Id != c.Id && (o.Distributor != null || IsRealBarcode(o.Barcode))))
+            // Next to a real cover, or on an issue made only of stand-ins: ComicList also
+            // made whole series under its own names ("DETECTIVE COMICS #500" for Lunar's
+            // "DETECTIVE COMICS (Facsimile Edition) #500"), 402 blank issues (2026-12-05).
+            .Where(c => c.Issue.Covers.Any(o => o.Id != c.Id && (o.Distributor != null || IsRealBarcode(o.Barcode)))
+                     || c.Issue.Covers.All(o => o.Distributor == null && !IsRealBarcode(o.Barcode)))
             .ToList();
         var sold = _db.SaleLines.Select(l => l.CoverId).Distinct().ToHashSet();
         var held = _db.IssueHolds.Where(h => !h.IsFulfilled && !h.IsCancelled).Select(h => new { h.IssueId, h.CoverLetter }).ToList()
@@ -2948,7 +2952,22 @@ public partial class AutoFetchService : IAutoFetchService
             if (found <= 300) trace.AppendLine($"  {c.Issue.Series.Name} #{c.Issue.IssueNumber:0.##} cover {c.CoverLetter} ({c.Barcode})");
             if (!dryRun) _db.Covers.Remove(c);
         }
-        if (!dryRun && found > 0) _db.SaveChanges();
+        if (!dryRun && found > 0)
+        {
+            _db.SaveChanges();
+            // Their issues and series, once empty and nothing points at them.
+            foreach (var issue in candidates.Select(c => c.Issue).Distinct().Where(i => i.Covers.Count == 0 && !_db.IssueHolds.Any(h => h.IssueId == i.Id)).ToList())
+                _db.Issues.Remove(issue);
+            _db.SaveChanges();
+            var seriesIds = candidates.Select(c => c.Issue.SeriesId).Distinct().ToList();
+            foreach (var s in _db.AllSeries.Where(s => seriesIds.Contains(s.Id) && !s.Issues.Any() && !_db.PullListEntries.Any(p => p.SeriesId == s.Id)).ToList())
+            {
+                // A trade linked to it is re-linked to the real series by LinkCollectedEditions (step 6, later this run).
+                foreach (var trade in _db.AllSeries.Where(o => o.CollectsSeriesId == s.Id).ToList()) trade.CollectsSeriesId = null;
+                _db.AllSeries.Remove(s);
+            }
+            _db.SaveChanges();
+        }
         trace.AppendLine($"{found} stand-in cover(s) {(dryRun ? "to remove" : "removed")}; {kept} kept (sold, held or on a pull list).");
         return trace.ToString();
     }
