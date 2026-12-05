@@ -2480,10 +2480,7 @@ public partial class AutoFetchService : IAutoFetchService
 
                 var split = existing ?? new Series { Name = series.Name, StartYear = first?.Year ?? series.StartYear };
                 if (existing == null) _db.AllSeries.Add(split);
-                foreach (var issue in v.Issues.Where(i => !split.Issues.Any(x => Math.Abs(x.IssueNumber - i.IssueNumber) < 0.01f && x.Type == i.Type)))
-                {
-                    MoveIssue(issue, split);
-                }
+                foreach (var issue in v.Issues) MoveOrMerge(issue, split);
             }
             // Only when a volume really left: a run that merely changed UPC (I Hate
             // Fairyland #43 -> #44) was re-dated to its newer UPC's first issue here
@@ -2521,11 +2518,12 @@ public partial class AutoFetchService : IAutoFetchService
                 if (upc != null && !upcsOf[s].Contains(upc))
                 {
                     var owner = g.Where(x => x != s && upcsOf[x].Contains(upc)).ToList();
-                    if (owner.Count == 1 && !owner[0].Issues.Any(i => Math.Abs(i.IssueNumber - issue.IssueNumber) < 0.01f && i.Type == issue.Type))
+                    if (owner.Count == 1)
                     {
                         trace.AppendLine($"  \"{s.Name}\" #{issue.IssueNumber:0.##} (UPC {upc}) -> series #{owner[0].Id} ({owner[0].StartYear}), which is that volume");
                         moved++;
-                        if (!dryRun) MoveIssue(issue, owner[0]);
+                        if (!dryRun) MoveOrMerge(issue, owner[0]);
+                        continue;
                     }
                     continue;
                 }
@@ -2536,12 +2534,11 @@ public partial class AutoFetchService : IAutoFetchService
                     issue.IssueNumber < r.Min ? r.Min - issue.IssueNumber : issue.IssueNumber > r.Max ? issue.IssueNumber - r.Max : 0;
                 var own = ranges.Where(r => r.Series == s).Select(Dist).DefaultIfEmpty(float.MaxValue).Min();
                 var home = ranges.Where(r => r.Series != s && Dist(r) <= 5 && Dist(r) < own).OrderBy(Dist).Take(2).ToList();
-                if (home.Count == 0 || (home.Count == 2 && Dist(home[1]) == Dist(home[0]))
-                    || home[0].Series.Issues.Any(i => Math.Abs(i.IssueNumber - issue.IssueNumber) < 0.01f && i.Type == issue.Type)) continue;
+                if (home.Count == 0 || (home.Count == 2 && Dist(home[1]) == Dist(home[0]))) continue;
                 trace.AppendLine($"  \"{s.Name}\" #{issue.IssueNumber:0.##} (no volume UPC) -> series #{home[0].Series.Id} ({home[0].Series.StartYear}), whose run is #{home[0].Min:0.##}-#{home[0].Max:0.##}");
                 moved++;
                 if (dryRun) continue;
-                MoveIssue(issue, home[0].Series);
+                MoveOrMerge(issue, home[0].Series);
             }
         }
         if (!dryRun && moved > 0) _db.SaveChanges();
@@ -2562,6 +2559,33 @@ public partial class AutoFetchService : IAutoFetchService
     {
         issue.Series = to;
         to.Issues.Add(issue);
+    }
+
+    // Into a series that already has this number, the issue's covers join that
+    // issue instead (later printings: BATMAN 2025 held 2016-run #89/#90/#104 3rd
+    // printings; skipping them is what left them behind, 2026-12-05).
+    private void MoveOrMerge(Issue issue, Series to)
+    {
+        var same = to.Issues.FirstOrDefault(x => x != issue && Math.Abs(x.IssueNumber - issue.IssueNumber) < 0.01f && x.Type == issue.Type);
+        if (same == null) MoveIssue(issue, to);
+        else MergeIssueInto(issue, same);
+    }
+
+    // Moves an issue's covers onto the same issue in another series (a clashing
+    // letter gets a free one), then its holds, then deletes the emptied issue.
+    private void MergeIssueInto(Issue issue, Issue target)
+    {
+        var covers = issue.Covers.ToList();
+        ResolveCoverLetters(covers.Select(c => (c, false)).ToList(), target.Covers.Select(c => c.CoverLetter).ToList());
+        foreach (var cover in covers)
+        {
+            issue.Covers.Remove(cover);
+            target.Covers.Add(cover);
+        }
+        foreach (var hold in _db.IssueHolds.Where(h => h.IssueId == issue.Id).ToList())
+            hold.IssueId = target.Id;
+        issue.Series.Issues.Remove(issue);
+        _db.Issues.Remove(issue);
     }
 
     // Two covers on one issue with the same letter. Created 2026-11-27 by
