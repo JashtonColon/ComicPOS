@@ -60,6 +60,7 @@ else if (_screen == Screen.Detail && _selectedCustomer != null)
     <p class="help-text">Email: @(_selectedCustomer.Email ?? "(none)")</p>
     <p class="help-text">Phone: @(_selectedCustomer.Phone ?? "(none)")</p>
     <p class="help-text">Store Credit: @_storeCreditBalance.ToString("C")</p>
+    <p class="help-text">Discount: @(_selectedCustomer.DiscountPercent > 0 ? $"{_selectedCustomer.DiscountPercent:0.##}% off every checkout" : "(none)")</p>
 
     <div class="btn-row">
         <button class="btn-ghost btn-sm" @onclick="ShowEdit">Edit</button>
@@ -154,6 +155,11 @@ else if (_screen == Screen.Edit && _selectedCustomer != null)
     <div class="form-row">
         <label>Phone:</label>
         <input type="text" value="@_editPhone" @oninput="e => _editPhone = e.Value?.ToString() ?? string.Empty" />
+    </div>
+    <div class="form-row">
+        <label>Discount %:</label>
+        <input type="text" style="width:70px" value="@_editDiscount" @oninput="e => _editDiscount = e.Value?.ToString() ?? string.Empty" />
+        <span class="help-text">taken off everything they buy at checkout</span>
     </div>
     @if (_editError != null)
     {
@@ -328,6 +334,7 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
     private string _editName = "";
     private string _editEmail = "";
     private string _editPhone = "";
+    private string _editDiscount = "";
     private string? _editError;
 
     private List<SaleLine> _customerHistory = new();
@@ -492,6 +499,7 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
         _editName = _selectedCustomer.Name;
         _editEmail = _selectedCustomer.Email ?? "";
         _editPhone = _selectedCustomer.Phone ?? "";
+        _editDiscount = _selectedCustomer.DiscountPercent > 0 ? _selectedCustomer.DiscountPercent.ToString("0.##") : "";
         _editError = null;
     }
 
@@ -503,8 +511,15 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
             _editError = "Name is required.";
             return;
         }
+        var discount = 0m;
+        if (!string.IsNullOrWhiteSpace(_editDiscount) && (!decimal.TryParse(_editDiscount.Trim().TrimEnd('%'), out discount) || discount < 0 || discount > 100))
+        {
+            _editError = "Discount must be a number from 0 to 100.";
+            return;
+        }
 
         _selectedCustomer.Name = _editName;
+        _selectedCustomer.DiscountPercent = discount;
         _selectedCustomer.Email = string.IsNullOrWhiteSpace(_editEmail) ? null : _editEmail;
         _selectedCustomer.Phone = string.IsNullOrWhiteSpace(_editPhone) ? null : _editPhone;
         CustomersService.UpdateCustomer(_selectedCustomer);

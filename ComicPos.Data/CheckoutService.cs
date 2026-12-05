@@ -54,12 +54,27 @@ public class CheckoutService : ICheckoutService
                 Cover = cover,
                 CoverId = cover.Id,
                 Quantity = quantity,
-                PriceEach = cover.Price
+                PriceEach = cover.Price,
+                DiscountPercent = DiscountFor(sale.CustomerId)
             });
         }
 
         return true;
     }
+
+    // Moves the sale to another customer (or walk-in, null). Lines still at the old
+    // customer's standing discount take the new one; a line changed by hand keeps its own.
+    public void SetCustomer(Sale sale, int? customerId)
+    {
+        var oldPct = DiscountFor(sale.CustomerId);
+        var newPct = DiscountFor(customerId);
+        sale.CustomerId = customerId;
+        foreach (var line in sale.Lines.Where(l => l.DiscountPercent == oldPct))
+            line.DiscountPercent = newPct;
+    }
+
+    private decimal DiscountFor(int? customerId) =>
+        customerId is int id ? Math.Clamp(_customers.FindById(id)?.DiscountPercent ?? 0, 0, 100) : 0;
 
     public void CompleteSale(Sale sale)
     {

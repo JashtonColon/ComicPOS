@@ -10,6 +10,10 @@ public class Customer
 
     public bool IsActive { get; set; } = true;
 
+    // Standing discount (2026-12-04: "every time they check out a certain customer gets
+    // 10 percent"). CheckoutService puts it on each line; a clerk can still change a line.
+    public decimal DiscountPercent { get; set; }
+
     public List<PullListEntry> PullListEntries { get; set; } = new();
 
     // This customer's store-credit ledger - see StoreCreditTransaction

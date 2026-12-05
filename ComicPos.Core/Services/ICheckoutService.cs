@@ -14,6 +14,10 @@ public interface ICheckoutService
     // "not found" instead of crashing.
     bool ScanItem(Sale sale, string barcode, int quantity = 1);
 
+    // Attaches the sale to a customer (null = walk-in) and applies their
+    // standing Customer.DiscountPercent to the lines.
+    void SetCustomer(Sale sale, int? customerId);
+
     // Decrements stock for every line, then saves everything in one
     // transaction (per the SaveChanges discussion above).
     void CompleteSale(Sale sale);
