@@ -83,6 +83,51 @@ public class RestoreIncentiveLabelTests
         }
     }
 
+    // 2026-12-05: ComicList also made whole series of its own ("DETECTIVE COMICS #500"
+    // for Lunar's "DETECTIVE COMICS (Facsimile Edition) #500"): 402 issues, all stand-ins,
+    // no pictures, shown in New Books as blanks. Nothing will ever give them a cover.
+    [Fact]
+    public void RemovesASeriesMadeOnlyOfStandInsUnlessSomeoneSubscribes()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "comicpos-test-" + Guid.NewGuid().ToString("N"));
+        Environment.SetEnvironmentVariable("COMICPOS_DATA_DIR", dir);
+        try
+        {
+            using (var db = new ComicDbContext())
+            {
+                db.Database.EnsureCreated();
+                db.AllSeries.Add(new Series { Name = "DETECTIVE COMICS (Facsimile Edition)", Issues =
+                    { new Issue { IssueNumber = 500, Covers = { new Cover { Barcode = "76194139499200111", CoverLetter = "A", Distributor = "Lunar" } } } } });
+                var blank = new Series { Name = "DETECTIVE COMICS", Issues =
+                    { new Issue { IssueNumber = 500, Covers = { new Cover { Barcode = "CL-a", CoverLetter = "A" }, new Cover { Barcode = "CL-b", CoverLetter = "B" } } } } };
+                db.AllSeries.Add(blank);
+                // A stand-in trade linked to it (kept 6 blank series alive in the first try).
+                db.SaveChanges();
+                db.AllSeries.Add(new Series { Name = "DETECTIVE COMICS TP", CollectsSeriesId = blank.Id, Issues =
+                    { new Issue { IssueNumber = 1, Type = IssueType.CollectedEdition, Covers = { new Cover { Barcode = "CLF-t", CoverLetter = "A" } } } } });
+                var godzilla = new Series { Name = "Godzilla", Issues =
+                    { new Issue { IssueNumber = 15, Covers = { new Cover { Barcode = "CL-g", CoverLetter = "A" } } } } };
+                db.AllSeries.Add(godzilla);
+                db.PullListEntries.Add(new PullListEntry { Customer = new Customer { Name = "Pat" }, Series = godzilla, PreferredCoverLetter = "A", IsActive = true });
+                db.SaveChanges();
+            }
+            using (var db = new ComicDbContext())
+                new AutoFetchService(db, new GcdService(), new StoreSettingsService(), new CustomerService(db)).RepairCatalogData(dryRun: false);
+            using (var db = new ComicDbContext())
+            {
+                Assert.Equal(new[] { "76194139499200111", "CL-g" }, db.Covers.Select(c => c.Barcode).OrderBy(b => b).ToArray());
+                Assert.Equal(new[] { "DETECTIVE COMICS (Facsimile Edition)", "Godzilla" }, db.AllSeries.Select(s => s.Name).OrderBy(n => n).ToArray());
+                Assert.Equal(2, db.Issues.Count());
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("COMICPOS_DATA_DIR", null);
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
     [Fact]
     public void RemovesAGhostStandInButKeepsOneOnHold()
     {
