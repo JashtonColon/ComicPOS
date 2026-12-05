@@ -1612,3 +1612,14 @@ input[type="file"]::file-selector-button:hover { border-color: var(--accent); ba
 /* Trade format next to a series title (SeriesTitle.razor). */
 .format-badge { margin-left: 6px; vertical-align: middle; white-space: nowrap; }
 
+/* --- Sales Reports / End of Day (2026-12-04) ---------------------------- */
+.pos-table .num { text-align: right; white-space: nowrap; }
+.drawer-count input { width: 90px; }
+.print-only { display: none; }
+@media print {
+    /* Only the report prints, black on white whatever the theme (body * is hidden by the receipt rule above). */
+    .report-print-root, .report-print-root * { visibility: visible; color: #000 !important; background: #fff !important; box-shadow: none !important; }
+    .report-print-root { position: absolute; top: 0; left: 0; width: 100%; }
+    .report-print-root .print-only { display: block; }
+    .report-print-root .panel, .report-print-root .stat-card { break-inside: avoid; border-color: #ccc !important; }
+}

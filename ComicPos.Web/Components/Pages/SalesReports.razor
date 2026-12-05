@@ -1,0 +1,84 @@
+@page "/sales-reports"
+@using ComicPos.Data
+@inject SalesReportService Reports
+@rendermode InteractiveServer
+
+@* Sales for any range (2026-12-04): totals, money in, and the same sales
+   broken down by day/week/month, by publisher and by series. *@
+
+<PageTitle>Sales Reports - Comic POS</PageTitle>
+
+<div class="page-header no-print">
+    <h1>Sales Reports</h1>
+</div>
+
+<div class="toolbar no-print" style="flex-wrap:wrap">
+    <div class="segmented" role="group" aria-label="Range">
+        @foreach (var p in Presets)
+        {
+            <button type="button" class="@(_preset == p ? "active" : "")" @onclick="@(() => Pick(p))">@p</button>
+        }
+    </div>
+    <input type="date" value="@_from.ToString("yyyy-MM-dd")" @onchange="@(e => SetCustom(e, isFrom: true))" aria-label="From" />
+    <span>to</span>
+    <input type="date" value="@_to.ToString("yyyy-MM-dd")" @onchange="@(e => SetCustom(e, isFrom: false))" aria-label="To" />
+    <div class="segmented" role="group" aria-label="Group by">
+        @foreach (var g in Enum.GetValues<SalesReportService.Grouping>())
+        {
+            <button type="button" class="@(_grouping == g ? "active" : "")" @onclick="@(() => { _grouping = g; Load(); })">By @g.ToString().ToLowerInvariant()</button>
+        }
+    </div>
+    <button class="btn-primary" onclick="window.print()">Print</button>
+</div>
+
+<div class="report-print-root">
+    <h2 class="print-only">Sales @_from.ToString("MMM d, yyyy") - @_to.ToString("MMM d, yyyy")</h2>
+    <SalesSummaryView S="_summary" ShowPeriods="true" PeriodName="@_grouping.ToString().ToLowerInvariant()" />
+</div>
+
+@code {
+    private static readonly string[] Presets = { "Today", "This week", "This month", "Last month", "This year", "Last year" };
+    private string? _preset = "This month";
+    private DateOnly _from, _to;   // both days included
+    private SalesReportService.Grouping _grouping;
+    private SalesReportService.Summary _summary = new();
+
+    protected override void OnInitialized() => Pick("This month");
+
+    private void Pick(string preset)
+    {
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        var month = new DateOnly(today.Year, today.Month, 1);
+        (_from, _to) = preset switch
+        {
+            "Today" => (today, today),
+            "This week" => (DateOnly.FromDateTime(SalesReportService.WeekStart(DateTime.Now)), today),
+            "Last month" => (month.AddMonths(-1), month.AddDays(-1)),
+            "This year" => (new DateOnly(today.Year, 1, 1), today),
+            "Last year" => (new DateOnly(today.Year - 1, 1, 1), new DateOnly(today.Year - 1, 12, 31)),
+            _ => (month, today)
+        };
+        _preset = preset;
+        AutoGrouping();
+    }
+
+    private void SetCustom(ChangeEventArgs e, bool isFrom)
+    {
+        if (!DateOnly.TryParse(e.Value?.ToString(), out var d)) return;
+        if (isFrom) _from = d; else _to = d;
+        if (_to < _from) (_from, _to) = (_to, _from);
+        _preset = null;
+        AutoGrouping();
+    }
+
+    // Days for up to a month, weeks up to a quarter, months beyond. Changeable after.
+    private void AutoGrouping()
+    {
+        var days = _to.DayNumber - _from.DayNumber + 1;
+        _grouping = days <= 31 ? SalesReportService.Grouping.Day : days <= 92 ? SalesReportService.Grouping.Week : SalesReportService.Grouping.Month;
+        Load();
+    }
+
+    private void Load() =>
+        _summary = Reports.Summarize(_from.ToDateTime(TimeOnly.MinValue), _to.AddDays(1).ToDateTime(TimeOnly.MinValue), _grouping);
+}
