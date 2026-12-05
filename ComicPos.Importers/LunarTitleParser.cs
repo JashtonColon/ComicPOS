@@ -76,8 +76,27 @@ public static class LunarTitleParser
     // artist's name in VariantText.
     private static readonly Regex TrailingTagMarker = new(@"\(\s*(MR|AI|A|O|NOH)\s*\)\s*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+    // Titan's bundles: "CONAN THE BARBARIAN #17-20 PACK #5 ROBERTO DE LA TORRE PACK (MR)",
+    // "LOOSE END #1-4 ROBERT HACK MOVIE HOMAGE PACK". Read as "#17" they became a fake
+    // issue 17, or a $19.99 extra cover on #1 (2026-12-05). A range is required, so
+    // "STICKER PACK # 2" stays a numbered item.
+    private static readonly Regex RangePack = new(@"^(?<base>.+?)\s*#\s*(?<a>\d+)\s*-\s*(?<b>\d+)\b(?<rest>.*\bPACK\b.*)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
     public static void ApplyTitle(LunarDistributionRow row, string rawTitle)
     {
+        var pack = RangePack.Match(rawTitle);
+        if (pack.Success)
+        {
+            // Its own product, like DC's "BUNDLES OF 25": one series per pack, #1.
+            row.RawTitle = rawTitle;
+            row.SeriesName = $"{Regex.Replace(pack.Groups["base"].Value, @"\s+", " ").Trim()} #{pack.Groups["a"].Value}-{pack.Groups["b"].Value} PACK";
+            row.IssueNumber = 1f;
+            var rest = Regex.Replace(pack.Groups["rest"].Value, @"\bPACK\b|\(\s*(?:MR|AI|A|O|NOH)\s*\)|\bLimited to\b.*$", " ", RegexOptions.IgnoreCase);
+            rest = Regex.Replace(rest, @"\s+", " ").Trim(' ', '-', ',');
+            row.VariantText = rest.Length > 0 ? rest : null;
+            return;
+        }
+
         row.RawTitle = rawTitle;
 
         // Checked (and stripped) up front, before the "#N" split below -
