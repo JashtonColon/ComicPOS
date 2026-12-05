@@ -4314,7 +4314,7 @@ public partial class AutoFetchService : IAutoFetchService
     // comics specifically. limit caps how many candidates get processed in
     // one run, same Test-N-button contract as RetryMetronEnrichment/
     // UpgradeLowResolutionCovers above. Never run automatically.
-    public AutoFetchResult BackfillCoversFromPrhImageCdn(Action<string>? onProgress = null, int? limit = null)
+    public AutoFetchResult BackfillCoversFromPrhImageCdn(Action<string>? onProgress = null, int? limit = null, CancellationToken cancel = default)
     {
         var result = new AutoFetchResult();
         var trace = new System.Text.StringBuilder();
@@ -4375,6 +4375,13 @@ public partial class AutoFetchService : IAutoFetchService
             k => PrhWebsiteFetcher.DownloadCoverBytesAsync(candidates[k].LookupBarcode));
         foreach (var (cover, lookupBarcode) in candidates)
         {
+            if (cancel.IsCancellationRequested)
+            {
+                result.Stopped = true;
+                trace.AppendLine($"Stopped after {done} of {candidates.Count} cover(s).");
+                TrySaveChanges();
+                break;
+            }
             done++;
             var series = cover.Issue.Series;
             var label = $"{series.Name} #{cover.Issue.IssueNumber:0.##} ({cover.CoverLetter})";
@@ -4832,9 +4839,13 @@ public partial class AutoFetchService : IAutoFetchService
     public AutoFetchResult BackfillCoverVariantsFromPrhBookPages(Action<string>? onProgress = null, int? limit = null) =>
         BackfillCoverVariantsFromPrhBookPages(onProgress, limit, onlyIssueIds: null);
 
+    public AutoFetchResult CheckAllPrhBookPages(Action<string>? onProgress, CancellationToken cancel, IReadOnlySet<int> alreadyChecked, Action<int> onChecked) =>
+        BackfillCoverVariantsFromPrhBookPages(onProgress, null, null, cancel, alreadyChecked, onChecked);
+
     // onlyIssueIds: when set, check just these issues (Fetch Everything's
     // retry of failed checks) instead of every issue in the database.
-    private AutoFetchResult BackfillCoverVariantsFromPrhBookPages(Action<string>? onProgress, int? limit, IReadOnlyCollection<int>? onlyIssueIds)
+    private AutoFetchResult BackfillCoverVariantsFromPrhBookPages(Action<string>? onProgress, int? limit, IReadOnlyCollection<int>? onlyIssueIds,
+        CancellationToken cancel = default, IReadOnlySet<int>? skipIssueIds = null, Action<int>? onIssueChecked = null)
     {
         var result = new AutoFetchResult();
         var trace = new System.Text.StringBuilder();
@@ -4856,7 +4867,7 @@ public partial class AutoFetchService : IAutoFetchService
                     .OrderBy(c => string.Equals(c.CoverLetter, "A", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
                     .ThenBy(c => c.CoverLetter, StringComparer.OrdinalIgnoreCase)
                     .FirstOrDefault()))
-            .Where(x => x.QueryCover != null)
+            .Where(x => x.QueryCover != null && (skipIssueIds == null || !skipIssueIds.Contains(x.Issue.Id)))
             // Same closest-to-today ordering fix as every other retry/
             // backfill method in this file (see BackfillCoversFromPrhImageCdn's
             // own doc comment), surfaces recently-shipped/about-to-ship
@@ -4883,12 +4894,28 @@ public partial class AutoFetchService : IAutoFetchService
         var consecutiveNetworkFailures = 0;
         var pages = new ReadAhead<string?>(candidates.Count, PrhWebsiteFetcher.BookPagesInFlight,
             k => PrhWebsiteFetcher.DownloadBookPageHtmlAsync(candidates[k].QueryCover!.Barcode.Split('#')[0]));
+        // Issues whose result is checked but not yet saved; reported to
+        // onIssueChecked only after the batch saves, so a crash never marks
+        // unsaved work as done.
+        var unsavedChecked = new List<int>();
+        void FlushChecked() { foreach (var id in unsavedChecked) onIssueChecked?.Invoke(id); unsavedChecked.Clear(); }
         foreach (var (issue, queryCover) in candidates)
         {
+            if (cancel.IsCancellationRequested)
+            {
+                result.Stopped = true;
+                trace.AppendLine($"Stopped after {done} of {candidates.Count} issue(s).");
+                if (TrySaveChanges().Item1) FlushChecked();
+                break;
+            }
             done++;
             var series = issue.Series;
             var label = $"{series.Name} #{issue.IssueNumber:0.##}";
             var lookupBarcode = queryCover!.Barcode.Split('#')[0];
+            // Most books add nothing (no PRH page, or nothing new), so without
+            // this the progress line sat on the last error for an hour while
+            // thousands were checked behind it - it looked frozen (2026-12-03).
+            if (done % 25 == 0) onProgress?.Invoke($"{done}/{candidates.Count} {label}");
 
             // Added 2026-11-26 after the user flagged a real risk while a
             // full uncapped run was already in progress: this method had
@@ -4922,8 +4949,10 @@ public partial class AutoFetchService : IAutoFetchService
                     result.Errors.Add(stopLine);
                     trace.AppendLine(stopLine);
                     onProgress?.Invoke(stopLine);
+                    result.Stopped = true;
                     var (savedStop, saveErrorStop) = TrySaveChanges();
-                    if (!savedStop) result.Errors.Add($"Batch ending at issue {done}: failed to save - {saveErrorStop}");
+                    if (savedStop) FlushChecked();
+                    else result.Errors.Add($"Batch ending at issue {done}: failed to save - {saveErrorStop}");
                     break;
                 }
                 continue;
@@ -4938,10 +4967,14 @@ public partial class AutoFetchService : IAutoFetchService
                 // per miss, same spirit as BackfillCoversFromPrhImageCdn's
                 // own noCoverAvailable.
                 noPrhPageFound++;
+                // A 404 is a finished check too: unmarked, every Resume asked
+                // PRH again for all ~19,000 of them (hours of repeat requests).
+                unsavedChecked.Add(issue.Id);
                 if (done % 25 == 0 || done == candidates.Count)
                 {
                     var (saved0, saveError0) = TrySaveChanges();
-                    if (!saved0) result.Errors.Add($"Batch ending at issue {done}: failed to save - {saveError0}");
+                    if (saved0) FlushChecked();
+                    else result.Errors.Add($"Batch ending at issue {done}: failed to save - {saveError0}");
                 }
                 continue;
             }
@@ -4956,10 +4989,12 @@ public partial class AutoFetchService : IAutoFetchService
                 onProgress?.Invoke(outcomeLine);
             }
 
+            unsavedChecked.Add(issue.Id);
             if (done % 25 == 0 || done == candidates.Count)
             {
                 var (saved, saveError) = TrySaveChanges();
-                if (!saved) result.Errors.Add($"Batch ending at issue {done}: failed to save - {saveError}");
+                if (saved) FlushChecked();
+                else result.Errors.Add($"Batch ending at issue {done}: failed to save - {saveError}");
             }
         }
 
