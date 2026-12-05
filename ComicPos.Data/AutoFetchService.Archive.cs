@@ -142,6 +142,18 @@ public partial class AutoFetchService
             trace.AppendLine(line);
         }
 
+        // Before FileCoverImagesIntoSeries below, which files the new pictures.
+        try
+        {
+            trace.AppendLine("-- PRH: final covers for upcoming books --");
+            var refreshed = RefreshUpcomingPrhCovers(trace, onProgress);
+            if (refreshed > 0) result.Added.Add($"{refreshed} upcoming cover(s) updated to PRH's newer picture");
+        }
+        catch (Exception ex)
+        {
+            result.Errors.Add($"Cover refresh stopped: {ex.Message}");
+        }
+
         try
         {
             var filed = FileCoverImagesIntoSeries(cancel: default);
