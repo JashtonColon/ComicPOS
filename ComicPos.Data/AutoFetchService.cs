@@ -2289,6 +2289,16 @@ public partial class AutoFetchService : IAutoFetchService
     // doesn't pass stays unlinked and is listed, rather than guessed.
     // Re-evaluated every time, so a link also corrects itself once missing
     // issues arrive. Runs as repair step 6 and after every import.
+    // A series' single issues, minus any on another volume's UPC: BATMAN 2025
+    // holding the 2023 #428 one-shot looked like a run that began in 2023 and took
+    // Zdarsky's 2022 trades (2026-12-05). A reprinted #1 shares its run's UPC, so it stays.
+    private static List<Issue> RunIssues(Series s)
+    {
+        var singles = s.Issues.Where(i => i.Type == IssueType.SingleIssue).ToList();
+        var own = singles.Select(VolumeUpcOf).OfType<string>().GroupBy(u => u).Where(g => g.Count() >= 3).Select(g => g.Key).ToHashSet();
+        return own.Count == 0 ? singles : singles.Where(i => VolumeUpcOf(i) is not string u || own.Contains(u)).ToList();
+    }
+
     private string LinkCollectedEditions(bool dryRun, out int changed)
     {
         var trace = new System.Text.StringBuilder();
@@ -2314,8 +2324,8 @@ public partial class AutoFetchService : IAutoFetchService
                 var release = trade.Issues.Min(i => i.ReleaseDate) ?? DateOnly.MaxValue;
                 var publisher = trade.Issues.First().Publisher;
                 parent = ongoing.GetValueOrDefault(key)?
-                    .Where(s => s.Issues.Any(i => i.Type == IssueType.SingleIssue && i.Publisher == publisher && i.ReleaseDate < release))
-                    .OrderByDescending(s => s.Issues.Where(i => i.Type == IssueType.SingleIssue).Min(i => i.ReleaseDate))
+                    .Where(s => RunIssues(s).Any(i => i.Publisher == publisher && i.ReleaseDate < release))
+                    .OrderByDescending(s => RunIssues(s).Min(i => i.ReleaseDate))
                     .FirstOrDefault();
             }
 
