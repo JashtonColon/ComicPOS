@@ -379,6 +379,10 @@ static void MakeShortcuts()
 
 static void OpenBrowser(string url)
 {
+    // Its own window with no address bar or tabs, like an installed app (2026-12-05),
+    // using Edge's app mode - Edge comes with Windows 10 and 11. Otherwise a normal tab.
+    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("msedge", $"--app={url}") { UseShellExecute = true }); return; }
+    catch (Exception) { }
     try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
     catch (Exception ex) { Console.WriteLine($"Open {url} in a browser ({ex.Message})."); }
 }
