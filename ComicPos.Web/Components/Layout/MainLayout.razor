@@ -271,7 +271,7 @@
     private bool _updateBlocked;
     private async Task InstallUpdate()
     {
-        _updateBlocked = CurrentWorker.JobRunning;
+        _updateBlocked = CurrentWorker.JobRunning || ComicPos.Data.CatalogDriveService.Running; // a flash-drive copy too
         if (_updateBlocked) return;
         try { await JS.InvokeVoidAsync("comicPosUpdate.reloadWhenBack"); } catch { /* the reconnect overlay still offers a reload */ }
         Updates.ApplyAndRestart();

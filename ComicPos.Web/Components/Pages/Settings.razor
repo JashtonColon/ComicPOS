@@ -6,6 +6,7 @@
 @inject IBackupService Backup
 @inject IWorkerService WorkerService
 @inject IHostApplicationLifetime Lifetime
+@inject IServiceScopeFactory ScopeFactory
 @rendermode InteractiveServer
 
 <PageTitle>Settings - Comic POS</PageTitle>
@@ -220,6 +221,33 @@
     <button class="btn-ghost btn-sm" @onclick="RunBackup">Backup Database Now</button>
 </div>
 
+@* Catalog flash drive (2026-12-05): fill a new register's catalog without hours of
+   downloading - see CatalogDriveService. *@
+<div class="panel" style="margin-top:16px">
+    <p class="list-row-title" style="margin-bottom:10px">Make a catalog flash drive</p>
+    <p class="help-text">
+        Puts the catalog on a flash drive - every series, issue, cover and figure with their pictures, and the Lunar
+        and PRH files (about 17 GB the first time; later copies only add what changed). No customers, pull lists,
+        sales, workers or settings, and stock starts at 0. On a new install, the "Set up your store" screen has a
+        <b>Load catalog from flash drive</b> button.
+    </p>
+    <div class="form-row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <label for="copy-target" style="font-weight:400">Copy to</label>
+        <input id="copy-target" type="text" style="width:120px" @bind="_copyTarget" placeholder="E:\" />
+        @foreach (var d in _drives)
+        {
+            <button class="btn-ghost btn-sm" @onclick="@(() => _copyTarget = d.Name)">@d.Name @d.VolumeLabel (@(d.AvailableFreeSpace / 1_000_000_000) GB free)</button>
+        }
+        @if (_drives.Count == 0) { <span class="help-text">No flash drive found - plug one in, or type a drive or folder.</span> }
+    </div>
+    @if (ComicPos.Data.CatalogDriveService.Status is { } copyStatus)
+    {
+        <p class="help-text" role="status">@if (ComicPos.Data.CatalogDriveService.Running) { <span class="spinner"></span> } @copyStatus</p>
+    }
+    @if (_copyError != null) { <p class="error-text" role="alert">@_copyError</p> }
+    <button class="btn-primary btn-sm" disabled="@(ComicPos.Data.CatalogDriveService.Running || string.IsNullOrWhiteSpace(_copyTarget))" @onclick="CopyToDrive">Make the catalog drive</button>
+</div>
+
 @* The release runs with no window of its own (2026-12-05), so closing the app
    window leaves it running in the background (weekly sync, LOCG folder, backups).
    This is the way to stop it; the Comic POS shortcut starts it again. *@
@@ -285,7 +313,43 @@
     private string _newWorkerPin = "";
     private string? _workerError;
 
-    protected override void OnInitialized() => LoadSettings();
+    protected override void OnInitialized()
+    {
+        LoadSettings();
+        _drives = DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Removable && d.IsReady).ToList();
+        _copyTarget = _drives.FirstOrDefault()?.Name ?? "";
+        if (ComicPos.Data.CatalogDriveService.Running) _ = FollowCopy(null);
+    }
+
+    private List<DriveInfo> _drives = new();
+    private string _copyTarget = "";
+    private string? _copyError;
+
+    // Runs in its own scope, so it keeps going if this page is left.
+    private Task CopyToDrive()
+    {
+        _copyError = null;
+        var target = _copyTarget.Trim();
+        return FollowCopy(Task.Run(() =>
+        {
+            using var scope = ScopeFactory.CreateScope();
+            scope.ServiceProvider.GetRequiredService<ComicPos.Data.CatalogDriveService>().MakeDrive(target);
+        }));
+    }
+
+    // Redraws once a second while a copy runs; the progress text is CatalogDriveService.Status.
+    private async Task FollowCopy(Task? copy)
+    {
+        await Task.Delay(300);
+        while (ComicPos.Data.CatalogDriveService.Running)
+        {
+            await InvokeAsync(StateHasChanged);
+            await Task.Delay(1000);
+        }
+        if (copy != null)
+            try { await copy; } catch (Exception ex) { _copyError = ex.Message; }
+        await InvokeAsync(StateHasChanged);
+    }
 
     private void LoadSettings()
     {

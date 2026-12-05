@@ -94,6 +94,7 @@ builder.Services.AddScoped<IBackupService, BackupService>();
 builder.Services.AddScoped<IAutoFetchService, AutoFetchService>();
 builder.Services.AddScoped<IWorkerService, WorkerService>();
 builder.Services.AddScoped<FigureService>();
+builder.Services.AddScoped<CatalogDriveService>();
 
 // No DbContext dependency - safe (and cheaper) as singletons.
 builder.Services.AddSingleton<IEmailService, EmailService>();
