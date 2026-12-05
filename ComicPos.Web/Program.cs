@@ -80,6 +80,7 @@ builder.Services.AddScoped<ComicPos.Web.Services.NewBooksStatusContext>();
 // BackgroundJobsService's own header comment for why this runs in its own
 // scope instead of borrowing a browser circuit's.
 builder.Services.AddHostedService<BackgroundJobsService>();
+builder.Services.AddHostedService<LocgFolderWatcher>(); // LOCG Subscriptions dropped in the LOCG Import folder
 
 // Checks GitHub Releases for a newer version and downloads it (UpdateService).
 // Stopping waits for open browser tabs to let go, 30 s by default - dead

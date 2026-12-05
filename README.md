@@ -65,6 +65,14 @@ price and stock quantity and save.
 - **Customers** — search or add customers, view their purchase history,
   manage their pull list (the comics they get set aside every week), and see
   their open **holds** (one-off copies set aside) with Picked up / Cancel.
+  Pull lists kept on League of Comic Geeks come in with **Import from LOCG**:
+  download your store's Subscriptions file from LOCG and pick it there. It
+  shows a preview first, only adds what's new, and never removes anything,
+  so it's safe to repeat every week. Saving the download into the
+  **LOCG Import** folder (`%LOCALAPPDATA%\ComicPos\LOCG Import` by default,
+  set in Settings) imports it automatically within a minute; the file is then
+  moved into `Imported` (or `Not imported`, with the reason, if it isn't a
+  Subscriptions export).
 - **Holds** — from an issue's screen in **Inventory**, click **Hold** to set
   a copy aside for a customer. Ringing that customer up for the same issue
   and cover at Checkout closes the hold automatically; voiding that sale
