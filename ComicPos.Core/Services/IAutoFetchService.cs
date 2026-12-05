@@ -77,6 +77,9 @@ public interface IAutoFetchService
     // One-time: fill Issue.Format from the archived PRH catalogs. Returns how many.
     int BackfillPrhFormats();
 
+    // Moves the old flat cover folders into Series\<Publisher>\ and re-points covers. Safe to repeat.
+    int FileSeriesFoldersByPublisher(CancellationToken cancel);
+
     // Back issues from GCD's downloaded database, on sale 2020 to now: fills
     // gaps only (never overwrites Lunar/PRH), images from PRH when it has
     // them. dryRun = count only. See AutoFetchService.Gcd.cs.

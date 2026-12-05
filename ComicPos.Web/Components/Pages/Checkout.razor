@@ -93,6 +93,11 @@
         </div>
 
         <div class="panel" style="margin-top:14px">
+            @* How many bags & boards to hand over (2026-12-04): single issues only, trades don't get one. *@
+            @if (_sale.Lines.Where(l => l.Cover.Issue.Type == ComicPos.Core.Models.IssueType.SingleIssue).Sum(l => l.Quantity) is int singles and > 0)
+            {
+                <div class="totals-row"><span>Single issues (bags &amp; boards)</span><b>@singles</b></div>
+            }
             <div class="totals-row"><span>Subtotal</span><span>@_subtotal.ToString("C")</span></div>
             <div class="totals-row"><span>Tax</span><span>@_tax.ToString("C")</span></div>
             <div class="totals-row grand"><span>Total</span><span>@_total.ToString("C")</span></div>

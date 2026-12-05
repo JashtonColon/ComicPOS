@@ -69,6 +69,15 @@ public class BackgroundJobsService : BackgroundService
                 s.PrhFormatsBackfilled = true;
                 storeSettings.Save(s);
             }
+            // Not while Check everything runs: it is filing covers into these folders.
+            if (!storeSettings.Load().CoverFoldersByPublisher && !FullCheckService.Running)
+            {
+                var moved = await Task.Factory.StartNew(() => autoFetch.FileSeriesFoldersByPublisher(CancellationToken.None), TaskCreationOptions.LongRunning);
+                _logger.LogInformation("Cover folders: {Moved} series folder(s) moved into publisher folders", moved);
+                var s = storeSettings.Load();
+                s.CoverFoldersByPublisher = true;
+                storeSettings.Save(s);
+            }
             // LOCG subscriptions to series that weren't solicited yet: added once an import brought them in.
             scope.ServiceProvider.GetRequiredService<ComicPos.Data.LocgPullImportService>().ResolveWaiting();
             TrySendAutoFocReport(email, emailSettings, focReport);

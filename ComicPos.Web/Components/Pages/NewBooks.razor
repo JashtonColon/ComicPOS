@@ -280,10 +280,8 @@ else
     private void OnSearchInput(ChangeEventArgs e)
     {
         _search = e.Value?.ToString() ?? "";
-        // A search spans every month it matches; keeping the current-month
-        // default would hide most results behind an empty state.
-        _selMonth = _selYear = null;
-        _monthFilterInitialized = true;
+        // The month/year pick stays (2026-12-04: the store searches this
+        // month's books; "All" is one click in the dropdowns when wanted).
         _selectedWeekStart = null;
         _currentPage = 1;
         RefreshGrid();

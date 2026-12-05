@@ -9,7 +9,7 @@
         <label>Scan or type barcode:</label>
         <div style="display:flex;gap:8px;align-items:flex-start">
             <input type="text" style="flex:1" value="@_barcode" @oninput="e => _barcode = e.Value?.ToString() ?? string.Empty"
-                   @onkeydown="HandleBarcodeKeyDown" />
+                   @onkeydown="HandleBarcodeKeyDown" data-autofocus />
             <button class="btn-primary btn-sm" @onclick="LookUp">Look Up</button>
         </div>
         @if (!string.IsNullOrEmpty(_status))

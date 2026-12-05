@@ -1,4 +1,5 @@
 @namespace ComicPos.Web.Components.Shared
+@inject IJSRuntime JS
 
 @if (Show)
 {
@@ -37,7 +38,14 @@
     {
         if (Show && !_wasShown)
         {
-            try { await _modalBoxRef.FocusAsync(); }
+            try
+            {
+                await _modalBoxRef.FocusAsync();
+                // A field marked data-autofocus gets the cursor instead (2026-12-04: Add New
+                // Item's barcode box, so a scan goes straight in). Escape still closes: its
+                // keydown bubbles up to the box.
+                await JS.InvokeVoidAsync("eval", "document.querySelector('.modal-box [data-autofocus]')?.focus()");
+            }
             catch { /* some browsers/timings can reject an early focus call - not fatal, Escape just won't fire that one time */ }
         }
         _wasShown = Show;

@@ -5,15 +5,23 @@ using ComicPos.Web.Services;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.EntityFrameworkCore;
 
+// COMICPOS_PORT lets a second copy run beside the store's (e.g. against a
+// test data folder via COMICPOS_DATA_DIR); the store's own stays on 5080.
+var port = int.TryParse(Environment.GetEnvironmentVariable("COMICPOS_PORT"), out var p) ? p : 5080;
+
+// Releases are one ComicPos.Web.exe with .NET packed inside (2026-12-04: the
+// zip's hundreds of loose DLLs "clog everything up"). An install updated from
+// an older many-file version still has those next to the exe; move them out
+// of the way, into the data folder - not deleted. Before the web host is built,
+// which loads some of them (msquic.dll); never while another copy is running.
+if (string.IsNullOrEmpty(typeof(Program).Assembly.Location) && PortIsFree(port)) MoveOldAppFiles();
+
 // Content root = the exe's own folder, not whatever folder it was started
 // from: a release started from a desktop shortcut or Windows startup would
 // otherwise look for wwwroot in the wrong place and serve a page with no
 // styles or scripts.
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory });
 
-// COMICPOS_PORT lets a second copy run beside the store's (e.g. against a
-// test data folder via COMICPOS_DATA_DIR); the store's own stays on 5080.
-var port = int.TryParse(Environment.GetEnvironmentVariable("COMICPOS_PORT"), out var p) ? p : 5080;
 var storeUrl = $"http://localhost:{port}/";
 // The release is started by double-clicking ComicPos.Web.exe; opening the
 // browser for the person is what makes that feel like an app. Never in
@@ -198,17 +206,30 @@ app.MapGet("/api/cover-image/{coverId:int}", async (int coverId, ComicDbContext 
     return Results.File(path, contentType, lastModified: File.GetLastWriteTimeUtc(path), enableRangeProcessing: true);
 });
 
-app.MapGet("/api/cover-image/{coverId:int}/full", async (int coverId, IAutoFetchService autoFetch, ComicDbContext db, HttpContext http) =>
+// One hi-res download per cover at a time: the popup prefetches it, then the zoom asks again.
+var hiResFetches = new System.Collections.Concurrent.ConcurrentDictionary<int, Task<string?>>();
+app.MapGet("/api/cover-image/{coverId:int}/full", async (int coverId, ComicDbContext db, HttpContext http) =>
 {
-    var path = await Task.Run(() => autoFetch.GetHiResCoverPath(coverId));
-    if (path == null)
+    // Never keep the zoom waiting on Lunar/PRH (2026-12-04: a spinner for 10 s, or for
+    // good when their server hung). A hi-res copy not on disk yet downloads in the
+    // background, in its own scope since this request may be gone by then; after
+    // 2.5 s the thumbnail is shown instead, and the next zoom gets the big one.
+    var fetch = hiResFetches.GetOrAdd(coverId, id => Task.Run(() =>
     {
-        var cover = await db.Covers.FindAsync(coverId);
-        path = cover?.CoverImagePath;
-    }
+        try
+        {
+            using var scope = app.Services.CreateScope();
+            return scope.ServiceProvider.GetRequiredService<IAutoFetchService>().GetHiResCoverPath(id);
+        }
+        finally { hiResFetches.TryRemove(id, out _); }
+    }));
+    var path = await Task.WhenAny(fetch, Task.Delay(2500)) == fetch ? await fetch : null;
+    var hiRes = path != null;
+    path ??= (await db.Covers.FindAsync(coverId))?.CoverImagePath;
     if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return Results.NotFound();
     var contentType = path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? "image/png" : "image/jpeg";
-    http.Response.Headers.CacheControl = "private, max-age=3600"; // hi-res copies don't change once archived
+    // A thumbnail standing in isn't cached, so the next zoom picks up the hi-res copy.
+    http.Response.Headers.CacheControl = hiRes ? "private, max-age=3600" : "no-store";
     return Results.File(path, contentType, lastModified: File.GetLastWriteTimeUtc(path));
 });
 
@@ -279,6 +300,32 @@ static bool PortIsFree(int port)
         return true;
     }
     catch (System.Net.Sockets.SocketException) { return false; }
+}
+
+static void MoveOldAppFiles()
+{
+    var app = AppContext.BaseDirectory;
+    var parked = Path.Combine(app, "old-app-files"); // last start's locked leftovers
+    var old = Directory.GetFiles(app, "*.dll")
+        .Concat(new[] { "createdump.exe", "ComicPos.Web.deps.json", "ComicPos.Web.runtimeconfig.json", "web.config" }.Select(f => Path.Combine(app, f)).Where(File.Exists))
+        .Concat(Directory.Exists(parked) ? Directory.GetFiles(parked) : [])
+        .ToList();
+    if (old.Count == 0) return;
+    var dest = Path.Combine(ComicPos.Core.ComicPosPaths.DataFolder, "Updates", $"old-app-files-{DateTime.Now:yyyy-MM-dd-HHmm}");
+    Directory.CreateDirectory(dest);
+    var moved = 0;
+    foreach (var f in old)
+    {
+        try { File.Move(f, Path.Combine(dest, Path.GetFileName(f)), overwrite: true); moved++; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Already loaded (msquic.dll): Windows won't move it to another drive,
+            // but renames it on the same one. Moved out on the next start.
+            try { Directory.CreateDirectory(parked); File.Move(f, Path.Combine(parked, Path.GetFileName(f)), overwrite: true); } catch { }
+        }
+    }
+    try { if (Directory.Exists(parked) && Directory.GetFileSystemEntries(parked).Length == 0) Directory.Delete(parked); } catch { }
+    Console.WriteLine($"Moved {moved} file(s) from the older many-file version to {dest}.");
 }
 
 static void OpenBrowser(string url)

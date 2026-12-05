@@ -12,6 +12,12 @@ public static class DebugLog
 
     private static string ResolvePath()
     {
+        // Tests and test copies set COMICPOS_DATA_DIR: their trace stays in that
+        // folder, so a test run never overwrites the store's own report (2026-12-03:
+        // it did, and a test database's "no GCD" showed up as the store's).
+        if (Environment.GetEnvironmentVariable("COMICPOS_DATA_DIR") is { Length: > 0 })
+            return Path.Combine(ComicPos.Core.ComicPosPaths.DataFolder, FileName);
+
         // Walk up from wherever the app is actually running (bin/Debug/
         // net10.0/...) looking for the folder that has ComicPos.slnx in
         // it - that's the repo root. Falls back to writing next to the

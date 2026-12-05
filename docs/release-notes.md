@@ -1,4 +1,8 @@
 ## What's new
+- **A tidy download:** the zip now holds just `ComicPos.Web.exe`, the
+  `wwwroot` folder and two settings files, not hundreds of loose files (.NET
+  is packed inside the exe). Updating an older install moves its leftover
+  files into the data folder's `Updates` folder by itself on first start.
 - **Import pull lists from League of Comic Geeks:** Customers → Import from
   LOCG. Pick the Subscriptions file downloaded from your LOCG store page; it
   previews first, adds only what's new and never removes anything. Or save
