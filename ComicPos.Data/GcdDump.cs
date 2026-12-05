@@ -29,13 +29,65 @@ public sealed class GcdDump
 
     public static string Folder => Path.Combine(DistributorArchive.DataFolder, "GCD");
 
-    // The newest dump in the GCD folder, or null when none has been downloaded.
+    // The app only ever reads two small files made from the 7 GB database (the
+    // barcode index and the issues since 2020, ~18 MB). Those are published as
+    // the "gcd-data" release on GitHub (2026-12-03: "when getting from github
+    // you can get GCD back-issue database no problem"), so a store without the
+    // full download fetches just them. GCD data is CC BY-SA 4.0 - the zip
+    // carries the credit. A newer comics.org .db in the folder still wins.
+    private const string IndexZipUrl = "https://github.com/JashtonColon/ComicPOS/releases/download/gcd-data/gcd-index.zip";
+    private static bool _downloadTried;
+
+    // "<Folder>\2026-12-01": the newest dump, from its .db or its index files alone.
+    private static string? NewestDump()
+    {
+        string? Find() => !Directory.Exists(Folder) ? null
+            : Directory.GetFiles(Folder, "*.db").Concat(Directory.GetFiles(Folder, "*.barcodes2.json"))
+                .Select(f => Path.Combine(Folder, Path.GetFileName(f).Split('.')[0])).OrderByDescending(f => f).FirstOrDefault();
+        return Find() ?? (TryDownloadIndex() ? Find() : null);
+    }
+
+    // Once per run: offline just means "no GCD" until the next start.
+    private static bool TryDownloadIndex()
+    {
+        if (_downloadTried) return false;
+        _downloadTried = true;
+        var tmp = Path.Combine(Path.GetTempPath(), $"comicpos-gcd-{Guid.NewGuid():N}");
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("ComicPOS");
+            var zip = tmp + ".zip";
+            File.WriteAllBytes(zip, http.GetByteArrayAsync(IndexZipUrl).GetAwaiter().GetResult());
+            System.IO.Compression.ZipFile.ExtractToDirectory(zip, tmp);
+            File.Delete(zip);
+            Directory.CreateDirectory(Folder);
+            // Only the index files, each checked to be real JSON, before anything lands in the folder.
+            var files = Directory.GetFiles(tmp, "*.json").Where(f => f.EndsWith(".barcodes2.json") || f.Contains(".issues2-")).ToList();
+            foreach (var f in files) using (var s = File.OpenRead(f)) JsonDocument.Parse(s).Dispose();
+            foreach (var f in Directory.GetFiles(tmp).Where(f => files.Contains(f) || Path.GetFileName(f).StartsWith("README", StringComparison.OrdinalIgnoreCase)))
+                File.Move(f, Path.Combine(Folder, Path.GetFileName(f)), overwrite: true);
+            return files.Count > 0;
+        }
+        catch
+        {
+            return false;
+        }
+        finally
+        {
+            try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch { }
+        }
+    }
+
+    // The newest dump in the GCD folder, or null when there is none and the download failed.
     public static GcdDump? Load(Action<string>? onProgress)
     {
-        var db = Directory.Exists(Folder) ? Directory.GetFiles(Folder, "*.db").OrderByDescending(f => f).FirstOrDefault() : null;
-        if (db == null) return null;
-        var index = Path.ChangeExtension(db, ".barcodes2.json"); // 2: with on-sale months
+        var dump = NewestDump();
+        if (dump == null) return null;
+        var index = dump + ".barcodes2.json"; // 2: with on-sale months
         if (File.Exists(index)) return new GcdDump(JsonSerializer.Deserialize<List<Series>>(File.ReadAllText(index)) ?? new());
+        var db = dump + ".db";
+        if (!File.Exists(db)) return null;
         onProgress?.Invoke($"Reading GCD's database {Path.GetFileName(db)} once (a few minutes)...");
         var all = Build(db);
         File.WriteAllText(index, JsonSerializer.Serialize(all));
@@ -120,12 +172,14 @@ public sealed class GcdDump
     // per dump and cached next to it (a cold read of the 7 GB file takes minutes).
     public static List<IssueRow>? ReadIssuesSince(DateOnly since, Action<string>? onProgress)
     {
-        var db = Directory.Exists(Folder) ? Directory.GetFiles(Folder, "*.db").OrderByDescending(f => f).FirstOrDefault() : null;
-        if (db == null) return null;
+        var dump = NewestDump();
+        if (dump == null) return null;
         // v2: keeps a main issue whose number is a GCD typo (see ReadIssues) - a new
         // name so the old cache, which left those out, isn't reused.
-        var cache = Path.ChangeExtension(db, $".issues2-{since:yyyy-MM}.json");
+        var cache = dump + $".issues2-{since:yyyy-MM}.json";
         if (File.Exists(cache)) return JsonSerializer.Deserialize<List<IssueRow>>(File.ReadAllText(cache));
+        var db = dump + ".db";
+        if (!File.Exists(db)) return null;
         var rows = ReadIssues(db, since, onProgress);
         File.WriteAllText(cache, JsonSerializer.Serialize(rows));
         return rows;

@@ -87,6 +87,13 @@ price and stock quantity and save.
   - **Fetch Everything** runs all of the above in order. It can take
     hours; a Wi-Fi drop stops it cleanly and says what to re-run.
 
+  - **Back issues (2020 on)** come from the Grand Comics Database
+    (comics.org, CC BY-SA 4.0). Comic POS downloads a small index (about
+    3 MB) from this project's GitHub release by itself the first time it's
+    needed.
+  - **Check everything** on Repair Catalog runs sync, repair and cover
+    passes one after another, and can be resumed if it's stopped.
+
   Everything found is added to inventory as not-yet-received, zero-stock
   items, ready for the receiving workflow above. (The older Comic Vine,
   Metron, LOCG, ComicList and Comicade sources were removed in v1.0.3.)
@@ -102,7 +109,9 @@ price and stock quantity and save.
 Set your store name and sales tax rate, your email settings for the FOC
 report (including the daily auto-send option above), the publishers the
 Lunar/PRH imports keep (comma-separated; each name is matched as text
-inside the publisher, e.g. `Marvel, DC Comics, Image`),
+inside the publisher, so use the short form: `DC` also catches Lunar's
+"DC Comics", but `DC Comics` misses its plain "DC"; a new install starts with
+the usual comic-shop publishers, Dynamite included),
 and you can trigger a one-click database backup (saved to
 `%LOCALAPPDATA%\ComicPos\Backups\`) any time. It's a good habit to do this
 every so often, or before any major data import.

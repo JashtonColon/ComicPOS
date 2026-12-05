@@ -77,7 +77,7 @@ public class BackgroundJobsService : BackgroundService
     // A new install starts with an empty catalog (2026-12-03: "no more buttons
     // to download"). The first start fetches everything Lunar and PRH offer -
     // the same as Repair Catalog's "Fetch Everything", pictures included -
-    // by itself, from the distributors' own servers; nothing is hosted for it.
+    // by itself, from the distributors' own servers, then GCD's back issues.
     // A store that already has its catalog (more than a few months of
     // distributor files) just marks it done. Quitting halfway is fine: the
     // next start carries on, and files already downloaded are reused.
@@ -86,7 +86,7 @@ public class BackgroundJobsService : BackgroundService
     private void RunFirstCatalogFillIfNeeded(IAutoFetchService autoFetch, IStoreSettingsService storeSettings, ComicPos.Data.ComicDbContext db)
     {
         var settings = storeSettings.Load();
-        if (settings.FirstCatalogFillDone) return;
+        if (settings.FirstCatalogFillDone || FullCheckService.Running) return;
         if (db.SourceFiles.Count() >= 50)
         {
             settings.FirstCatalogFillDone = true;
@@ -97,6 +97,10 @@ public class BackgroundJobsService : BackgroundService
         try
         {
             autoFetch.FetchAllHistoryBothDistributors(line => FirstFillStatus = line);
+            // Then GCD's back issues since 2020 (its small index comes from this
+            // repo's "gcd-data" release - see GcdDump). Offline: Repair Catalog's
+            // GCD import can be run later.
+            autoFetch.ImportFromGcd(dryRun: false, line => FirstFillStatus = "GCD back issues: " + line);
             settings = storeSettings.Load();
             settings.FirstCatalogFillDone = true;
             storeSettings.Save(settings);
@@ -114,7 +118,8 @@ public class BackgroundJobsService : BackgroundService
 
     private void RunWeeklyCheckIfDue(IAutoFetchService autoFetch)
     {
-        if (!autoFetch.IsWeeklyCheckDue()) return;
+        // Never beside 'Check everything' - it syncs as its own first step.
+        if (FullCheckService.Running || !autoFetch.IsWeeklyCheckDue()) return;
         try
         {
             autoFetch.CheckForNewIssues();

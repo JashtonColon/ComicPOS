@@ -71,6 +71,7 @@ builder.Services.AddSingleton<IEmailSettingsService, EmailSettingsService>();
 builder.Services.AddSingleton<IStoreSettingsService, StoreSettingsService>();
 builder.Services.AddSingleton<IGcdService, GcdService>();
 builder.Services.AddScoped<ComicPos.Web.Services.CurrentWorkerContext>();
+builder.Services.AddScoped<Microsoft.AspNetCore.Components.Server.Circuits.CircuitHandler, ComicPos.Web.Services.ConnectionTracker>();
 builder.Services.AddScoped<ComicPos.Web.Services.CurrentSaleContext>();
 builder.Services.AddScoped<ComicPos.Web.Services.NewBooksStatusContext>();
 
@@ -84,6 +85,7 @@ builder.Services.AddHostedService<BackgroundJobsService>();
 // time on an update restart. Data writes are already saved per step.
 builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(5));
 builder.Services.AddSingleton<UpdateService>();
+builder.Services.AddSingleton<FullCheckService>(); // 'Check everything' on Repair Catalog
 builder.Services.AddHostedService(sp => sp.GetRequiredService<UpdateService>());
 
 var app = builder.Build();
@@ -220,6 +222,16 @@ app.MapGet("/api/store-logo", async (IStoreSettingsService storeSettings) =>
     var bytes = await File.ReadAllBytesAsync(path);
     var contentType = path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? "image/png" : "image/jpeg";
     return Results.File(bytes, contentType);
+});
+
+// Browser-tab icon: the store logo, or the built-in one when no logo is set or
+// its file is gone (a saved path from an old install folder showed a blank tab).
+app.MapGet("/api/tab-icon", (IStoreSettingsService storeSettings) =>
+{
+    var path = storeSettings.Load().LogoPath;
+    return !string.IsNullOrWhiteSpace(path) && File.Exists(path)
+        ? Results.File(path, path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? "image/png" : "image/jpeg")
+        : Results.Redirect("/img/tab-icon.svg");
 });
 
 // .NET 10's Static Web Assets are served as endpoints from the

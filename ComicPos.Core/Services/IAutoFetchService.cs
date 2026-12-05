@@ -57,6 +57,9 @@ public class AutoFetchResult
     // ImportLunarDistributionRelease.
     public bool Saved = true;
 
+    // Ended early (stopped, or the network dropped) - the rest wasn't checked.
+    public bool Stopped;
+
     // The full step-by-step trace of this run (same text DebugLog writes
     // to checknow-debug.txt) - exposed here too so a caller like the web
     // app's New Books page can show it inline instead of making someone
@@ -307,7 +310,7 @@ public interface IAutoFetchService
     // processed in one run, same Test-N-button contract as
     // BackfillCoverVariantsFromPrhBookPages below. Never run
     // automatically.
-    AutoFetchResult BackfillCoversFromPrhImageCdn(Action<string>? onProgress = null, int? limit = null);
+    AutoFetchResult BackfillCoversFromPrhImageCdn(Action<string>? onProgress = null, int? limit = null, CancellationToken cancel = default);
 
     // Added 2026-11-26, same day - a DIFFERENT PRH mechanism from
     // BackfillCoversFromPrhImageCdn above, found after the store pointed
@@ -341,4 +344,9 @@ public interface IAutoFetchService
     // BackfillCoversFromPrhImageCdn above. Never run
     // automatically.
     AutoFetchResult BackfillCoverVariantsFromPrhBookPages(Action<string>? onProgress = null, int? limit = null);
+
+    // Every PRH issue's book page, for 'Check everything' (FullCheckService):
+    // skips alreadyChecked, reports each issue once its result is saved, and
+    // stops at the next issue when cancel fires (result.Stopped).
+    AutoFetchResult CheckAllPrhBookPages(Action<string>? onProgress, CancellationToken cancel, IReadOnlySet<int> alreadyChecked, Action<int> onChecked);
 }

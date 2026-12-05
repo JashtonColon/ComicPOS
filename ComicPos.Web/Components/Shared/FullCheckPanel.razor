@@ -1,0 +1,91 @@
+@* "Check everything" on Repair Catalog - see FullCheckService for the five
+   steps and why it runs app-wide instead of inside this page. *@
+@namespace ComicPos.Web.Components.Shared
+@using ComicPos.Web.Services
+@inject FullCheckService Check
+@implements IDisposable
+
+<section class="panel full-check">
+    <h2>Check everything</h2>
+    <p class="help-text">
+        The final check of every old, current and upcoming book: syncs the newest Lunar and PRH files, re-checks the
+        whole catalog against every archived Lunar week and PRH catalog (local, quick), then visits every PRH book's
+        own page for variants and real barcodes and fills in missing pictures (the slow part - hours). It keeps running
+        if you leave this page, and Stop or a Wi-Fi drop can be resumed where it left off.
+    </p>
+
+    @if (FullCheckService.Running)
+    {
+        <ol class="full-check-steps">
+            @for (var i = 0; i < FullCheckService.StepNames.Length; i++)
+            {
+                var n = i + 1;
+                <li class="@(n < Check.Step ? "done" : n == Check.Step ? "current" : "")">@FullCheckService.StepNames[i]</li>
+            }
+        </ol>
+        <div class="status-banner is-busy" role="status"><span class="spinner"></span><span>@Check.Status</span></div>
+        <button class="btn-ghost btn-sm" @onclick="Check.Stop">Stop (resume later)</button>
+    }
+    else if (_confirming)
+    {
+        <p><strong>Start the full check?</strong> It backs the database up first (step 2), only adds, links or corrects -
+           the same rules as Repair - and can take several hours. The store can be used while it runs.</p>
+        <button class="btn-primary btn-sm" @onclick="@(() => Begin(resume: false))">Yes, check everything</button>
+        <button class="btn-ghost btn-sm" @onclick="@(() => _confirming = false)">Cancel</button>
+    }
+    else
+    {
+        @if (Check.Status != null)
+        {
+            <p class="help-text">@Check.Status</p>
+        }
+        <div class="btn-row">
+            @if (Check.Unfinished is { } u)
+            {
+                <button class="btn-primary btn-sm" @onclick="@(() => Begin(resume: true))">Resume at step @u.NextStep (@FullCheckService.StepNames[u.NextStep - 1])</button>
+                <button class="btn-ghost btn-sm" @onclick="@(() => _confirming = true)">Start over</button>
+                <span class="help-text">Started @u.StartedAt.ToString("MMM d, h:mm tt")@(u.IssuesChecked > 0 ? $" - {u.IssuesChecked:N0} PRH issues already checked" : "")</span>
+            }
+            else
+            {
+                <button class="btn-primary btn-sm" @onclick="@(() => _confirming = true)"><Icon Name="sync" />Check everything</button>
+            }
+        </div>
+    }
+
+    @if (!FullCheckService.Running && Check.Summary.Count > 0)
+    {
+        <h3 style="margin-top:12px">@(Check.FinishedAt is { } f ? $"Finished {f:MMM d, h:mm tt}" : "So far")</h3>
+        <ul class="full-check-summary">
+            @foreach (var line in Check.Summary) { <li>@line</li> }
+        </ul>
+        @if (Check.LogPath != null) { <p class="help-text">Full log: @Check.LogPath</p> }
+    }
+</section>
+
+@code {
+    [Parameter] public EventCallback OnFinished { get; set; }
+
+    private bool _confirming;
+    private bool _wasRunning;
+
+    protected override void OnInitialized()
+    {
+        Check.Changed += OnChanged;
+        _wasRunning = FullCheckService.Running;
+    }
+
+    private void Begin(bool resume)
+    {
+        _confirming = false;
+        _wasRunning = Check.Start(resume);
+    }
+
+    private void OnChanged() => InvokeAsync(async () =>
+    {
+        if (_wasRunning && !FullCheckService.Running) { _wasRunning = false; await OnFinished.InvokeAsync(); }
+        StateHasChanged();
+    });
+
+    public void Dispose() => Check.Changed -= OnChanged;
+}

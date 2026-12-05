@@ -7,6 +7,7 @@
 @using ComicPos.Core.Services
 @inject IServiceScopeFactory ScopeFactory
 @inject ComicPos.Web.Services.CurrentWorkerContext Worker
+@inject ComicPos.Web.Services.FullCheckService FullCheck
 @rendermode InteractiveServer
 @implements IDisposable
 
@@ -22,6 +23,8 @@
     archived files. Something neither distributor supplies is reported, never invented.
 </p>
 
+<FullCheckPanel OnFinished="@(() => _healthPanel?.Reload())" />
+
 <CatalogHealthPanel @ref="_healthPanel" />
 
 <div style="height:12px"></div>
@@ -29,7 +32,7 @@
 
 <div class="section-head"><h2>Scan and repair</h2></div>
 <div class="toolbar">
-    <button class="btn-primary btn-sm" disabled="@_busy" @onclick="Scan">1. Scan</button>
+    <button class="btn-primary btn-sm" disabled="@(_busy || ComicPos.Web.Services.FullCheckService.Running)" @onclick="Scan">1. Scan</button>
     @if (_scan != null && !_busy && !_confirming)
     {
         <button class="btn-primary btn-sm" disabled="@(Repairable(_scan) == 0)" @onclick="@(() => _confirming = true)">2. Repair @Repairable(_scan) item(s)</button>
@@ -78,14 +81,14 @@
 
 <h2 style="margin-top:24px">Import from GCD's database (2020 to now)</h2>
 <p class="help-text">
-    Adds every barcoded issue and variant cover in the Grand Comics Database download (comics.org/download, saved in the
-    ComicPos-Data\GCD folder) that went on sale from January 2020 to today and isn't on file yet. Fills gaps only: covers
+    Adds every barcoded issue and variant cover in the Grand Comics Database (downloaded by itself from Comic POS's GitHub
+    release, about 3 MB; a newer comics.org/download SQLite file in the data folder's GCD folder is used instead) that went on sale from January 2020 to today and isn't on file yet. Fills gaps only: covers
     already on file are left alone, and issues on file only get an empty release date, writer or artist filled in.
     GCD covers show as unverified until a Lunar or PRH file lists them. Cover images come from PRH when it has them.
     GCD data is CC BY-SA: credit "Grand Comics Database" if any of it is shared outside the store.
 </p>
 <div class="toolbar">
-    <button class="btn-primary btn-sm" disabled="@_busy" @onclick="GcdPreview">1. Preview GCD import</button>
+    <button class="btn-primary btn-sm" disabled="@(_busy || ComicPos.Web.Services.FullCheckService.Running)" @onclick="GcdPreview">1. Preview GCD import</button>
     @if (_gcdPreview != null && !_busy && !_gcdConfirming)
     {
         <button class="btn-primary btn-sm" @onclick="@(() => _gcdConfirming = true)">2. Import</button>
@@ -214,5 +217,16 @@
         return run(scope.ServiceProvider.GetRequiredService<IAutoFetchService>());
     }
 
-    public void Dispose() { _cts?.Cancel(); Worker.SetBusy(this, false); }
+    // Redraw when "Check everything" starts or stops, so this page's own
+    // buttons switch off/on with it (they only read FullCheckService.Running).
+    private bool _checkWasRunning;
+    protected override void OnInitialized() => FullCheck.Changed += OnFullCheckChanged;
+    private void OnFullCheckChanged()
+    {
+        if (ComicPos.Web.Services.FullCheckService.Running == _checkWasRunning) return;
+        _checkWasRunning = !_checkWasRunning;
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() { _cts?.Cancel(); Worker.SetBusy(this, false); FullCheck.Changed -= OnFullCheckChanged; }
 }

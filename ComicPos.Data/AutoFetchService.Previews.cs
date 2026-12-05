@@ -421,7 +421,7 @@ public partial class AutoFetchService
         trace.AppendLine(new string('-', 60));
         found = 0;
         var gcd = GcdDump.Load(null);
-        if (gcd == null) { trace.AppendLine("No GCD database downloaded - skipped."); return trace.ToString(); }
+        if (gcd == null) { trace.AppendLine($"No GCD data found in {GcdDump.Folder} - skipped."); return trace.ToString(); }
         static int Months(DateOnly a, DateOnly b) => (b.Year - a.Year) * 12 + b.Month - a.Month;
 
         var wrong = _db.Issues.Include(i => i.Series).Include(i => i.Covers)

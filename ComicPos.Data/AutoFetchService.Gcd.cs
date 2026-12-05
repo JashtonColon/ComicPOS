@@ -35,7 +35,7 @@ public partial class AutoFetchService
         var rows = GcdDump.ReadIssuesSince(GcdImportFrom, onProgress);
         if (rows == null)
         {
-            result.Errors.Add($"No GCD database found in {GcdDump.Folder} - download it from comics.org/download (SQLite) and unzip it there.");
+            result.Errors.Add($"No GCD data in {GcdDump.Folder}, and it couldn't be downloaded from Comic POS's GitHub release (offline?) - try again later, or put comics.org/download's SQLite file there.");
             return Finish(result, trace, dryRun);
         }
         if (!dryRun)

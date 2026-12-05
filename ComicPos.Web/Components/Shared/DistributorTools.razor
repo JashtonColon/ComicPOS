@@ -30,7 +30,7 @@
                              used to sit here are gone (their services are no longer called
                              by any workflow); Check Now is now the archive-first Lunar + PRH
                              sync, the same one the weekly automatic check runs. -->
-                <button class="btn-primary btn-sm" disabled="@_checking" @onclick="RunCheckForNewIssues" title="Lunar's recent and upcoming weeks plus every PRH catalog. Files already archived for past periods are reused, never downloaded again; current/future ones are downloaded and only re-imported if their contents changed.">Sync Lunar &amp; PRH</button>
+                <button class="btn-primary btn-sm" disabled="@Busy" @onclick="RunCheckForNewIssues" title="Lunar's recent and upcoming weeks plus every PRH catalog. Files already archived for past periods are reused, never downloaded again; current/future ones are downloaded and only re-imported if their contents changed.">Sync Lunar &amp; PRH</button>
                 <!-- Added 2026-11-27 - the store's own "one button that gets
                              both [Lunar and PRH], all the way back to when they first
                              started doing solicits" request. Chains BackfillAllLunarHistory
@@ -44,7 +44,7 @@
                              longest-running button on this page - potentially hours, not
                              minutes - so the confirm() below says so plainly. Only ever
                              adds/updates inventory; nothing is deleted. -->
-                <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunFetchAllHistoryBothDistributors" title="Runs Backfill All Lunar History, then Fetch All Available PRH Catalogs, then retries any PRH cover-variant checks that did not finish (e.g. a Wi-Fi drop), one after another, as one combined operation - everything both distributors have, back to the start of each one's own available history. Can take a long time (potentially hours). Only ever adds/updates inventory; nothing is deleted.">Fetch Everything (Lunar + PRH, Full History)</button>
+                <button class="btn-ghost btn-sm" disabled="@Busy" @onclick="RunFetchAllHistoryBothDistributors" title="Runs Backfill All Lunar History, then Fetch All Available PRH Catalogs, then retries any PRH cover-variant checks that did not finish (e.g. a Wi-Fi drop), one after another, as one combined operation - everything both distributors have, back to the start of each one's own available history. Can take a long time (potentially hours). Only ever adds/updates inventory; nothing is deleted.">Fetch Everything (Lunar + PRH, Full History)</button>
                 <a class="btn-primary btn-sm" href="/repair-catalog" title="Scan the catalog against the archived Lunar/PRH files, preview what's wrong with real counts, then repair it.">Repair Catalog</a>
             </div>
         </div>
@@ -62,7 +62,7 @@
                              file-input control. -->
                 <label class="btn-primary btn-sm" style="cursor:pointer" title="Reads a Lunar Distribution weekly release .xlsx file directly - real UPC, price, publisher, FOC date, street date, and even the cover photo for every row, with nothing to scrape or rate-limit against. Pick the file your distributor sends you each week.">
             Import Lunar Release (.xlsx)
-            <InputFile OnChange="OnLunarFileSelected" accept=".xlsx" style="display:none" disabled="@_checking" />
+            <InputFile OnChange="OnLunarFileSelected" accept=".xlsx" style="display:none" disabled="@Busy" />
         </label>
                 <!-- Added 2026-11-24 - downloads this week's release file AND the
                              current FOC file straight from lunardistribution.com itself
@@ -71,7 +71,7 @@
                              download+upload step at all. The button above still exists
                              for whenever the site's layout changes and this breaks, or
                              for a file received some other way (e.g. emailed directly). -->
-                <button class="btn-primary btn-sm" disabled="@_checking" @onclick="RunLunarWebsiteFetch" title="Downloads this week's release file AND the current FOC file directly from lunardistribution.com - no file to save or upload yourself. Reads the same two dates the site's own 'Product Data File' buttons use right now.">Fetch Lunar Release (auto)</button>
+                <button class="btn-primary btn-sm" disabled="@Busy" @onclick="RunLunarWebsiteFetch" title="Downloads this week's release file AND the current FOC file directly from lunardistribution.com - no file to save or upload yourself. Reads the same two dates the site's own 'Product Data File' buttons use right now.">Fetch Lunar Release (auto)</button>
                 <!-- Added 2026-11-24, same night - the store asked for Lunar
                              history "as far back as it goes... then as far into the
                              future as possible", not just the one current week Fetch
@@ -83,7 +83,7 @@
                              merge/delete buttons above (though this one only ever adds
                              data - it never deletes or changes anything already in
                              inventory). -->
-                <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunBackfillAllLunarHistory" title="Walks lunardistribution.com's own date-nav as far back and as far forward as it goes, downloading and importing every week that has real data - roughly a year or more of history both directions. Can take several minutes; only ever adds/updates inventory, never deletes anything.">Backfill All Lunar History</button>
+                <button class="btn-ghost btn-sm" disabled="@Busy" @onclick="RunBackfillAllLunarHistory" title="Walks lunardistribution.com's own date-nav as far back and as far forward as it goes, downloading and importing every week that has real data - roughly a year or more of history both directions. Can take several minutes; only ever adds/updates inventory, never deletes anything.">Backfill All Lunar History</button>
                 <!-- Added 2026-11-24 after the real backfill run above left some
                              Lunar covers with no real UPC (see AutoFetchService.
                              AddMissingCoverVariants - that bug is fixed now, but existing
@@ -93,7 +93,7 @@
                              Lunar covers that fell back to a generated barcode, never one
                              that already got a real UPC. Confirm-gated, same as the
                              Darkness/Zatanna cleanup above. -->
-                <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunDeleteLunarPlaceholderCovers" title="Deletes any Lunar-imported cover that never got a real UPC (still shows a generated 'LUN-' barcode) - the ones left broken before today's enrichment fix. A Lunar cover that already has a real UPC is left alone. Also removes any issue/series that ends up with nothing left on it. Asks for confirmation first; not reversible from inside the app.">Delete Lunar Placeholders</button>
+                <button class="btn-ghost btn-sm" disabled="@Busy" @onclick="RunDeleteLunarPlaceholderCovers" title="Deletes any Lunar-imported cover that never got a real UPC (still shows a generated 'LUN-' barcode) - the ones left broken before today's enrichment fix. A Lunar cover that already has a real UPC is left alone. Also removes any issue/series that ends up with nothing left on it. Asks for confirmation first; not reversible from inside the app.">Delete Lunar Placeholders</button>
             </div>
         </div>
         <div class="tools-group">
@@ -114,7 +114,7 @@
                              InputFile-under-a-label styling as the Lunar button above. -->
                 <label class="btn-primary btn-sm" style="cursor:pointer" title="Reads PRH's Comics Retail solicitation spreadsheet directly - ISBN/UPC, price, publisher, FOC date, and on-sale date for every title, covering PRH's full Direct Market distribution list (Marvel, DC, Dark Horse, IDW, Oni Press, Kodansha, and many more), not just PRH's own imprints. No cover photos in this file - those get filled in by Comic Vine auto-linking afterward.">
             Import PRH Catalog (.xlsx)
-            <InputFile OnChange="OnPrhCatalogFileSelected" accept=".xlsx" style="display:none" disabled="@_checking" />
+            <InputFile OnChange="OnPrhCatalogFileSelected" accept=".xlsx" style="display:none" disabled="@Busy" />
         </label>
                 <!-- Added 2026-11-25/26 - downloads the catalog straight from
                              prhcomics.com itself instead of needing the file saved and
@@ -133,8 +133,8 @@
                              button above still exists for whenever prhcomics.com's
                              layout changes and this breaks, or for a file received some
                              other way. -->
-                <input type="text" class="form-control form-control-sm" style="width:96px" aria-label="PRH catalog code" @bind="_prhCatalogCode" disabled="@_checking" title="PRH catalog code, YYYY-MM (e.g. 2026-12)" />
-                <button class="btn-primary btn-sm" disabled="@_checking" @onclick="RunPrhWebsiteFetch" title="Downloads the Comics Retail catalog for the code above directly from prhcomics.com - no file to save or upload yourself.">Fetch PRH Catalog (auto)</button>
+                <input type="text" class="form-control form-control-sm" style="width:96px" aria-label="PRH catalog code" @bind="_prhCatalogCode" disabled="@Busy" title="PRH catalog code, YYYY-MM (e.g. 2026-12)" />
+                <button class="btn-primary btn-sm" disabled="@Busy" @onclick="RunPrhWebsiteFetch" title="Downloads the Comics Retail catalog for the code above directly from prhcomics.com - no file to save or upload yourself.">Fetch PRH Catalog (auto)</button>
                 <!-- Added 2026-11-26 - the store asked for every available month,
                              not just one at a time. Discovers every catalog code
                              prhcomics.com's own public archive currently lists (confirmed
@@ -144,7 +144,7 @@
                              same reason (a lot of requests, takes a while), and also only
                              ever adds/updates inventory, never deletes. See
                              AutoFetchService.FetchAllAvailablePrhCatalogsFromWebsite. -->
-                <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunFetchAllPrhCatalogs" title="Finds and downloads EVERY catalog prhcomics.com's own archive currently lists (2021 through now, 60+ months) instead of just the one code above. Can take a long time; only ever adds/updates inventory, never deletes anything.">Fetch All Available PRH Catalogs</button>
+                <button class="btn-ghost btn-sm" disabled="@Busy" @onclick="RunFetchAllPrhCatalogs" title="Finds and downloads EVERY catalog prhcomics.com's own archive currently lists (2021 through now, 60+ months) instead of just the one code above. Can take a long time; only ever adds/updates inventory, never deletes anything.">Fetch All Available PRH Catalogs</button>
                 <!-- Added 2026-11-24 - fixes persistent pixelation on covers that
                              were already saved before ComicVineService was fixed to prefer
                              Comic Vine's larger "super_url" image (every cover before today
@@ -162,8 +162,8 @@
                              67-catalog PRH fetch just added) by looking its own barcode up
                              directly against PRH's public cover-image service - no Comic
                              Vine match needed at all, since the barcode IS the lookup key. -->
-                <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunBackfillPrhCovers" title="Looks up every cover with nothing on file yet whose barcode is a real ISBN-13 or a full UPC+addon - PRH's own catalog-wide barcode shapes - directly against PRH's own public cover-image service. No Comic Vine match needed; a barcode with nothing on file there is just left blank.">Backfill PRH/ISBN Covers</button>
-                <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunBackfillPrhCoversTest" title="Same as Backfill PRH/ISBN Covers, but stops after 5 covers - use this first to confirm it's finding the right images before running it against everything.">Backfill PRH/ISBN Covers (Test 5)</button>
+                <button class="btn-ghost btn-sm" disabled="@Busy" @onclick="RunBackfillPrhCovers" title="Looks up every cover with nothing on file yet whose barcode is a real ISBN-13 or a full UPC+addon - PRH's own catalog-wide barcode shapes - directly against PRH's own public cover-image service. No Comic Vine match needed; a barcode with nothing on file there is just left blank.">Backfill PRH/ISBN Covers</button>
+                <button class="btn-ghost btn-sm" disabled="@Busy" @onclick="RunBackfillPrhCoversTest" title="Same as Backfill PRH/ISBN Covers, but stops after 5 covers - use this first to confirm it's finding the right images before running it against everything.">Backfill PRH/ISBN Covers (Test 5)</button>
                 <!-- Added 2026-11-26 - see AutoFetchService.
                              BackfillCoverVariantsFromPrhBookPages's own doc comment.
                              Different from the two PRH buttons above: those only ever
@@ -175,8 +175,8 @@
                              prhcomics.com product page, and gives each one its own real,
                              distinct barcode (not Bug #16's derived "{barcode}#{letter}"
                              placeholder). -->
-                <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunBackfillPrhCoverVariants" title="Visits each issue's own prhcomics.com product page (using whichever cover's barcode is already on file) and reads its 'Additional covers' section - adds a real Cover row, with its own real barcode, for any sibling cover this app doesn't have on file yet, and upgrades a derived/placeholder barcode to the real one where it finds a match. An issue with nothing more listed there is left untouched.">Backfill PRH Cover Variants</button>
-                <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunBackfillPrhCoverVariantsTest" title="Same as Backfill PRH Cover Variants, but stops after 5 issues - use this first to confirm it's finding real variants before running it against everything.">Backfill PRH Cover Variants (Test 5)</button>
+                <button class="btn-ghost btn-sm" disabled="@Busy" @onclick="RunBackfillPrhCoverVariants" title="Visits each issue's own prhcomics.com product page (using whichever cover's barcode is already on file) and reads its 'Additional covers' section - adds a real Cover row, with its own real barcode, for any sibling cover this app doesn't have on file yet, and upgrades a derived/placeholder barcode to the real one where it finds a match. An issue with nothing more listed there is left untouched.">Backfill PRH Cover Variants</button>
+                <button class="btn-ghost btn-sm" disabled="@Busy" @onclick="RunBackfillPrhCoverVariantsTest" title="Same as Backfill PRH Cover Variants, but stops after 5 issues - use this first to confirm it's finding real variants before running it against everything.">Backfill PRH Cover Variants (Test 5)</button>
             </div>
         </div>
         <div class="tools-group">
@@ -189,11 +189,11 @@
                              and "Name (2024)" rows). Find is read-only; Merge actually
                              changes the database, so it's gated behind a JS confirm()
                              and meant to be run only after checking Find's own output. -->
-                <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunFindDuplicateSeries" title="Read-only - lists any series that look like they got split into two rows (e.g. by the 2026-11-24 Lunar '(YYYY)' title-parsing bug), with issue counts for each, so you can see what's there before merging anything.">Find Duplicate Series</button>
-                <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunMergeDuplicateSeries" title="Actually merges whatever Find Duplicate Series turns up - combines issues/covers onto whichever row looks most established and deletes the now-empty duplicate. Asks for confirmation first; not reversible from inside the app, so run Find Duplicate Series first and check its output.">Merge Duplicate Series</button>
-                <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunRepairCatalogData" title="Finds and fixes catalog data older imports got wrong: one-shots split into one series per cover, facsimiles filed under the current volume, Lunar trades that duplicate a PRH one, and a variant or reprint sitting in the Cover A slot. Shows what it found first and asks before changing anything.">Repair Catalog Data</button>
-                <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunReconcileWithSources" title="Compares every saved Lunar weekly file and PRH catalog (kept automatically by each import) against the catalog: rows missing, filed under the wrong issue number, or dated later than the original printing shipped. Shows the report first, then asks before re-importing just the files with problems.">Reconcile With Sources</button>
-                <button class="btn-ghost btn-sm" disabled="@_checking" @onclick="RunGapReport" title="Read-only: lists series with holes in their issue numbering (e.g. on file as #23-#35, missing #1-#22).">Issue-Number Gaps</button>
+                <button class="btn-ghost btn-sm" disabled="@Busy" @onclick="RunFindDuplicateSeries" title="Read-only - lists any series that look like they got split into two rows (e.g. by the 2026-11-24 Lunar '(YYYY)' title-parsing bug), with issue counts for each, so you can see what's there before merging anything.">Find Duplicate Series</button>
+                <button class="btn-ghost btn-sm" disabled="@Busy" @onclick="RunMergeDuplicateSeries" title="Actually merges whatever Find Duplicate Series turns up - combines issues/covers onto whichever row looks most established and deletes the now-empty duplicate. Asks for confirmation first; not reversible from inside the app, so run Find Duplicate Series first and check its output.">Merge Duplicate Series</button>
+                <button class="btn-ghost btn-sm" disabled="@Busy" @onclick="RunRepairCatalogData" title="Finds and fixes catalog data older imports got wrong: one-shots split into one series per cover, facsimiles filed under the current volume, Lunar trades that duplicate a PRH one, and a variant or reprint sitting in the Cover A slot. Shows what it found first and asks before changing anything.">Repair Catalog Data</button>
+                <button class="btn-ghost btn-sm" disabled="@Busy" @onclick="RunReconcileWithSources" title="Compares every saved Lunar weekly file and PRH catalog (kept automatically by each import) against the catalog: rows missing, filed under the wrong issue number, or dated later than the original printing shipped. Shows the report first, then asks before re-importing just the files with problems.">Reconcile With Sources</button>
+                <button class="btn-ghost btn-sm" disabled="@Busy" @onclick="RunGapReport" title="Read-only: lists series with holes in their issue numbering (e.g. on file as #23-#35, missing #1-#22).">Issue-Number Gaps</button>
             </div>
         </div>
     </div>
@@ -248,6 +248,8 @@
     // Also tells the idle redirect not to leave mid-fetch (CurrentWorkerContext.SetBusy).
     private bool _checking { get => _checkingValue; set { _checkingValue = value; Worker.SetBusy(this, value); } }
     private bool _checkingValue;
+    // Buttons also stay off while 'Check everything' runs (FullCheckService).
+    private bool Busy => _checking || ComicPos.Web.Services.FullCheckService.Running;
     public void Dispose() => Worker.SetBusy(this, false);
 
     // Defaults to NEXT month's code ("YYYY-MM") since that's normally
@@ -808,7 +810,8 @@
         var folder = AutoFetch.ArchiveSourcesFolder;
         try
         {
-            if (!Directory.Exists(folder) || Directory.GetFiles(folder, "*.xlsx").Length == 0)
+            // Files sit in Lunar/<year>/ and PRH/<year>/ subfolders since the 2026-12-01 archive layout.
+            if (!Directory.Exists(folder) || !Directory.EnumerateFiles(folder, "*.xlsx", SearchOption.AllDirectories).Any())
             {
                 _resultMessage = "No saved source files yet - they're kept from now on by every Lunar/PRH fetch (run a backfill to collect history).";
                 return;
@@ -1161,26 +1164,15 @@
         await RefreshGrid(reload: true);
     }
 
-    // Second fallback, added 2026-11-24 with both Metron (IP/Cloudflare
-    // blocked) and LOCG (Cloudflare now actively rejecting the manual
-    // click too - see metron-integration-notes.md) down at the same
-    // time. This calls the ORIGINAL AutoFetchService.CheckForNewIssues() -
-    // ComicList + Extended Forecast + Comicade FOC + Comic Vine new-#1
-    // discovery, the four-source pipeline that ran this app before
-    // Metron existed. Still fully wired up and working, just demoted to
-    // "not the default" once Metron became primary - nothing new had to
-    // be built here, just a button pointing at code that was already
-    // there. No onProgress parameter on this one (unlike the Metron/LOCG
-    // methods) - every source it calls is a plain HTTP/REST request, so
-    // a full run is seconds, not hours, and doesn't need a live status
-    // line to avoid looking hung.
+    // "Sync Lunar & PRH": AutoFetchService.CheckForNewIssues - Lunar's recent
+    // and upcoming weeks plus every PRH catalog (archived past files reused).
     private async Task RunCheckForNewIssues()
     {
         if (_checking) return;
         _checking = true;
         _resultMessage = null;
         _resultTrace = null;
-        _status = "Checking ComicList, Extended Forecast, Comicade FOC, and Comic Vine (no Metron, no LOCG, no Cloudflare)...";
+        _status = "Syncing Lunar & PRH...";
 
         AutoFetchResult? result = null;
         Exception? error = null;
