@@ -2005,7 +2005,7 @@ public partial class AutoFetchService : IAutoFetchService
         if (n0 > 0) result.Added.Add($"{n0} duplicate cover letter(s)");
         if (n1 > 0) result.Added.Add($"{n1} variant-named series");
         if (n2 > 0) result.Added.Add($"{n2} facsimile cover(s) / leftover series");
-        if (n3b > 0) result.Added.Add($"{n3b} comic(s) with their trade filed as a cover");
+        if (n3b > 0) result.Added.Add($"{n3b} trade(s) moved out of a comic series");
         if (n3 > 0) result.Added.Add($"{n3} Lunar trade(s) duplicated by PRH");
         if (n4a > 0) result.Added.Add($"{n4a} cover(s) with a variant name in the letter slot");
         if (n4b > 0) result.Added.Add($"{n4b} incentive cover label(s) restored");

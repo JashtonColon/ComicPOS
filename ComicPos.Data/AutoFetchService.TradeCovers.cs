@@ -41,12 +41,38 @@ public partial class AutoFetchService
         trace.AppendLine(new string('-', 60));
         var allSeries = _db.AllSeries.Include(s => s.Issues).ThenInclude(i => i.Covers).ToList();
         var hit = allSeries.SelectMany(s => s.Issues).Where(i => i.Covers.Any(IsComicCover) && i.Covers.Any(IsPrhBook)).ToList();
-        found = hit.Count;
-        if (hit.Count == 0) { trace.AppendLine("Nothing to repair."); return trace.ToString(); }
+        // The same book filed as an issue of its own: imported before the comics, so
+        // the import's rule had no run to see (Titan's "Conan the Barbarian" #1 was a
+        // 2023 novel, 2026-12-05).
+        var alone = allSeries.Where(s => s.Issues.Any(i => i.Covers.Any(IsComicCover)))
+            .SelectMany(s => s.Issues).Where(i => i.Covers.Count > 0 && i.Covers.All(IsPrhBook)).ToList();
+        found = hit.Count + alone.Count;
+        if (found == 0) { trace.AppendLine("Nothing to repair."); return trace.ToString(); }
 
         var prh = PrhRowsByUpc();
         var byName = allSeries.GroupBy(s => SeriesNameKey.Normalize(s.Name), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.OrderBy(s => s.Id).First(), StringComparer.OrdinalIgnoreCase);
+        Series TradeSeries(Issue issue, string name, DateOnly? release)
+        {
+            var key = SeriesNameKey.Normalize(name);
+            if (!byName.TryGetValue(key, out var series))
+            {
+                series = new Series { Name = name, StartYear = (release ?? issue.ReleaseDate)?.Year ?? issue.Series.StartYear, CollectsSeriesId = issue.SeriesId };
+                _db.AllSeries.Add(series);
+                byName[key] = series;
+            }
+            return series;
+        }
+        foreach (var issue in alone)
+        {
+            var book = issue.Covers.First();
+            var (format, release) = prh.GetValueOrDefault(book.SourceRowKey ?? book.Barcode);
+            var name = TradeSeriesName(issue.Series.Name, format ?? issue.Format);
+            trace.AppendLine($"  {issue.Series.Name} ({issue.Series.StartYear}) #{issue.IssueNumber:0.##} is a book ({book.Barcode}, {book.Price:C}) -> {name}");
+            if (dryRun) continue;
+            issue.Type = IssueType.CollectedEdition;
+            MoveOrMerge(issue, TradeSeries(issue, name, release));
+        }
         foreach (var issue in hit)
         {
             foreach (var book in issue.Covers.Where(IsPrhBook).ToList())
@@ -56,13 +82,7 @@ public partial class AutoFetchService
                 trace.AppendLine($"  {issue.Series.Name} ({issue.Series.StartYear}) #{issue.IssueNumber:0.##} cover {book.CoverLetter} ({book.Barcode}, {book.Price:C}) -> {name}");
                 if (dryRun) continue;
 
-                var key = SeriesNameKey.Normalize(name);
-                if (!byName.TryGetValue(key, out var series))
-                {
-                    series = new Series { Name = name, StartYear = (release ?? issue.ReleaseDate)?.Year ?? issue.Series.StartYear, CollectsSeriesId = issue.SeriesId };
-                    _db.AllSeries.Add(series);
-                    byName[key] = series;
-                }
+                var series = TradeSeries(issue, name, release);
                 var trade = series.Issues.FirstOrDefault(i => Math.Abs(i.IssueNumber - issue.IssueNumber) < 0.01f);
                 if (trade == null)
                 {
@@ -89,7 +109,7 @@ public partial class AutoFetchService
             }
         }
         if (!dryRun) _db.SaveChanges();
-        trace.AppendLine($"{found} comic(s) {(dryRun ? "would get" : "got")} their trade moved to its own TP/HC series.");
+        trace.AppendLine($"{found} trade(s) {(dryRun ? "to move" : "moved")} out of a comic series to its own TP/HC series.");
         return trace.ToString();
     }
 }
