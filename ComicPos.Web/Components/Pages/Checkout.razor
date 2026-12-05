@@ -107,14 +107,35 @@
                 <div class="totals-row grand"><span>Amount Due</span><span>@_amountDue.ToString("C")</span></div>
             }
 
-            <div class="form-row" style="margin-top:10px">
-                <label>Cash Tendered:</label>
-                <input type="text" value="@_cashTendered" @oninput="OnCashTenderedInput" />
-            </div>
-            <div class="totals-row">
-                <span>Change Due</span>
-                <span style="@(_change < 0 ? "color:var(--danger)" : "")">@_changeDisplay</span>
-            </div>
+            @if (_amountDue > 0)
+            {
+                @* How it's paid (2026-12-04): End of Day counts the drawer against the cash sales. *@
+                <div class="segmented" role="group" aria-label="Payment" style="margin-top:10px">
+                    @foreach (var m in new[] { "Cash", "Card", "Split" })
+                    {
+                        <button type="button" class="@(PayMethod == m ? "active" : "")" @onclick="@(() => _payPick = m)">@m</button>
+                    }
+                </div>
+                @* Shown until Card is clicked: typing cash here is what makes it a cash sale. *@
+                @if (_payPick != "Card")
+                {
+                    <div class="form-row" style="margin-top:10px">
+                        <label>@(PayMethod == "Split" ? "Cash part:" : "Cash Tendered:")</label>
+                        <input type="text" value="@_cashTendered" @oninput="OnCashTenderedInput" />
+                    </div>
+                }
+                @if (PayMethod == "Cash")
+                {
+                    <div class="totals-row">
+                        <span>Change Due</span>
+                        <span style="@(_change < 0 ? "color:var(--danger)" : "")">@_changeDisplay</span>
+                    </div>
+                }
+                else if (PayMethod == "Split")
+                {
+                    <div class="totals-row"><span>On card</span><span>@((_amountDue - Tendered).ToString("C"))</span></div>
+                }
+            }
 
             @if (_completeError != null)
             {
@@ -267,6 +288,12 @@
         _amountDue = _total - _sale.StoreCreditUsed;
         UpdateChangeDue();
     }
+
+    // Picked with the Cash/Card/Split buttons; until then, Cash when a cash
+    // amount is typed and Card when not. "Store credit" when credit covers it all.
+    private string? _payPick;
+    private string PayMethod => _amountDue <= 0 ? "Store credit" : _payPick ?? (_cashTendered.Trim().Length > 0 ? "Cash" : "Card");
+    private decimal Tendered => decimal.TryParse(_cashTendered, out var t) ? t : 0;
 
     private void UpdateChangeDue()
     {
@@ -464,6 +491,16 @@
             _completeError = "Scan at least one item first.";
             return;
         }
+        if (PayMethod == "Cash" && _cashTendered.Trim().Length > 0 && Tendered < _amountDue)
+        {
+            _completeError = $"Cash tendered is less than the {_amountDue:C} due.";
+            return;
+        }
+        if (PayMethod == "Split" && (Tendered <= 0 || Tendered >= _amountDue))
+        {
+            _completeError = $"For a split, type the cash part: more than $0 and less than {_amountDue:C}.";
+            return;
+        }
 
         var warnings = CheckoutService.GetLowStockWarnings(_sale);
         if (warnings.Count > 0)
@@ -492,8 +529,13 @@
         var total = subtotal + tax;
         var storeCreditUsed = completingSale.StoreCreditUsed;
         var amountDue = total - storeCreditUsed;
-        decimal.TryParse(_cashTendered, out var tendered);
-        var change = tendered - amountDue;
+        var method = PayMethod;
+        var tendered = method == "Card" ? 0 : Tendered;
+        var change = method == "Cash" ? tendered - amountDue : 0;
+        completingSale.PaymentMethod = method;
+        completingSale.Tax = Math.Round(tax, 2);
+        // What stays in the drawer: all of a cash sale (change went back out), the cash part of a split.
+        completingSale.CashAmount = method switch { "Cash" => Math.Round(amountDue, 2), "Split" => tendered, _ => 0 };
         var customerNameForReceipt = _selectedCustomerName;
         var servedByForReceipt = CurrentWorker.Current?.Name;
 
@@ -529,7 +571,7 @@
             _completeError = $"Couldn't complete the sale: {ex.Message}";
             return;
         }
-        var receiptBody = BuildReceipt(completingSale, customerNameForReceipt, servedByForReceipt, subtotal, tax, total, storeCreditUsed, amountDue, tendered, change);
+        var receiptBody = BuildReceipt(completingSale, customerNameForReceipt, servedByForReceipt, subtotal, tax, total, storeCreditUsed, amountDue, tendered, change, method);
 
         _sale = CheckoutService.StartSale();
         SaleContext.Clear();
@@ -539,6 +581,7 @@
         _customerSearch = "";
         _customerResults = new List<Customer>();
         _cashTendered = "";
+        _payPick = null;
         _storeCreditBalance = 0;
         _storeCreditToApplyInput = "";
         _storeCreditError = null;
@@ -561,7 +604,7 @@
     // "Served By" comes from CurrentWorker.Current (set at worker login) -
     // left off the receipt entirely when nobody's logged in rather than
     // showing a blank/faked row.
-    private static string BuildReceipt(Sale sale, string? customerName, string? servedBy, decimal subtotal, decimal tax, decimal total, decimal storeCreditUsed, decimal amountDue, decimal tendered, decimal change)
+    private static string BuildReceipt(Sale sale, string? customerName, string? servedBy, decimal subtotal, decimal tax, decimal total, decimal storeCreditUsed, decimal amountDue, decimal tendered, decimal change, string method)
     {
         var sb = new StringBuilder();
 
@@ -606,7 +649,14 @@
             sb.Append($"<div class=\"receipt-totals-row receipt-grand\"><span>Amount Due</span><span>{amountDue:C}</span></div>");
         }
 
-        if (tendered > 0)
+        if (method == "Split")
+        {
+            sb.Append($"<div class=\"receipt-totals-row\"><span>Paid in cash</span><span>{tendered:C}</span></div>");
+            sb.Append($"<div class=\"receipt-totals-row\"><span>Paid by card</span><span>{amountDue - tendered:C}</span></div>");
+        }
+        else if (method == "Card")
+            sb.Append($"<div class=\"receipt-totals-row\"><span>Paid by card</span><span>{amountDue:C}</span></div>");
+        else if (tendered > 0)
         {
             sb.Append($"<div class=\"receipt-totals-row\"><span>Cash Tendered</span><span>{tendered:C}</span></div>");
             sb.Append($"<div class=\"receipt-totals-row\"><span>Change</span><span>{change:C}</span></div>");

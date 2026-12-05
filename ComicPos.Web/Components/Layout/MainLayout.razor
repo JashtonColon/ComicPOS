@@ -32,6 +32,8 @@
             @NavItem("customers", "users", "Customers & Pulls")
             @NavItem("inventory", "package", "Inventory")
             @NavItem("history", "receipt", "Sales History")
+            @NavItem("sales-reports", "chart", "Sales Reports")
+            @NavItem("end-of-day", "clock", "End of Day")
         </div>
 
         <div class="pos-nav-group">
@@ -142,7 +144,7 @@
     // before it can even be looked at.
     private static readonly HashSet<string> GatedRoutes = new(StringComparer.OrdinalIgnoreCase)
     {
-        "checkout", "history", "customers", "inventory", "foc-report", "settings"
+        "checkout", "history", "sales-reports", "end-of-day", "customers", "inventory", "foc-report", "settings"
     };
 
     private bool ShowGate => GatedRoutes.Contains(CurrentRelativePath())

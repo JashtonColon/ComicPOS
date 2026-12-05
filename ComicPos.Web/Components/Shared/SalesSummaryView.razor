@@ -1,0 +1,72 @@
+@* The numbers End of Day and Sales Reports share (2026-12-04), so both pages
+   always read the same. Data comes from SalesReportService.Summarize. *@
+@using ComicPos.Data
+
+<div class="stat-row">
+    <div class="stat-card"><div class="stat-label">Revenue</div><div class="stat-value">@S.Revenue.ToString("C")</div></div>
+    <div class="stat-card"><div class="stat-label">Sales</div><div class="stat-value">@S.Sales</div></div>
+    <div class="stat-card"><div class="stat-label">Items</div><div class="stat-value">@S.Items</div>
+        <div class="panel-sub" style="margin:0">@S.Singles single issues · @S.Trades trades</div></div>
+    <div class="stat-card"><div class="stat-label">Avg sale</div><div class="stat-value">@((S.Sales == 0 ? 0 : S.Revenue / S.Sales).ToString("C"))</div></div>
+</div>
+
+<div class="panel-row">
+    <section class="panel">
+        <h2>Money in <span class="panel-sub">revenue + tax</span></h2>
+        <table class="pos-table">
+            <tbody>
+                <tr><td>Cash</td><td class="num">@S.Cash.ToString("C")</td></tr>
+                <tr><td>Card</td><td class="num">@S.Card.ToString("C")</td></tr>
+                @if (S.NotRecorded != 0)
+                {
+                    <tr><td>Not recorded <span class="panel-sub">sales from before payment was saved; tax not included</span></td><td class="num">@S.NotRecorded.ToString("C")</td></tr>
+                }
+                <tr><td><b>Collected</b></td><td class="num"><b>@S.Collected.ToString("C")</b></td></tr>
+                <tr><td>Store credit used</td><td class="num">@S.StoreCredit.ToString("C")</td></tr>
+                <tr><td>Tax charged</td><td class="num">@S.Tax.ToString("C")</td></tr>
+                <tr><td>Voided sales</td><td class="num">@S.Voided (@S.VoidedRevenue.ToString("C"))</td></tr>
+            </tbody>
+        </table>
+    </section>
+    @if (ShowPeriods)
+    {
+        <section class="panel">
+            <h2>By @PeriodName</h2>
+            @Table(S.ByPeriod, PeriodName)
+        </section>
+    }
+</div>
+
+<div class="panel-row" style="margin-top:16px">
+    <section class="panel">
+        <h2>By publisher</h2>
+        @Table(S.ByPublisher, "Publisher")
+    </section>
+    <section class="panel">
+        <h2>Top series <span class="panel-sub">by revenue</span></h2>
+        @Table(S.TopSeries, "Series")
+    </section>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public SalesReportService.Summary S { get; set; } = null!;
+    [Parameter] public bool ShowPeriods { get; set; }
+    [Parameter] public string PeriodName { get; set; } = "day";
+
+    private static RenderFragment Table(List<SalesReportService.Row> rows, string first) => __builder =>
+    {
+        <table class="pos-table">
+            <thead><tr><th>@(char.ToUpperInvariant(first[0]) + first[1..])</th><th class="num">Sales</th><th class="num">Items</th><th class="num">Revenue</th></tr></thead>
+            <tbody>
+                @foreach (var r in rows)
+                {
+                    <tr><td>@r.Label</td><td class="num">@r.Sales</td><td class="num">@r.Items</td><td class="num">@r.Revenue.ToString("C")</td></tr>
+                }
+                @if (rows.Count == 0)
+                {
+                    <tr><td colspan="4" class="pos-table-empty">No sales.</td></tr>
+                }
+            </tbody>
+        </table>
+    };
+}

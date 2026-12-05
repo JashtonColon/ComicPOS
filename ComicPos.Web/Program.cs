@@ -68,6 +68,7 @@ builder.Services.AddScoped<IPullListService, PullListService>();
 builder.Services.AddScoped<IIssueHoldService, IssueHoldService>();
 builder.Services.AddScoped<IImportService, ImportService>();
 builder.Services.AddScoped<LocgPullImportService>();
+builder.Services.AddScoped<SalesReportService>();
 builder.Services.AddScoped<IFocReportService, FocReportService>();
 builder.Services.AddScoped<IDashboardService, DashboardService>();
 builder.Services.AddScoped<IBackupService, BackupService>();
