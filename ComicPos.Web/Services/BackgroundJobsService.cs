@@ -86,7 +86,7 @@ public class BackgroundJobsService : BackgroundService
     private void RunFirstCatalogFillIfNeeded(IAutoFetchService autoFetch, IStoreSettingsService storeSettings, ComicPos.Data.ComicDbContext db)
     {
         var settings = storeSettings.Load();
-        if (settings.FirstCatalogFillDone) return;
+        if (settings.FirstCatalogFillDone || FullCheckService.Running) return;
         if (db.SourceFiles.Count() >= 50)
         {
             settings.FirstCatalogFillDone = true;
@@ -118,7 +118,8 @@ public class BackgroundJobsService : BackgroundService
 
     private void RunWeeklyCheckIfDue(IAutoFetchService autoFetch)
     {
-        if (!autoFetch.IsWeeklyCheckDue()) return;
+        // Never beside 'Check everything' - it syncs as its own first step.
+        if (FullCheckService.Running || !autoFetch.IsWeeklyCheckDue()) return;
         try
         {
             autoFetch.CheckForNewIssues();

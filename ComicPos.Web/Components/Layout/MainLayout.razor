@@ -203,7 +203,8 @@
     // ungated landing page, unless a page is mid-job or already there.
     private void OnWentIdle() => InvokeAsync(() =>
     {
-        if (CurrentWorker.JobRunning || CurrentRelativePath() == "") return;
+        // Check everything runs in the background for hours; its page should stay put while it does.
+        if (CurrentWorker.JobRunning || FullCheckService.Running || CurrentRelativePath() == "") return;
         _navOpen = false;
         _showWorkerLogin = false;
         Nav.NavigateTo("");

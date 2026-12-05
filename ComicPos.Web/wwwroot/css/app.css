@@ -1600,3 +1600,10 @@ input[type="file"]::file-selector-button:hover { border-color: var(--accent); ba
 /* First-run sign-up (FirstRunSetup): same card as the lock screen, a bit wider. */
 .setup-card { width: 440px; }
 .setup-card .form-row input { width: 100%; }
+
+/* "Check everything" (FullCheckPanel): the five steps as a short progress list. */
+.full-check { margin-bottom: 16px; }
+.full-check-steps { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 8px 0 10px; padding-left: 20px; color: var(--text-subtle); }
+.full-check-steps li.done { color: var(--text-muted); text-decoration: line-through; }
+.full-check-steps li.current { color: var(--text); font-weight: 600; }
+.full-check-summary { margin: 6px 0; padding-left: 20px; }

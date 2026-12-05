@@ -2,6 +2,8 @@
 - **Back issues from the Grand Comics Database** (comics.org, CC BY-SA 4.0):
   the index (about 3 MB) downloads by itself the first time it's needed, and
   a new install's first catalog fill now includes back issues from 2020 on.
+- **Check everything** on Repair Catalog runs every sync and repair pass in
+  one go, and offers to resume if it was stopped.
 - The browser tab shows your store logo (or a Comic POS icon if none is set).
 
 ## Install on the store's register (Windows 10 or 11, 64-bit)

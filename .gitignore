@@ -500,5 +500,8 @@ graphify-out/
 # Linux FUSE leftovers from file sync
 .fuse_hidden*
 
+# The owner's own extra steps for 'Check everything' (FullCheckService.Local.cs) - never published
+*.Local.cs
+
 # Playwright browser-test logs and snapshots
 .playwright-mcp/

@@ -85,6 +85,7 @@ builder.Services.AddHostedService<BackgroundJobsService>();
 // time on an update restart. Data writes are already saved per step.
 builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(5));
 builder.Services.AddSingleton<UpdateService>();
+builder.Services.AddSingleton<FullCheckService>(); // 'Check everything' on Repair Catalog
 builder.Services.AddHostedService(sp => sp.GetRequiredService<UpdateService>());
 
 var app = builder.Build();
