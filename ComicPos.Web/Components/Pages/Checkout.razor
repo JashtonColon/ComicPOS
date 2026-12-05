@@ -412,8 +412,8 @@
 
     private void SelectCustomer(Customer customer)
     {
-        _sale.CustomerId = customer.Id;
-        _customerLabel = $"Customer: {customer.Name}";
+        CheckoutService.SetCustomer(_sale, customer.Id); // also applies their standing discount
+        _customerLabel = customer.DiscountPercent > 0 ? $"Customer: {customer.Name} ({customer.DiscountPercent:0.##}% off)" : $"Customer: {customer.Name}";
         _selectedCustomerName = customer.Name;
         SaleContext.SetCustomer(customer.Name);
         _customerSearch = "";
@@ -425,7 +425,7 @@
         // against the PREVIOUS customer's balance - it was never this
         // new customer's to spend.
         _sale.StoreCreditUsed = 0;
-        RecalculateTotals();
+        RefreshCart();
     }
 
     private void OnStoreCreditInputChanged(ChangeEventArgs e)
