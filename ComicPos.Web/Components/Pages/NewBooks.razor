@@ -177,7 +177,7 @@ else
     }
 }
 
-<NewBookDetailModal Show="_showDetail" Issue="_detailIssue" OnClose="@(() => _showDetail = false)" />
+<NewBookDetailModal ShowSeriesLink="true" Show="_showDetail" Issue="_detailIssue" OnClose="@(() => _showDetail = false)" />
 
 @code {
     // Month + year filters (moved into the filter bar 2026-12-02; markup unchanged).
