@@ -5,6 +5,9 @@ public class Series{
     public string Name { get; set; } = string.Empty;
 
     public int StartYear { get; set; }
+    // StartYear came from League of Comic Geeks (2026-12-04: the store trusts its
+    // years over the POS's guesses) - Repair and imports leave it alone.
+    public bool StartYearFromLocg { get; set; }
     public List<Issue> Issues { get; set; } = new();
 
     // Links this series to a specific Comic Vine "volume" so new-issue
