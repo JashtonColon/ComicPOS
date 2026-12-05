@@ -26,6 +26,12 @@ public class StoreSettings
     // includes book-trade ones like HarperCollins and Scholastic).
     public string? TrackedPublishers { get; set; } = DefaultTrackedPublishers;
 
+    // Folder the POS watches for LOCG's Subscriptions export (LocgFolderWatcher).
+    // Blank = "LOCG Import" inside the data folder.
+    public string? LocgImportFolder { get; set; }
+    public DateTime? LastLocgImportAt { get; set; }      // last successful import, for the Dashboard reminder
+    public string? LastLocgImportSummary { get; set; }   // what the last file did, or why it failed
+
     // A new install's list (2026-12-03): the comic-shop publishers Lunar and
     // PRH carry, minus book-trade houses. Dynamite is Lunar's biggest publisher.
     public const string DefaultTrackedPublishers =
