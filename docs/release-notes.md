@@ -1,19 +1,16 @@
 ## What's new
-- **No more black window:** Comic POS starts quietly and opens in its own
-  app window (no address bar or tabs). Closing that window leaves the POS
-  running in the background so weekly syncs and backups keep going; to stop
-  it, use **Settings → Stop Comic POS**.
-- **A "Comic POS" shortcut** with its own icon appears in the Start menu
-  (type "Comic POS" in Windows search), on the desktop, and in the app's
-  folder on the first start.
-- **Customer discounts:** give a customer a standing discount (e.g. 10%) in
-  **Customers → Edit**. Every checkout for that customer gets it on each
-  line; a clerk can still change a line by hand.
-- **Zooming a cover works every time:** the picture shows at once and turns
-  sharp as soon as the full-size image arrives, instead of often staying
-  small and blurry.
-- Fixed: 21 covers from AMP Comics that didn't show (moved into the right
-  folder by themselves on first start).
+- **Blank covers in New Books cleaned up:** about 400 leftover listings from
+  ComicList (a source the POS no longer uses) showed up with no picture, as
+  copies of real books under other names ("DETECTIVE COMICS #500" for the
+  Facsimile Edition, "DC Start Here 100 Bullets" for the Bundle of 25).
+  **Repair Catalog → Repair Catalog Data** removes them. Anything sold, in
+  stock, on hold or on a pull list is kept.
+- **Batman trades link to the right run again:** the 2016 run's later
+  printings had ended up in the 2025 run, which pulled Zdarsky's trades onto
+  the wrong series. Repair Catalog Data moves them back (Wonder Woman,
+  Flash and Transformers trades are corrected the same way).
+- Repair no longer reports the same two Rocketeer incentive labels as
+  "restored" every time without changing them.
 
 ## Install on the store's register (Windows 10 or 11, 64-bit)
 
