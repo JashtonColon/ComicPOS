@@ -1,16 +1,25 @@
 ## What's new
-- **Blank covers in New Books cleaned up:** about 400 leftover listings from
-  ComicList (a source the POS no longer uses) showed up with no picture, as
-  copies of real books under other names ("DETECTIVE COMICS #500" for the
-  Facsimile Edition, "DC Start Here 100 Bullets" for the Bundle of 25).
-  **Repair Catalog → Repair Catalog Data** removes them. Anything sold, in
-  stock, on hold or on a pull list is kept.
-- **Batman trades link to the right run again:** the 2016 run's later
-  printings had ended up in the 2025 run, which pulled Zdarsky's trades onto
-  the wrong series. Repair Catalog Data moves them back (Wonder Woman,
-  Flash and Transformers trades are corrected the same way).
-- Repair no longer reports the same two Rocketeer incentive labels as
-  "restored" every time without changing them.
+- **Go to Series:** clicking a book in New Books now has a **Go to Series**
+  button that opens that book's series.
+- **Final covers replace early solicit art:** books are often listed with a
+  cover that has no title or credits yet. Each **Lunar & PRH Sync** now checks
+  PRH for books coming out in the next 90 days and swaps in the final cover
+  when PRH has a new one. (Books only Lunar carries, like DC comics, can't be
+  updated this way - Lunar never sends a second picture.)
+- **Dashboard:** "Out this week" and "Coming up" show a different random pick
+  of books every time, instead of the same A-Z list. The LOCG reminder and the
+  four shortcut tiles are gone (everything is still in the sidebar).
+- **Repair Catalog Data fixes, run it once after updating:**
+  - Titan's "#17-20 PACK" bundles were read as issue #17 (fake Conan #17,
+    #21, #25...) or as an extra $19.99 cover on #1 of 20 series. They become
+    their own items now, and new ones import correctly.
+  - 48 books (novels, hardcovers, trades) that were filed as issue #1 of a
+    comic series - like a Conan novel showing as Conan #1 - move to their own
+    TP/HC series.
+  - One series spelled two ways ("Tides of the Tyrant-king" / "TYRANT KING",
+    "Cul-de-Sac" / "CUL DE SAC") is joined into one, subscribers included,
+    and new imports won't split them again.
+  - Series left empty by an earlier repair are removed.
 
 ## Install on the store's register (Windows 10 or 11, 64-bit)
 
