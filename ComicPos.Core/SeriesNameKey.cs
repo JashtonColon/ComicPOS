@@ -32,9 +32,16 @@ namespace ComicPos.Core;
 // the matching-key level). A dash is only treated as separator noise
 // when it has whitespace on both sides (" - "/" – "/" — "), so a real
 // compound-word title like "Spider-Man" or "X-23" is left untouched.
+//
+// Widened again 2026-12-05: every other hyphen too. PRH's "Tides of the
+// Tyrant-king" and Lunar's "TIDES OF THE TYRANT KING" split one run in two;
+// all 15 names on file that differ only by a hyphen ("Legion of
+// Super-Heroes", "Cul-de-sac", "TOXIE TEAM UP") were the same series.
+// "X-23" becomes "X 23" in the key, which nothing else spells.
 public static class SeriesNameKey
 {
     private static readonly Regex SubtitleSeparator = new(@":|\s[-‐-―]\s", RegexOptions.Compiled);
+    private static readonly Regex Hyphens = new(@"[-‐-―]+", RegexOptions.Compiled);
     private static readonly Regex Whitespace = new(@"\s+", RegexOptions.Compiled);
 
     public static string Normalize(string name)
@@ -44,6 +51,7 @@ public static class SeriesNameKey
             trimmed = trimmed[4..].Trim();
 
         trimmed = SubtitleSeparator.Replace(trimmed, " ");
+        trimmed = Hyphens.Replace(trimmed, " ");
         return Whitespace.Replace(trimmed, " ").Trim();
     }
 }
