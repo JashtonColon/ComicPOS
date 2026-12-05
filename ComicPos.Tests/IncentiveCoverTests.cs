@@ -35,6 +35,7 @@ public class IncentiveLabelTests
     [InlineData(null, "RI (15)", "RI (15)")]
     [InlineData("Haines", "RI (15)", "RI (15) Haines")]
     [InlineData("Tony Parker", "TONY PARKER", "Tony Parker")] // name already there: not doubled
+    [InlineData("Rodriguez", "RI", "RI Rodriguez")] // "ri" inside a word isn't the label (2026-12-05: restored every run, never changed)
     public void KeepsTheVariantNameInFrontOfTheArtist(string? artist, string name, string expected) =>
         Assert.Equal(expected, AutoFetchService.WithVariantName(artist, name));
 }

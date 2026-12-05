@@ -3984,7 +3984,7 @@ public partial class AutoFetchService : IAutoFetchService
     // shown as plain "Cover D"); CoverLabel reads the ratio back from here.
     internal static string WithVariantName(string? artist, string name) =>
         string.IsNullOrWhiteSpace(artist) ? name
-        : artist.Contains(name, StringComparison.OrdinalIgnoreCase) ? artist
+        : Regex.IsMatch(artist, $@"(?<!\w){Regex.Escape(name)}(?!\w)", RegexOptions.IgnoreCase) ? artist // whole word: "RI" isn't in "Rodriguez"
         : $"{name} {artist}";
 
     internal static bool IsCoverLetterCode(string? letter) =>
