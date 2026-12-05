@@ -7,6 +7,8 @@
     <!-- Comic POS already runs on one register at a time - bind to
          localhost only, same trust boundary as the desktop app had. -->
     <UserSecretsId>comicpos-web</UserSecretsId>
+    <!-- The exe's icon: the speech bubble from wwwroot/img/tab-icon.svg. -->
+    <ApplicationIcon>app.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>

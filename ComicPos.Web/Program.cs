@@ -329,6 +329,35 @@ static void MoveOldAppFiles()
     Console.WriteLine($"Moved {moved} file(s) from the older many-file version to {dest}.");
 }
 
+// "Comic POS" shortcuts (2026-12-05: "a shortcut like most things... search for it
+// like a normal app"): in the app's own folder and the Start menu (what Windows
+// search finds), refreshed every start so a moved folder still works; on the
+// desktop only the first time, so one the store deleted stays deleted.
+static void MakeShortcuts()
+{
+    var exe = Environment.ProcessPath;
+    if (exe == null || !OperatingSystem.IsWindows()) return;
+    var startMenu = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Comic POS.lnk");
+    var firstTime = !File.Exists(startMenu);
+    try
+    {
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
+        void Make(string path)
+        {
+            var link = shell.CreateShortcut(path);
+            link.TargetPath = exe;
+            link.WorkingDirectory = Path.GetDirectoryName(exe);
+            link.IconLocation = exe + ",0";
+            link.Description = "Comic POS";
+            link.Save();
+        }
+        Make(startMenu);
+        Make(Path.Combine(AppContext.BaseDirectory, "Comic POS.lnk"));
+        if (firstTime) Make(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Comic POS.lnk"));
+    }
+    catch (Exception ex) { Console.WriteLine($"Shortcuts skipped: {ex.Message}"); }
+}
+
 static void OpenBrowser(string url)
 {
     try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
