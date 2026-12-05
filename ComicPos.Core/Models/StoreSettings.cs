@@ -90,6 +90,8 @@ public class StoreSettings
 
     // Set once BackgroundJobsService moved the cover folders into publisher folders.
     public bool CoverFoldersByPublisher { get; set; }
+    // Set once the move ran again to fix a publisher folder named like a series (2026-12-05).
+    public bool CoverFolderNamesFixed { get; set; }
 
     // Set once the first-start catalog fill (BackgroundJobsService) finished,
     // or was skipped because the store already had its catalog.

@@ -24,6 +24,23 @@ public partial class AutoFetchService
             if (cancel.IsCancellationRequested) break;
             var m = DistributorArchive.SeriesFolderId.Match(Path.GetFileName(dir));
             if (!m.Success) continue; // a publisher folder already
+            // A publisher folder named like a series ("Amp Comics [2025]", before
+            // PublisherFolderName dropped the bracket): series folders inside give it away.
+            if (Directory.GetDirectories(dir).Any(d => DistributorArchive.SeriesFolderId.IsMatch(Path.GetFileName(d))))
+            {
+                var pub = Path.Combine(root, DistributorArchive.PublisherFolderName(Path.GetFileName(dir)));
+                Directory.CreateDirectory(pub);
+                foreach (var child in Directory.GetDirectories(dir))
+                {
+                    var to = Path.Combine(pub, Path.GetFileName(child));
+                    if (Directory.Exists(to)) continue; // left where it is; still readable
+                    try { Directory.Move(child, to); moved++; }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+                try { if (Directory.GetFileSystemEntries(dir).Length == 0) Directory.Delete(dir); } catch (IOException) { }
+                continue;
+            }
             var home = Path.Combine(root, DistributorArchive.PublisherFolderName(publisherOf.GetValueOrDefault(int.Parse(m.Groups[1].Value))));
             Directory.CreateDirectory(home);
             var dest = Path.Combine(home, Path.GetFileName(dir));

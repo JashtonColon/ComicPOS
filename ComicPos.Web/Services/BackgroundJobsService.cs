@@ -70,12 +70,12 @@ public class BackgroundJobsService : BackgroundService
                 storeSettings.Save(s);
             }
             // Not while Check everything runs: it is filing covers into these folders.
-            if (!storeSettings.Load().CoverFoldersByPublisher && !FullCheckService.Running)
+            if (!(storeSettings.Load() is { CoverFoldersByPublisher: true, CoverFolderNamesFixed: true }) && !FullCheckService.Running)
             {
                 var moved = await Task.Factory.StartNew(() => autoFetch.FileSeriesFoldersByPublisher(CancellationToken.None), TaskCreationOptions.LongRunning);
                 _logger.LogInformation("Cover folders: {Moved} series folder(s) moved into publisher folders", moved);
                 var s = storeSettings.Load();
-                s.CoverFoldersByPublisher = true;
+                s.CoverFoldersByPublisher = s.CoverFolderNamesFixed = true;
                 storeSettings.Save(s);
             }
             // LOCG subscriptions to series that weren't solicited yet: added once an import brought them in.
