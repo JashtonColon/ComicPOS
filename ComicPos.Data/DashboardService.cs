@@ -160,10 +160,14 @@ public class DashboardService : IDashboardService
         };
     }
 
+    // A different random pick on every load (user, 2026-12-05): the first N by
+    // date then name always showed the same A-Z slice. The cache holds the whole
+    // window's list, so the shuffle happens after it, not inside it.
     public List<UpcomingReleaseEntry> GetReleases(DateOnly from, DateOnly to, int count) =>
-        CatalogCache.Get($"releases {from} {to} {count}", () => LoadReleases(from, to, count));
+        CatalogCache.Get($"releases {from} {to}", () => LoadReleases(from, to))
+            .OrderBy(_ => Random.Shared.Next()).Take(count).ToList();
 
-    private List<UpcomingReleaseEntry> LoadReleases(DateOnly from, DateOnly to, int count)
+    private List<UpcomingReleaseEntry> LoadReleases(DateOnly from, DateOnly to)
     {
         // One projection query: the issue plus its best cover (A first, then
         // any with art) - no Include of every cover row.
@@ -171,8 +175,6 @@ public class DashboardService : IDashboardService
             .Where(i => i.Type == ComicPos.Core.Models.IssueType.SingleIssue && i.ReleaseDate >= from && i.ReleaseDate <= to
                 && i.Covers.Any(c => c.CoverImagePath != null && c.CoverImagePath != "") // the dashboard shows only books with a picture
                 && !i.Series.Name.Contains("BUNDLE")) // Lunar's "BUNDLES OF 25" store packs aren't shelf books
-            .OrderBy(i => i.ReleaseDate).ThenBy(i => i.Series.Name)
-            .Take(count)
             .Select(i => new
             {
                 i.Id, i.SeriesId, SeriesName = i.Series.Name, i.IssueNumber, i.ReleaseDate, i.Publisher,
