@@ -189,7 +189,43 @@ public class DistributorArchive
                 : "Other";
             return FindOrCreate(Path.Combine(SeriesFolder(parent), "Collected Editions", group), series);
         }
-        return FindOrCreate(Path.Combine(Root, "Series"), series);
+        return TopSeriesFolder(series);
+    }
+
+    // Series\<Publisher>\<Name> [Id] (2026-12-04: 20k series side by side was
+    // unbrowsable). A series' folder is found wherever it already is - its
+    // publisher folder, the old flat Series\ level, or another publisher - so a
+    // publisher that changes later never splits one series into two folders.
+    private string TopSeriesFolder(Series series)
+    {
+        var root = Path.Combine(Root, "Series");
+        var pattern = $"* [{series.Id}]";
+        var home = Path.Combine(root, PublisherFolderName(PublisherOf(series)));
+        Directory.CreateDirectory(home);
+        var existing = Directory.GetDirectories(home, pattern).FirstOrDefault()
+            ?? Directory.GetDirectories(root, pattern).FirstOrDefault()
+            ?? Directory.GetDirectories(root).Where(d => !SeriesFolderId.IsMatch(d)).SelectMany(d => Directory.GetDirectories(d, pattern)).FirstOrDefault();
+        if (existing != null) return existing;
+        var dir = Path.Combine(home, $"{SafeName(series.Name)} [{series.Id}]");
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    // "Name [123]" - a series folder, not a publisher folder.
+    public static readonly Regex SeriesFolderId = new(@" \[(\d+)\]$");
+
+    private static string? PublisherOf(Series series) =>
+        series.Issues.Select(i => i.Publisher).Where(p => !string.IsNullOrWhiteSpace(p))
+            .GroupBy(p => p, StringComparer.OrdinalIgnoreCase).OrderByDescending(g => g.Count()).FirstOrDefault()?.Key;
+
+    // Lunar and PRH spell one publisher several ways ("DC COMICS", "DC", "DC Black
+    // Label"): the default tracked-publisher names merge them into one folder.
+    public static string PublisherFolderName(string? publisher)
+    {
+        if (string.IsNullOrWhiteSpace(publisher)) return "Other publishers";
+        foreach (var name in StoreSettings.DefaultTrackedPublishers.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            if (Regex.IsMatch(publisher, $@"\b{Regex.Escape(name)}\b", RegexOptions.IgnoreCase)) return SafeName(name);
+        return SafeName(System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(publisher.Trim().ToLowerInvariant()));
     }
 
     private static string FindOrCreate(string container, Series series)

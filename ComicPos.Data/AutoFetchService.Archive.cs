@@ -885,6 +885,7 @@ public partial class AutoFetchService
             if (copied.Count >= 500) Commit();
         }
         Commit();
+        SetAsideUnusedFlatCovers();
         return moved;
 
         void Commit()
