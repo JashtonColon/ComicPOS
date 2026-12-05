@@ -144,6 +144,7 @@ using (var scope = app.Services.CreateScope())
     // this PC's copy (see DataFolderMove). A no-op on the PC they came from.
     var rebased = DataFolderMove.RebaseCoverPaths(db);
     if (rebased > 0) Console.WriteLine($"Data folder moved: re-pointed {rebased} cover pictures to {ComicPos.Core.ComicPosPaths.DataFolder}.");
+    DataFolderMove.RebaseFigurePaths(db);
 
     // One-time repair for the "wrong era cover" bug fixed 2026-11-21 (see
     // StoreSettings.WrongEraCoverCleanupApplied and AutoFetchService's new
