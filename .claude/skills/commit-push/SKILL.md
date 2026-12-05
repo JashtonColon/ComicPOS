@@ -88,19 +88,33 @@ files (and hunks, for split files) and its one-line message.
 ## 7. Push
 - `git push -u origin <branch>` for each branch.
 
-## 8. Merge - ASK FIRST
-- Show each branch's commits (`git log --oneline main..<branch>`) and ask:
-  "Merge these into main and push main?" Wait for a clear yes. The user may
-  pick some branches and not others.
-- On yes, per branch in dependency order: `git switch main`,
-  `git pull --ff-only`, `git merge --no-ff <branch>`, `dotnet build`,
-  `git push`.
+## 8. Merge - no need to ask
+- The user asked for this (2026-12-05): merge every branch pushed in this run
+  without asking. Per branch in dependency order: `git switch main`,
+  `git pull --ff-only`, `git merge --no-ff <branch>`, `dotnet build`. Then
+  `git push` main.
 - If the merge conflicts: stop, show the conflicting files, and ask how to
-  resolve. Never pick a side silently.
+  resolve. Never pick a side silently. If a build fails after a merge,
+  stop before pushing main and report.
 - After a successful merge, offer (don't do) deleting the branches locally
   and on origin.
 
+## 9. Tag a release
+Pushing a `v*` tag builds the Windows release and publishes it to the store
+(`.github/workflows/release.yml`, notes from `docs/release-notes.md`).
+- Update `docs/release-notes.md` first: replace its "What's new" list with
+  this release's user-visible changes in plain words, and fix any install
+  or usage step the changes made wrong. Commit it on main as
+  `docs(release-notes): ...` and push.
+- Next version: `git tag --sort=-v:refname | head -1`, bump the last number
+  (v1.0.5 -> v1.0.6) unless the user names another.
+- `git tag -a vX.Y.Z -m "Comic POS vX.Y.Z"` on main, then
+  `git push origin vX.Y.Z`. Report the release link
+  (`https://github.com/JashtonColon/ComicPOS/releases/tag/vX.Y.Z`) and check
+  the workflow started (`gh run list --limit 1`).
+- Skip the tag if nothing user-visible changed (docs/tests/chore only), and
+  say so.
+
 ## Never
-- Force-push, `--no-verify`, rewrite pushed history, or merge without the
-  user's yes in this run. (Unpushed local commits may be reworked to fix
-  their grouping.)
+- Force-push, `--no-verify`, rewrite pushed history, move or delete a pushed
+  tag. (Unpushed local commits may be reworked to fix their grouping.)
