@@ -69,9 +69,9 @@
         <div class="series-grid">
             @foreach (var s in _filtered.Take(_shown))
             {
-                <button class="book-card series-card" @onclick="@(() => OpenSeries(s))" title="@s.Name (@s.StartYear)">
+                <button class="book-card series-card" @onclick="@(() => OpenSeries(s))" title="@ComicPos.Core.TradeTitle.Plain(s.Name) (@s.StartYear)">
                     <div class="cover-frame">
-                        <img loading="lazy" decoding="async" alt="@s.Name cover" class="@(s.CoverId == null ? "is-placeholder" : "")"
+                        <img loading="lazy" decoding="async" alt="@ComicPos.Core.TradeTitle.Plain(s.Name) cover" class="@(s.CoverId == null ? "is-placeholder" : "")"
                              src="@(s.CoverId is int c ? $"/api/cover-image/{c}" : "/img/no-cover.svg")"
                              onerror="this.onerror=null;this.classList.add('is-placeholder');this.src='/img/no-cover.svg';" />
                         <div class="cover-badges">
@@ -80,7 +80,7 @@
                         </div>
                     </div>
                     <div class="book-meta">
-                        <div class="book-title">@s.Name</div>
+                        <div class="book-title"><SeriesTitle Name="@s.Name" /></div>
                         <div class="book-sub">@s.StartYear@(s.Publisher != null ? $" · {s.Publisher}" : "")</div>
                         <div class="book-dates">
                             @if (s.IsCollected)
@@ -117,7 +117,7 @@ else
                  onerror="this.onerror=null;this.classList.add('is-placeholder');this.src='/img/no-cover.svg';" />
         </div>
         <div style="min-width:0">
-            <h1>@_selected.Name</h1>
+            <h1><SeriesTitle Name="@_selected.Name" /></h1>
             <p class="page-subtitle">@(_selectedCard?.Publisher ?? "Publisher not on file") · started @_selected.StartYear@(_selectedCard?.CollectsSeriesName != null ? $" · collects {_selectedCard.CollectsSeriesName}" : "")</p>
             <div class="series-facts">
                 <div class="fact"><span class="fact-label">Regular issues</span><span class="fact-value">@_singles.Count</span></div>
@@ -127,13 +127,45 @@ else
                 <div class="fact"><span class="fact-label">In stock</span><span class="fact-value">@(_singles.Concat(_collected).Sum(i => i.Covers.Sum(c => c.StockQuantity)))</span></div>
             </div>
             <div class="segmented" role="tablist" aria-label="Series sections">
-                <button role="tab" aria-selected="@(!_showCollected)" class="@(!_showCollected ? "active" : "")" @onclick="@(() => _showCollected = false)">Regular issues <span class="count">@_singles.Count</span></button>
-                <button role="tab" aria-selected="@_showCollected" class="@(_showCollected ? "active" : "")" @onclick="@(() => _showCollected = true)">Collected editions <span class="count">@_collected.Count</span></button>
+                <button role="tab" aria-selected="@(!_showCollected)" class="@(!_showCollected ? "active" : "")" @onclick="@(() => { _showCollected = false; _openGroup = null; })">Regular issues <span class="count">@_singles.Count</span></button>
+                <button role="tab" aria-selected="@_showCollected" class="@(_showCollected ? "active" : "")" @onclick="@(() => { _showCollected = true; _openGroup = null; })">Collected editions <span class="count">@_groups.Count</span></button>
             </div>
         </div>
     </section>
 
-    @if (_issueRows.Count == 0)
+    @if (_showCollected && _openGroup != null)
+    {
+        <button class="back-link" @onclick="@(() => _openGroup = null)"><Icon Name="arrow-left" />All collected editions</button>
+    }
+
+    @if (_showCollected && _openGroup == null && _groups.Count > 0)
+    {
+        @* One slot per volume (paperback, hardcover and reprints together);
+           omnibus/absolute/deluxe editions get their own. See TradeTitle.GroupKey. *@
+        <div class="book-grid">
+            @foreach (var g in _groups)
+            {
+                var cover = g.Items.SelectMany(i => ComicPos.Core.CoverLabel.Ordered(i.Covers)).FirstOrDefault(HasImage);
+                var formats = g.Items.Select(FormatOf).OfType<string>().Distinct().ToList();
+                <button class="book-card" @onclick="@(() => OpenGroup(g))" title="@g.Label">
+                    <div class="cover-frame">
+                        <img loading="lazy" decoding="async" alt="cover" class="@(cover == null ? "is-placeholder" : "")"
+                             src="@(cover != null ? $"/api/cover-image/{cover.Id}" : "/img/no-cover.svg")"
+                             onerror="this.onerror=null;this.classList.add('is-placeholder');this.src='/img/no-cover.svg';" />
+                        <div class="cover-badges">
+                            @if (g.Items.Count > 1) { <span class="cover-badge">@g.Items.Count editions</span> }
+                        </div>
+                    </div>
+                    <div class="book-meta">
+                        <div class="book-title">@g.Label</div>
+                        @if (formats.Count > 0) { <div class="book-sub">@string.Join(" · ", formats)</div> }
+                        <div class="book-dates"><span><b>@(g.Items[0].ReleaseDate?.ToString("MMM d, yyyy", CultureInfo.InvariantCulture) ?? "No date")</b></span></div>
+                    </div>
+                </button>
+            }
+        </div>
+    }
+    else if (_issueRows.Count == 0)
     {
         <div class="empty-state"><Icon Name="book-open" /><span>@(_showCollected ? "No collected editions linked to this series yet." : "No single issues on file for this series yet.")</span></div>
     }
@@ -144,7 +176,7 @@ else
             {
                 var primary = ComicPos.Core.CoverLabel.Ordered(issue.Covers).OrderBy(c => !HasImage(c)).FirstOrDefault(); @* main cover first, but never hide a real picture behind an imageless stand-in *@
                 var stock = issue.Covers.Sum(c => c.StockQuantity);
-                <button class="book-card" @onclick="@(() => OpenDetail(issue))" title="@issue.Series.Name #@issue.IssueNumber.ToString("0.##")">
+                <button class="book-card" @onclick="@(() => OpenDetail(issue))" title="@ComicPos.Core.TradeTitle.Plain(issue.Series.Name) #@issue.IssueNumber.ToString("0.##")">
                     <div class="cover-frame">
                         <img loading="lazy" decoding="async" alt="cover" class="@(HasImage(primary) ? "" : "is-placeholder")"
                              src="@(HasImage(primary) ? $"/api/cover-image/{primary!.Id}" : "/img/no-cover.svg")"
@@ -156,7 +188,11 @@ else
                     </div>
                     <div class="book-meta">
                         <div class="book-title">
-                            @if (_showCollected) { @issue.Series.Name }
+                            @if (_showCollected)
+                            {
+                                @ComicPos.Core.TradeTitle.Split(issue.Series.Name).Title
+                                @if (FormatOf(issue) is string fmt) { <span class="badge badge-muted format-badge">@fmt</span> }
+                            }
                             else { <span class="book-num">#@issue.IssueNumber.ToString("0.##")</span> }
                         </div>
                         <div class="book-dates">
@@ -193,7 +229,21 @@ else
     private List<Issue> _singles = new();
     private List<Issue> _collected = new();
     private bool _showCollected;
-    private List<Issue> _issueRows => _showCollected ? _collected : _singles;
+    private List<Issue> _issueRows => !_showCollected ? _singles
+        : _openGroup == null ? _collected : _groups.First(g => g.Key == _openGroup).Items;
+
+    private sealed record TradeGroup(string Key, string Label, List<Issue> Items);
+    private List<TradeGroup> _groups = new();
+    private string? _openGroup;
+
+    // Lunar's names carry TP/HC; PRH's say it in their own Format column.
+    private static string? FormatOf(Issue i) => i.Format ?? ComicPos.Core.TradeTitle.Split(i.Series.Name).Format;
+
+    private void OpenGroup(TradeGroup g)
+    {
+        if (g.Items.Count == 1) OpenDetail(g.Items[0]);
+        else _openGroup = g.Key;
+    }
 
     private bool _showDetail;
     private Issue? _detailIssue;
@@ -252,6 +302,12 @@ else
 
     private async Task OpenSeries(SeriesCard card)
     {
+        // A one-book trade has nothing to browse: open the book itself, big.
+        if (card.IsCollected && card.SingleIssues == 0 && InventoryService.GetCollectedEditionsForSeries(card.Id) is [var only])
+        {
+            OpenDetail(only);
+            return;
+        }
         try { _listScrollY = await JS.InvokeAsync<double>("eval", "window.scrollY"); } catch { _listScrollY = 0; }
         SelectSeries(card);
         _scrollAfterRender = 0;
@@ -277,6 +333,13 @@ else
         _selectedCard = card;
         _singles = InventoryService.GetSingleIssuesForSeries(card.Id).OrderBy(i => i.IssueNumber).ToList();
         _collected = InventoryService.GetCollectedEditionsForSeries(card.Id).OrderBy(i => i.ReleaseDate).ToList();
+        _openGroup = null;
+        _groups = _collected.GroupBy(i => ComicPos.Core.TradeTitle.GroupKey(i.Series.Name))
+            .Select(g => new TradeGroup(g.Key,
+                // PRH's mixed-case name reads better than Lunar's capitals.
+                g.Select(i => ComicPos.Core.TradeTitle.Split(i.Series.Name).Title).OrderBy(t => t.Count(char.IsLower) <= 2).ThenBy(t => t.Length).First(),
+                g.ToList()))
+            .ToList();
         _selected = _singles.Concat(_collected).Select(i => i.Series).FirstOrDefault(s => s.Id == card.Id)
             ?? new Series { Id = card.Id, Name = card.Name, StartYear = card.StartYear };
         // A trade-only series (e.g. "Absolute Batman Vol. 1: The Zoo") opens on its trades.
@@ -284,7 +347,7 @@ else
     }
 
     private string NumberRange => _singles.Count == 0 ? "—"
-        : _singles.Count == 1 ? $"#{_singles[0].IssueNumber:0.##}" : $"#{_singles.Min(i => i.IssueNumber):0.##}–#{_singles.Max(i => i.IssueNumber):0.##}";
+        : _singles.Count == 1 ? $"{_singles[0].IssueNumber:0.##}" : $"{_singles.Min(i => i.IssueNumber):0.##}–{_singles.Max(i => i.IssueNumber):0.##}";
 
     private string DateRange
     {

@@ -26,7 +26,7 @@
            every Cover row of the issue) - shown once here, not per cover. *@
         <p class="detail-desc">@IssueDescription</p>
         <p class="list-row-title">@(Issue.Covers.Count == 1 ? "Cover" : $"Covers ({Issue.Covers.Count})")</p>
-        <div class="cover-pick-grid">
+        <div class="cover-pick-grid @(Issue.Covers.Count == 1 ? "is-single" : "")">
             @foreach (var cover in CoverLabel.Ordered(Issue.Covers))
             {
                 <div class="cover-pick">
