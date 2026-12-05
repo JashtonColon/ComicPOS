@@ -122,6 +122,11 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<UpdateService>());
 
 var app = builder.Build();
 
+// A catalog loaded from a flash drive (first-run setup) goes in before anything
+// opens the database; the setup screen restarted the app for this.
+if (CatalogDriveService.SwapInLoadedCatalog())
+    Console.WriteLine("Catalog from the flash drive is in place.");
+
 // Same auto-migrate-on-startup behavior as the WinForms app - a shop
 // running this for the first time should never have to know what
 // "dotnet ef database update" means.
