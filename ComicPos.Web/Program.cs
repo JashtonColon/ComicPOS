@@ -227,6 +227,16 @@ app.MapGet("/api/cover-image/{coverId:int}", async (int coverId, ComicDbContext 
     return Results.File(path, contentType, lastModified: File.GetLastWriteTimeUtc(path), enableRangeProcessing: true);
 });
 
+// A figure's picture (Figures page), same caching as a cover's.
+app.MapGet("/api/figure-image/{figureId:int}", (int figureId, FigureService figures, HttpContext http) =>
+{
+    var path = figures.ImagePathOf(figureId);
+    if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return Results.NotFound();
+    http.Response.Headers.CacheControl = "private, max-age=300";
+    var contentType = path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? "image/png" : path.EndsWith(".webp", StringComparison.OrdinalIgnoreCase) ? "image/webp" : "image/jpeg";
+    return Results.File(path, contentType, lastModified: File.GetLastWriteTimeUtc(path));
+});
+
 // One hi-res download per cover at a time: the popup prefetches it, then the zoom asks again.
 var hiResFetches = new System.Collections.Concurrent.ConcurrentDictionary<int, Task<string?>>();
 app.MapGet("/api/cover-image/{coverId:int}/full", async (int coverId, ComicDbContext db, HttpContext http) =>
