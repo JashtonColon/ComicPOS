@@ -43,8 +43,8 @@
                     {
                         <tr>
                             <td>@row.SeriesLabel</td>
-                            <td>@row.Line.Cover.Issue.IssueNumber.ToString("0.##")</td>
-                            <td>@ComicPos.Core.CoverLabel.Of(row.Line.Cover)</td>
+                            <td>@(row.Line.Cover?.Issue.IssueNumber.ToString("0.##"))</td>
+                            <td>@(row.Line.Cover is { } c ? ComicPos.Core.CoverLabel.Of(c) : "Figure")</td>
                             <td><input type="text" style="width:50px" value="@row.Quantity" @onchange="e => SaveQuantity(row, e.Value?.ToString() ?? string.Empty)" /></td>
                             <td><input type="text" style="width:70px" value="@row.PriceEach" @onchange="e => SavePriceEach(row, e.Value?.ToString() ?? string.Empty)" /></td>
                             <td><input type="text" style="width:60px" value="@row.Discount" @onchange="e => SaveDiscount(row, e.Value?.ToString() ?? string.Empty)" /></td>
@@ -94,7 +94,7 @@
 
         <div class="panel" style="margin-top:14px">
             @* How many bags & boards to hand over (2026-12-04): single issues only, trades don't get one. *@
-            @if (_sale.Lines.Where(l => l.Cover.Issue.Type == ComicPos.Core.Models.IssueType.SingleIssue).Sum(l => l.Quantity) is int singles and > 0)
+            @if (_sale.Lines.Where(l => l.Cover?.Issue.Type == ComicPos.Core.Models.IssueType.SingleIssue).Sum(l => l.Quantity) is int singles and > 0)
             {
                 <div class="totals-row"><span>Single issues (bags &amp; boards)</span><b>@singles</b></div>
             }
@@ -261,7 +261,7 @@
         _cartRows = _sale.Lines.Select(l => new CartRow
         {
             Line = l,
-            SeriesLabel = $"{ComicPos.Core.TradeTitle.Plain(l.Cover.Issue.Series.Name)} ({l.Cover.Issue.Series.StartYear})",
+            SeriesLabel = l.Cover is { } c ? $"{ComicPos.Core.TradeTitle.Plain(c.Issue.Series.Name)} ({c.Issue.Series.StartYear})" : l.Figure?.Name ?? "",
             Quantity = l.Quantity.ToString(),
             PriceEach = l.PriceEach.ToString("0.00"),
             Discount = l.DiscountPercent.ToString("0.00"),
@@ -351,7 +351,8 @@
     {
         if (!_sale.CustomerId.HasValue) return;
 
-        var scannedLine = _sale.Lines.FirstOrDefault(l => l.Cover.Barcode == barcode);
+        // Comics only: a second copy of a figure is an ordinary sale.
+        var scannedLine = _sale.Lines.FirstOrDefault(l => l.Cover?.Barcode == barcode);
         if (scannedLine == null) return;
 
         var priorPurchase = SalesHistory.GetHistoryForCustomer(_sale.CustomerId.Value)
@@ -361,7 +362,7 @@
 
         if (priorPurchase != null)
         {
-            var issue = priorPurchase.Cover.Issue;
+            var issue = priorPurchase.Cover!.Issue;
             _priorPurchaseWarning = $"{_selectedCustomerName} already bought {ComicPos.Core.TradeTitle.Plain(issue.Series.Name)} #{issue.IssueNumber:0.##} [{priorPurchase.Cover.CoverLetter}] on {priorPurchase.Sale.SoldAt:MMM d, yyyy}.";
         }
     }
@@ -625,7 +626,7 @@
 
         foreach (var line in sale.Lines)
         {
-            var name = Esc($"{ComicPos.Core.TradeTitle.Plain(line.Cover.Issue.Series.Name)} #{line.Cover.Issue.IssueNumber:0.##} [{ComicPos.Core.CoverLabel.Of(line.Cover)}]");
+            var name = Esc(line.Cover is { } c ? $"{ComicPos.Core.TradeTitle.Plain(c.Issue.Series.Name)} #{c.Issue.IssueNumber:0.##} [{ComicPos.Core.CoverLabel.Of(c)}]" : line.Figure?.Name ?? "");
             var lineTotal = line.PriceEach * line.Quantity * (1 - line.DiscountPercent / 100);
             sb.Append("<tr>");
             sb.Append($"<td class=\"col-qty\">{line.Quantity}</td>");

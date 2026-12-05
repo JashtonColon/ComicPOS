@@ -6,7 +6,7 @@
     <div class="stat-card"><div class="stat-label">Revenue</div><div class="stat-value">@S.Revenue.ToString("C")</div></div>
     <div class="stat-card"><div class="stat-label">Sales</div><div class="stat-value">@S.Sales</div></div>
     <div class="stat-card"><div class="stat-label">Items</div><div class="stat-value">@S.Items</div>
-        <div class="panel-sub" style="margin:0">@S.Singles single issues · @S.Trades trades</div></div>
+        <div class="panel-sub" style="margin:0">@S.Singles single issues · @S.Trades trades@(S.Figures > 0 ? $" · {S.Figures} figures" : "")</div></div>
     <div class="stat-card"><div class="stat-label">Avg sale</div><div class="stat-value">@((S.Sales == 0 ? 0 : S.Revenue / S.Sales).ToString("C"))</div></div>
 </div>
 

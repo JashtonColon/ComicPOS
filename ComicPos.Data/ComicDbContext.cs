@@ -17,6 +17,7 @@ public class ComicDbContext : DbContext
     public DbSet<Worker> Workers { get; set; } = null!;
     public DbSet<StoreCreditTransaction> StoreCreditTransactions { get; set; } = null!;
     public DbSet<SourceFile> SourceFiles { get; set; } = null!;
+    public DbSet<Figure> Figures { get; set; } = null!;
 
     protected override void OnConfiguring(DbContextOptionsBuilder options)
     {
@@ -41,6 +42,7 @@ public class ComicDbContext : DbContext
         // Same period + same bytes = same file; a changed re-download is a new version row.
         modelBuilder.Entity<SourceFile>().HasIndex(f => new { f.Distributor, f.Period, f.Sha256 }).IsUnique();
         modelBuilder.Entity<SourceFile>().HasIndex(f => f.Sha256);
+        modelBuilder.Entity<Figure>().HasIndex(f => f.Barcode).IsUnique();
     }
 
     // Any saved change to the catalog invalidates CatalogCache's snapshots.

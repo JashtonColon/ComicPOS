@@ -167,7 +167,7 @@ public class CustomerControl : UserControl
         btnSaleHistory.Click += (s, e) =>
         {
             if (_selectedCustomer == null) return;
-            _customerHistory = _history.GetHistoryForCustomer(_selectedCustomer.Id);
+            _customerHistory = _history.GetHistoryForCustomer(_selectedCustomer.Id).Where(l => l.Cover != null).ToList(); // comics only: figures have no series
             _selectedSeriesName = null;
             _selectedIssueNumber = null;
             ShowHistorySeries();
@@ -557,7 +557,7 @@ public class CustomerControl : UserControl
 
         // Refresh the in-memory history snapshot too, so the Status column updates.
         if (_selectedCustomer != null)
-            _customerHistory = _history.GetHistoryForCustomer(_selectedCustomer.Id);
+            _customerHistory = _history.GetHistoryForCustomer(_selectedCustomer.Id).Where(l => l.Cover != null).ToList(); // comics only: figures have no series
 
         ShowHistoryLines();
     }

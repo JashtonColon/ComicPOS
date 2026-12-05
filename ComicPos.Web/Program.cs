@@ -93,6 +93,7 @@ builder.Services.AddScoped<IDashboardService, DashboardService>();
 builder.Services.AddScoped<IBackupService, BackupService>();
 builder.Services.AddScoped<IAutoFetchService, AutoFetchService>();
 builder.Services.AddScoped<IWorkerService, WorkerService>();
+builder.Services.AddScoped<FigureService>();
 
 // No DbContext dependency - safe (and cheaper) as singletons.
 builder.Services.AddSingleton<IEmailService, EmailService>();
@@ -224,6 +225,16 @@ app.MapGet("/api/cover-image/{coverId:int}", async (int coverId, ComicDbContext 
     http.Response.Headers.CacheControl = "private, max-age=300";
     var contentType = path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? "image/png" : "image/jpeg";
     return Results.File(path, contentType, lastModified: File.GetLastWriteTimeUtc(path), enableRangeProcessing: true);
+});
+
+// A figure's picture (Figures page), same caching as a cover's.
+app.MapGet("/api/figure-image/{figureId:int}", (int figureId, FigureService figures, HttpContext http) =>
+{
+    var path = figures.ImagePathOf(figureId);
+    if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return Results.NotFound();
+    http.Response.Headers.CacheControl = "private, max-age=300";
+    var contentType = path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? "image/png" : path.EndsWith(".webp", StringComparison.OrdinalIgnoreCase) ? "image/webp" : "image/jpeg";
+    return Results.File(path, contentType, lastModified: File.GetLastWriteTimeUtc(path));
 });
 
 // One hi-res download per cover at a time: the popup prefetches it, then the zoom asks again.

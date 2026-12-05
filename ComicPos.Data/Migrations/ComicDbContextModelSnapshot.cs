@@ -78,6 +78,33 @@ namespace ComicPos.Data.Migrations
                     b.ToTable("Covers");
                 });
 
+            modelBuilder.Entity("ComicPos.Core.Models.Customer", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal>("DiscountPercent")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Email")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Phone")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Customers");
+                });
+
             modelBuilder.Entity("ComicPos.Core.Models.DrawerCount", b =>
                 {
                     b.Property<int>("Id")
@@ -122,31 +149,56 @@ namespace ComicPos.Data.Migrations
                     b.ToTable("DrawerCounts");
                 });
 
-            modelBuilder.Entity("ComicPos.Core.Models.Customer", b =>
+            modelBuilder.Entity("ComicPos.Core.Models.Figure", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
-                    b.Property<decimal>("DiscountPercent")
+                    b.Property<DateTime>("AddedAt")
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("Email")
-                        .HasColumnType("TEXT");
-
-                    b.Property<bool>("IsActive")
+                    b.Property<bool>("AvailableAtSource")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("Barcode")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Brand")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ImagePath")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Kind")
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("Phone")
+                    b.Property<decimal>("Price")
                         .HasColumnType("TEXT");
+
+                    b.Property<string>("Source")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceHandle")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("SourceUpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("StockQuantity")
+                        .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
 
-                    b.ToTable("Customers");
+                    b.HasIndex("Barcode")
+                        .IsUnique();
+
+                    b.ToTable("Figures");
                 });
 
             modelBuilder.Entity("ComicPos.Core.Models.Issue", b =>
@@ -327,11 +379,14 @@ namespace ComicPos.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
-                    b.Property<int>("CoverId")
+                    b.Property<int?>("CoverId")
                         .HasColumnType("INTEGER");
 
                     b.Property<decimal>("DiscountPercent")
                         .HasColumnType("TEXT");
+
+                    b.Property<int?>("FigureId")
+                        .HasColumnType("INTEGER");
 
                     b.Property<decimal>("PriceEach")
                         .HasColumnType("TEXT");
@@ -345,6 +400,8 @@ namespace ComicPos.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CoverId");
+
+                    b.HasIndex("FigureId");
 
                     b.HasIndex("SaleId");
 
@@ -578,9 +635,11 @@ namespace ComicPos.Data.Migrations
                 {
                     b.HasOne("ComicPos.Core.Models.Cover", "Cover")
                         .WithMany()
-                        .HasForeignKey("CoverId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .HasForeignKey("CoverId");
+
+                    b.HasOne("ComicPos.Core.Models.Figure", "Figure")
+                        .WithMany()
+                        .HasForeignKey("FigureId");
 
                     b.HasOne("ComicPos.Core.Models.Sale", "Sale")
                         .WithMany("Lines")
@@ -589,6 +648,8 @@ namespace ComicPos.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Cover");
+
+                    b.Navigation("Figure");
 
                     b.Navigation("Sale");
                 });

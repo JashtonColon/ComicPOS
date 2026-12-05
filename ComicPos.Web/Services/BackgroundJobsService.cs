@@ -95,7 +95,8 @@ public class BackgroundJobsService : BackgroundService
     // A new install starts with an empty catalog (2026-12-03: "no more buttons
     // to download"). The first start fetches everything Lunar and PRH offer -
     // the same as Repair Catalog's "Fetch Everything", pictures included -
-    // by itself, from the distributors' own servers, then GCD's back issues.
+    // by itself, from the distributors' own servers, then GCD's back issues,
+    // then JBK International's figures.
     // A store that already has its catalog (more than a few months of
     // distributor files) just marks it done. Quitting halfway is fine: the
     // next start carries on, and files already downloaded are reused.
@@ -119,6 +120,10 @@ public class BackgroundJobsService : BackgroundService
             // repo's "gcd-data" release - see GcdDump). Offline: Repair Catalog's
             // GCD import can be run later.
             autoFetch.ImportFromGcd(dryRun: false, line => FirstFillStatus = "GCD back issues: " + line);
+            // Then JBK's figures. On its own: JBK being unreachable mustn't make the
+            // next start redo the whole comic fill - Check everything picks figures up later.
+            try { new ComicPos.Data.FigureService(db).UpdateFromJbk(line => FirstFillStatus = "Figures: " + line); }
+            catch (Exception ex) { _logger.LogWarning(ex, "First-start JBK figures skipped"); }
             settings = storeSettings.Load();
             settings.FirstCatalogFillDone = true;
             storeSettings.Save(settings);

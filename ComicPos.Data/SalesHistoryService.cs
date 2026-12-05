@@ -26,7 +26,8 @@ public class SalesHistoryService : ISalesHistoryService
     public List<string> GetSeriesWithSales()
     {
         return _db.SaleLines
-            .Select(l => l.Cover.Issue.Series.Name)
+            .Where(l => l.CoverId != null) // comics only
+            .Select(l => l.Cover!.Issue.Series.Name)
             .Distinct()
             .ToList();
     }
@@ -54,6 +55,7 @@ public class SalesHistoryService : ISalesHistoryService
     {
         return _db.SaleLines
             .Include(l => l.Cover).ThenInclude(c => c.Issue).ThenInclude(i => i.Series)
+            .Include(l => l.Figure)
             .Include(l => l.Sale)
             .Where(l => l.Sale.CustomerId == customerId)
             .OrderByDescending(l => l.Sale.SoldAt)

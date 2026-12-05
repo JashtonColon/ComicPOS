@@ -18,7 +18,7 @@ public class SalesReportService
 
     public class Summary
     {
-        public int Sales, Items, Singles, Trades, Voided;
+        public int Sales, Items, Singles, Trades, Figures, Voided;
         public decimal Revenue, Tax, StoreCredit, Cash, Card, NotRecorded, VoidedRevenue;
         public decimal Collected => Cash + Card + NotRecorded;  // money taken in, store credit excluded
         public List<Row> ByPeriod = new(), ByPublisher = new(), TopSeries = new();
@@ -33,7 +33,8 @@ public class SalesReportService
     public Summary Summarize(DateTime from, DateTime to, Grouping grouping = Grouping.Day)
     {
         var sales = _db.Sales.AsNoTracking()
-            .Include(s => s.Lines).ThenInclude(l => l.Cover).ThenInclude(c => c.Issue).ThenInclude(i => i.Series)
+            .Include(s => s.Lines).ThenInclude(l => l.Cover).ThenInclude(c => c!.Issue).ThenInclude(i => i.Series)
+            .Include(s => s.Lines).ThenInclude(l => l.Figure)
             .Where(s => s.SoldAt >= from && s.SoldAt < to)
             .ToList();
         var r = new Summary();
@@ -43,8 +44,9 @@ public class SalesReportService
         var lines = kept.SelectMany(s => s.Lines).ToList();
         r.Sales = kept.Count;
         r.Items = lines.Sum(l => l.Quantity);
-        r.Singles = lines.Where(l => l.Cover.Issue.Type == IssueType.SingleIssue).Sum(l => l.Quantity);
-        r.Trades = r.Items - r.Singles;
+        r.Singles = lines.Where(l => l.Cover?.Issue.Type == IssueType.SingleIssue).Sum(l => l.Quantity);
+        r.Figures = lines.Where(l => l.Figure != null).Sum(l => l.Quantity);
+        r.Trades = r.Items - r.Singles - r.Figures;
         r.Revenue = lines.Sum(LineTotal);
         foreach (var s in kept)
         {
@@ -66,8 +68,9 @@ public class SalesReportService
                     _ => g.Key.ToString("ddd MMM d, yyyy")
                 }, g.Count(), g.Sum(s => s.Lines.Sum(l => l.Quantity)), g.Sum(s => s.Lines.Sum(LineTotal))))
             .ToList();
-        r.ByPublisher = Rows(lines, l => DistributorArchive.PublisherFolderName(l.Cover.Issue.Publisher));
-        r.TopSeries = Rows(lines, l => l.Cover.Issue.Series.Name).Take(15).ToList();
+        // A figure counts under its brand and its own name.
+        r.ByPublisher = Rows(lines, l => l.Cover != null ? DistributorArchive.PublisherFolderName(l.Cover.Issue.Publisher) : l.Figure?.Brand ?? "Figures");
+        r.TopSeries = Rows(lines, l => l.Cover?.Issue.Series.Name ?? l.Figure?.Name ?? "").Take(15).ToList();
         return r;
     }
 

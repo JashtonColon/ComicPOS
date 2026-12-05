@@ -1,0 +1,122 @@
+@* Figures (2026-12-05): merchandise from JBK International, sold at Checkout by
+   barcode. Its own catalog - comic pages never show these. "Update from JBK"
+   reads JBK's public product pages (FigureService); stock is the store's own
+   and only changes here or at Checkout. *@
+@page "/figures"
+@using ComicPos.Core.Models
+@using ComicPos.Data
+@inject FigureService FigureSvc
+@inject IServiceScopeFactory ScopeFactory
+@rendermode InteractiveServer
+@implements IDisposable
+
+<PageTitle>Figures - Comic POS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1>Figures</h1>
+        <p class="page-subtitle">@_all.Count.ToString("N0") on file · @_all.Count(f => f.StockQuantity > 0).ToString("N0") in stock</p>
+    </div>
+    <div class="btn-row">
+        <button class="btn-primary" disabled="@FigureService.JbkRunning" @onclick="UpdateFromJbk"><Icon Name="sync" />Update from JBK</button>
+    </div>
+</div>
+
+@if (FigureService.JbkStatus is { } status)
+{
+    <div class="status-banner @(FigureService.JbkRunning ? "is-busy" : "")" role="status">
+        @if (FigureService.JbkRunning) { <span class="spinner"></span> }
+        <span>@status @(FigureService.JbkRunning ? " An update reads every JBK product, about 30 minutes; it keeps going if you leave this page." : "")</span>
+    </div>
+}
+@if (_error != null) { <p class="error-text" role="alert">@_error</p> }
+
+<div class="toolbar">
+    <input type="search" placeholder="Search name, brand or scan a barcode" value="@_search" @oninput="OnSearch" style="min-width:320px" aria-label="Search figures" />
+</div>
+
+@if (_all.Count == 0)
+{
+    <div class="empty-state"><Icon Name="package" /><span>@(string.IsNullOrWhiteSpace(_search) ? "No figures yet - press Update from JBK." : $"No figures match \"{_search}\".")</span></div>
+}
+else
+{
+    <table class="pos-table">
+        <thead><tr><th></th><th>Name</th><th>Brand</th><th>Barcode</th><th>Price</th><th>In stock</th><th>At JBK</th></tr></thead>
+        <tbody>
+            @foreach (var f in _all.Take(_shown))
+            {
+                <tr>
+                    <td style="width:56px">@if (f.ImagePath != null) { <img src="api/figure-image/@f.Id" alt="" loading="lazy" style="width:48px;height:48px;object-fit:contain" /> }</td>
+                    <td>@f.Name</td>
+                    <td>@f.Brand</td>
+                    <td><code>@f.Barcode</code></td>
+                    <td>@f.Price.ToString("C")</td>
+                    <td><input type="number" min="0" style="width:70px" value="@f.StockQuantity" aria-label="Stock for @f.Name" @onchange="e => SaveStock(f, e.Value?.ToString())" /></td>
+                    <td>@(f.AvailableAtSource ? "Available" : "Not now")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    @if (_all.Count > _shown)
+    {
+        <div class="toolbar"><button class="btn-ghost" @onclick="@(() => _shown += 200)">Show @Math.Min(200, _all.Count - _shown) more</button></div>
+    }
+}
+
+@code {
+    private List<Figure> _all = new();
+    private string _search = "";
+    private int _shown = 200;
+    private string? _error;
+    private Timer? _poll;
+
+    protected override void OnInitialized()
+    {
+        Load();
+        if (FigureService.JbkRunning) StartPolling();
+    }
+
+    private void Load() => _all = FigureSvc.Search(_search);
+
+    private void OnSearch(ChangeEventArgs e)
+    {
+        _search = e.Value?.ToString() ?? "";
+        _shown = 200;
+        Load();
+    }
+
+    private void SaveStock(Figure f, string? value)
+    {
+        _error = null;
+        if (!int.TryParse(value, out var qty) || qty < 0) { _error = "Stock must be a whole number, 0 or more."; return; }
+        try { FigureSvc.SetStock(f.Id, qty); f.StockQuantity = qty; }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    // Runs in its own scope, not this page's: it keeps going when the page is left.
+    private void UpdateFromJbk()
+    {
+        _error = null;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                using var scope = ScopeFactory.CreateScope();
+                scope.ServiceProvider.GetRequiredService<FigureService>().UpdateFromJbk();
+            }
+            catch { /* the reason is in FigureService.JbkStatus */ }
+        });
+        StartPolling();
+    }
+
+    private void StartPolling() =>
+        _poll ??= new Timer(_ => InvokeAsync(() =>
+        {
+            if (!FigureService.JbkRunning) { _poll?.Dispose(); _poll = null; }
+            Load();
+            StateHasChanged();
+        }), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
+
+    public void Dispose() => _poll?.Dispose();
+}
