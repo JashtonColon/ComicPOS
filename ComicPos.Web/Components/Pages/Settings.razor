@@ -5,6 +5,7 @@
 @inject IEmailSettingsService EmailSettingsService
 @inject IBackupService Backup
 @inject IWorkerService WorkerService
+@inject IHostApplicationLifetime Lifetime
 @rendermode InteractiveServer
 
 <PageTitle>Settings - Comic POS</PageTitle>
@@ -219,6 +220,18 @@
     <button class="btn-ghost btn-sm" @onclick="RunBackup">Backup Database Now</button>
 </div>
 
+@* The release runs with no window of its own (2026-12-05), so closing the app
+   window leaves it running in the background (weekly sync, LOCG folder, backups).
+   This is the way to stop it; the Comic POS shortcut starts it again. *@
+<div class="panel" style="margin-top:16px">
+    <p class="list-row-title" style="margin-bottom:10px">Stop Comic POS</p>
+    <p class="help-text">
+        Closing this window leaves Comic POS running in the background, so the weekly catalog check and
+        backups keep going. Stop it here, e.g. before moving its folder. The Comic POS shortcut starts it again.
+    </p>
+    <button class="btn-ghost btn-sm" @onclick="StopApp">@(_confirmStop ? "Click again to stop" : "Stop Comic POS")</button>
+</div>
+
 <div class="form-actions" style="justify-content:flex-start;margin-top:16px">
     <button class="btn-primary" @onclick="SaveSettings">Save Settings</button>
 </div>
@@ -228,6 +241,13 @@
 </p>
 
 @code {
+    private bool _confirmStop;
+    private void StopApp()
+    {
+        if (!_confirmStop) { _confirmStop = true; return; }
+        Lifetime.StopApplication();
+    }
+
     private string _storeName = "";
     private string _address = "";
     private string _phone = "";
