@@ -120,9 +120,10 @@ somewhere durable.
   the distributor archive and imported (375 files, none with an import error).
 - ~~Task #115 — parallelizing `ClearPlaceholderCovers()`~~ — moot: its only
   caller was the Comic Vine re-scan, removed with the legacy sources 2026-12-03.
-- A pile of `.bak*`/`_fix_*.py` files at the repo root and inside
-  `ComicPos.Data/` from this editing pattern — harmless, untracked, safe to
-  leave or clean up, not safe to assume are "finished work in progress."
+- ~~A pile of `.bak*`/`_fix_*.py` files~~ - gone. 2026-12-03 cleanup also
+  removed the `ComicPos.Scratch` seed project (it wrote test data into the
+  live database) and tracked `.fuse_hidden*` sandbox files; leftovers were
+  moved to `D:\CODE\pos\set-aside\`, not deleted.
 - The Lunar Distribution archive-walk fix and the default-admin-worker fix
   (both described in `full-reset-2026-11-27.md`) are build- and run-tested:
   2026-12-03, a fresh install seeded Admin and every Lunar week is imported.

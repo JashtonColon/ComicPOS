@@ -5,5 +5,4 @@
   <Project Path="ComicPos.Importers/ComicPos.Importers.csproj" />
   <Project Path="ComicPos.Web/ComicPos.Web.csproj" />
   <Project Path="ComicPos.Tests/ComicPos.Tests.csproj" />
-  <Project Path="ComicPos.Scratch/ComicPos.Scratch.csproj" />
 </Solution>
