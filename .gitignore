@@ -499,3 +499,6 @@ graphify-out/
 
 # Linux FUSE leftovers from file sync
 .fuse_hidden*
+
+# Playwright browser-test logs and snapshots
+.playwright-mcp/
