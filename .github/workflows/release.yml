@@ -1,6 +1,8 @@
 # Builds the store's download. Push a tag like v1.0.0 and GitHub runs this:
 # tests, then a self-contained Windows build (the .NET runtime is inside, so
 # the register PC installs nothing), zipped and attached to a GitHub Release.
+# Single file: the zip holds ComicPos.Web.exe, wwwroot and two settings files,
+# not hundreds of DLLs (2026-12-04). web.config is IIS-only, so it's left out.
 name: Release
 
 on:
@@ -28,7 +30,8 @@ jobs:
         run: |
           $version = "${{ github.ref_name }}".TrimStart("v")
           dotnet publish ComicPos.Web -c Release -r win-x64 --self-contained true `
-            -p:DebugType=None -p:Version=$version -o out/ComicPOS
+            -p:DebugType=None -p:Version=$version -o out/ComicPOS `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:IsTransformWebConfigDisabled=true
           Compress-Archive -Path out/ComicPOS -DestinationPath "ComicPOS-${{ github.ref_name }}-win-x64.zip"
 
       - name: Publish the release
