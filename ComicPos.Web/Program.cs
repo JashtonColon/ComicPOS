@@ -198,17 +198,30 @@ app.MapGet("/api/cover-image/{coverId:int}", async (int coverId, ComicDbContext 
     return Results.File(path, contentType, lastModified: File.GetLastWriteTimeUtc(path), enableRangeProcessing: true);
 });
 
-app.MapGet("/api/cover-image/{coverId:int}/full", async (int coverId, IAutoFetchService autoFetch, ComicDbContext db, HttpContext http) =>
+// One hi-res download per cover at a time: the popup prefetches it, then the zoom asks again.
+var hiResFetches = new System.Collections.Concurrent.ConcurrentDictionary<int, Task<string?>>();
+app.MapGet("/api/cover-image/{coverId:int}/full", async (int coverId, ComicDbContext db, HttpContext http) =>
 {
-    var path = await Task.Run(() => autoFetch.GetHiResCoverPath(coverId));
-    if (path == null)
+    // Never keep the zoom waiting on Lunar/PRH (2026-12-04: a spinner for 10 s, or for
+    // good when their server hung). A hi-res copy not on disk yet downloads in the
+    // background, in its own scope since this request may be gone by then; after
+    // 2.5 s the thumbnail is shown instead, and the next zoom gets the big one.
+    var fetch = hiResFetches.GetOrAdd(coverId, id => Task.Run(() =>
     {
-        var cover = await db.Covers.FindAsync(coverId);
-        path = cover?.CoverImagePath;
-    }
+        try
+        {
+            using var scope = app.Services.CreateScope();
+            return scope.ServiceProvider.GetRequiredService<IAutoFetchService>().GetHiResCoverPath(id);
+        }
+        finally { hiResFetches.TryRemove(id, out _); }
+    }));
+    var path = await Task.WhenAny(fetch, Task.Delay(2500)) == fetch ? await fetch : null;
+    var hiRes = path != null;
+    path ??= (await db.Covers.FindAsync(coverId))?.CoverImagePath;
     if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return Results.NotFound();
     var contentType = path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? "image/png" : "image/jpeg";
-    http.Response.Headers.CacheControl = "private, max-age=3600"; // hi-res copies don't change once archived
+    // A thumbnail standing in isn't cached, so the next zoom picks up the hi-res copy.
+    http.Response.Headers.CacheControl = hiRes ? "private, max-age=3600" : "no-store";
     return Results.File(path, contentType, lastModified: File.GetLastWriteTimeUtc(path));
 });
 

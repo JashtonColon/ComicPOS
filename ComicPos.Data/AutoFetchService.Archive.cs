@@ -898,8 +898,13 @@ public partial class AutoFetchService
     // Full-size image for the popup: the archived hi-res file if there is one,
     // otherwise fetched once from the distributor and kept (local-first from
     // then on). Null = no better image than the thumbnail.
+    // Covers whose distributor picture turned out no bigger than the thumbnail:
+    // asked once per run, not on every zoom.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, bool> NoBiggerHiRes = new();
+
     public string? GetHiResCoverPath(int coverId)
     {
+        if (NoBiggerHiRes.ContainsKey(coverId)) return null;
         var c = _db.Covers.Include(x => x.Issue).ThenInclude(i => i.Series).FirstOrDefault(x => x.Id == coverId);
         if (c == null) return null;
         if (c.HiResImagePath != null && File.Exists(Archive.FullPath(c.HiResImagePath))) return Archive.FullPath(c.HiResImagePath);
@@ -918,6 +923,7 @@ public partial class AutoFetchService
                     : null;
             if (url == null) return null;
             TryFetchHiRes(c, folder, stem, url);
+            if (c.HiResImagePath == null) { NoBiggerHiRes[coverId] = true; return null; }
             _db.SaveChanges();
             return c.HiResImagePath != null ? Archive.FullPath(c.HiResImagePath) : null;
         }
