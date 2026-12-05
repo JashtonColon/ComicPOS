@@ -2289,6 +2289,16 @@ public partial class AutoFetchService : IAutoFetchService
     // doesn't pass stays unlinked and is listed, rather than guessed.
     // Re-evaluated every time, so a link also corrects itself once missing
     // issues arrive. Runs as repair step 6 and after every import.
+    // A series' single issues, minus any on another volume's UPC: BATMAN 2025
+    // holding the 2023 #428 one-shot looked like a run that began in 2023 and took
+    // Zdarsky's 2022 trades (2026-12-05). A reprinted #1 shares its run's UPC, so it stays.
+    private static List<Issue> RunIssues(Series s)
+    {
+        var singles = s.Issues.Where(i => i.Type == IssueType.SingleIssue).ToList();
+        var own = singles.Select(VolumeUpcOf).OfType<string>().GroupBy(u => u).Where(g => g.Count() >= 3).Select(g => g.Key).ToHashSet();
+        return own.Count == 0 ? singles : singles.Where(i => VolumeUpcOf(i) is not string u || own.Contains(u)).ToList();
+    }
+
     private string LinkCollectedEditions(bool dryRun, out int changed)
     {
         var trace = new System.Text.StringBuilder();
@@ -2314,8 +2324,8 @@ public partial class AutoFetchService : IAutoFetchService
                 var release = trade.Issues.Min(i => i.ReleaseDate) ?? DateOnly.MaxValue;
                 var publisher = trade.Issues.First().Publisher;
                 parent = ongoing.GetValueOrDefault(key)?
-                    .Where(s => s.Issues.Any(i => i.Type == IssueType.SingleIssue && i.Publisher == publisher && i.ReleaseDate < release))
-                    .OrderByDescending(s => s.Issues.Where(i => i.Type == IssueType.SingleIssue).Min(i => i.ReleaseDate))
+                    .Where(s => RunIssues(s).Any(i => i.Publisher == publisher && i.ReleaseDate < release))
+                    .OrderByDescending(s => RunIssues(s).Min(i => i.ReleaseDate))
                     .FirstOrDefault();
             }
 
@@ -2480,10 +2490,7 @@ public partial class AutoFetchService : IAutoFetchService
 
                 var split = existing ?? new Series { Name = series.Name, StartYear = first?.Year ?? series.StartYear };
                 if (existing == null) _db.AllSeries.Add(split);
-                foreach (var issue in v.Issues.Where(i => !split.Issues.Any(x => Math.Abs(x.IssueNumber - i.IssueNumber) < 0.01f && x.Type == i.Type)))
-                {
-                    MoveIssue(issue, split);
-                }
+                foreach (var issue in v.Issues) MoveOrMerge(issue, split);
             }
             // Only when a volume really left: a run that merely changed UPC (I Hate
             // Fairyland #43 -> #44) was re-dated to its newer UPC's first issue here
@@ -2507,12 +2514,14 @@ public partial class AutoFetchService : IAutoFetchService
             .Where(g => g.Count() > 1);
         foreach (var g in sameName)
         {
-            var ranges = g.Select(s => (Series: s, Known: s.Issues.Where(i => i.Type == IssueType.SingleIssue && VolumeUpcOf(i) != null).Select(i => i.IssueNumber).ToList()))
+            var upcsOf = g.ToDictionary(s => s, s => s.Issues.Select(VolumeUpcOf).OfType<string>().GroupBy(u => u).Where(x => x.Count() >= 3).Select(x => x.Key).ToHashSet());
+            // Only issues on one of the series' own volume UPCs: a one-shot it holds
+            // (BATMAN 2025's #428) would stretch its range to #1-#428.
+            var ranges = g.Select(s => (Series: s, Known: s.Issues.Where(i => i.Type == IssueType.SingleIssue && VolumeUpcOf(i) is string u && upcsOf[s].Contains(u)).Select(i => i.IssueNumber).ToList()))
                 .Where(x => x.Known.Count >= 3)
                 .Select(x => (x.Series, Min: x.Known.Min(), Max: x.Known.Max()))
                 .ToList();
             if (ranges.Count < 2) continue;
-            var upcsOf = g.ToDictionary(s => s, s => s.Issues.Select(VolumeUpcOf).OfType<string>().GroupBy(u => u).Where(x => x.Count() >= 3).Select(x => x.Key).ToHashSet());
             foreach (var s in g)
             foreach (var issue in s.Issues.Where(i => i.Type == IssueType.SingleIssue).ToList())
             {
@@ -2521,27 +2530,28 @@ public partial class AutoFetchService : IAutoFetchService
                 if (upc != null && !upcsOf[s].Contains(upc))
                 {
                     var owner = g.Where(x => x != s && upcsOf[x].Contains(upc)).ToList();
-                    if (owner.Count == 1 && !owner[0].Issues.Any(i => Math.Abs(i.IssueNumber - issue.IssueNumber) < 0.01f && i.Type == issue.Type))
+                    if (owner.Count == 1)
                     {
                         trace.AppendLine($"  \"{s.Name}\" #{issue.IssueNumber:0.##} (UPC {upc}) -> series #{owner[0].Id} ({owner[0].StartYear}), which is that volume");
                         moved++;
-                        if (!dryRun) MoveIssue(issue, owner[0]);
+                        if (!dryRun) MoveOrMerge(issue, owner[0]);
+                        continue;
                     }
-                    continue;
+                    // A UPC that is no sibling's volume (a poster insert sold with
+                    // BATMAN #125) goes by its number below, like one with no UPC.
+                    if (g.Any(x => upcsOf[x].Contains(upc))) continue;
                 }
-                if (upc != null) continue;
                 // Distance from the run's numbering (0 = inside it). Nearest run
                 // within 5 issues wins, if it's closer than the issue's own.
                 float Dist((Series Series, float Min, float Max) r) =>
                     issue.IssueNumber < r.Min ? r.Min - issue.IssueNumber : issue.IssueNumber > r.Max ? issue.IssueNumber - r.Max : 0;
                 var own = ranges.Where(r => r.Series == s).Select(Dist).DefaultIfEmpty(float.MaxValue).Min();
                 var home = ranges.Where(r => r.Series != s && Dist(r) <= 5 && Dist(r) < own).OrderBy(Dist).Take(2).ToList();
-                if (home.Count == 0 || (home.Count == 2 && Dist(home[1]) == Dist(home[0]))
-                    || home[0].Series.Issues.Any(i => Math.Abs(i.IssueNumber - issue.IssueNumber) < 0.01f && i.Type == issue.Type)) continue;
+                if (home.Count == 0 || (home.Count == 2 && Dist(home[1]) == Dist(home[0]))) continue;
                 trace.AppendLine($"  \"{s.Name}\" #{issue.IssueNumber:0.##} (no volume UPC) -> series #{home[0].Series.Id} ({home[0].Series.StartYear}), whose run is #{home[0].Min:0.##}-#{home[0].Max:0.##}");
                 moved++;
                 if (dryRun) continue;
-                MoveIssue(issue, home[0].Series);
+                MoveOrMerge(issue, home[0].Series);
             }
         }
         if (!dryRun && moved > 0) _db.SaveChanges();
@@ -2562,6 +2572,33 @@ public partial class AutoFetchService : IAutoFetchService
     {
         issue.Series = to;
         to.Issues.Add(issue);
+    }
+
+    // Into a series that already has this number, the issue's covers join that
+    // issue instead (later printings: BATMAN 2025 held 2016-run #89/#90/#104 3rd
+    // printings; skipping them is what left them behind, 2026-12-05).
+    private void MoveOrMerge(Issue issue, Series to)
+    {
+        var same = to.Issues.FirstOrDefault(x => x != issue && Math.Abs(x.IssueNumber - issue.IssueNumber) < 0.01f && x.Type == issue.Type);
+        if (same == null) MoveIssue(issue, to);
+        else MergeIssueInto(issue, same);
+    }
+
+    // Moves an issue's covers onto the same issue in another series (a clashing
+    // letter gets a free one), then its holds, then deletes the emptied issue.
+    private void MergeIssueInto(Issue issue, Issue target)
+    {
+        var covers = issue.Covers.ToList();
+        ResolveCoverLetters(covers.Select(c => (c, false)).ToList(), target.Covers.Select(c => c.CoverLetter).ToList());
+        foreach (var cover in covers)
+        {
+            issue.Covers.Remove(cover);
+            target.Covers.Add(cover);
+        }
+        foreach (var hold in _db.IssueHolds.Where(h => h.IssueId == issue.Id).ToList())
+            hold.IssueId = target.Id;
+        issue.Series.Issues.Remove(issue);
+        _db.Issues.Remove(issue);
     }
 
     // Two covers on one issue with the same letter. Created 2026-11-27 by
