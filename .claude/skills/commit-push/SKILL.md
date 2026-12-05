@@ -115,6 +115,14 @@ Pushing a `v*` tag builds the Windows release and publishes it to the store
   `docs(release-notes): ...` and push.
 - Next version: `git tag --sort=-v:refname | head -1`, bump the last number
   (v1.0.5 -> v1.0.6) unless the user names another.
+- Tag only once the notes are really in: in ONE command chained with `&&`
+  from editing the notes to pushing the tag, so any failed step stops the
+  tag, and check that `git log -1 --format=%s` on main is the
+  `docs(release-notes)` commit before tagging. (2026-12-05: a failed notes
+  edit sat on its own line, the tag ran anyway, and v1.0.9 went out with
+  v1.0.8's notes.) If a tag ever does go out with wrong notes, don't move it:
+  fix the file on main and run `gh release edit vX.Y.Z --notes-file
+  docs/release-notes.md` once the release workflow has finished.
 - `git tag -a vX.Y.Z -m "Comic POS vX.Y.Z"` on main, then
   `git push origin vX.Y.Z`. Report the release link
   (`https://github.com/JashtonColon/ComicPOS/releases/tag/vX.Y.Z`) and check
