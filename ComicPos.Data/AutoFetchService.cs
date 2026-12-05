@@ -2510,6 +2510,7 @@ public partial class AutoFetchService : IAutoFetchService
         // issue - left in the 2025 relaunch). Ranges come from issues whose
         // volume IS known, so a series can't "claim" by its own strays.
         var moved = 0;
+        var movedFrom = new List<int>();
         var sameName = _db.AllSeries.Include(s => s.Issues).ThenInclude(i => i.Covers).ToList()
             .Where(s => !s.Name.Contains("Facsimile", StringComparison.OrdinalIgnoreCase))
             .GroupBy(s => SeriesNameKey.Normalize(s.Name).ToUpperInvariant())
@@ -2536,7 +2537,7 @@ public partial class AutoFetchService : IAutoFetchService
                     {
                         trace.AppendLine($"  \"{s.Name}\" #{issue.IssueNumber:0.##} (UPC {upc}) -> series #{owner[0].Id} ({owner[0].StartYear}), which is that volume");
                         moved++;
-                        if (!dryRun) MoveOrMerge(issue, owner[0]);
+                        if (!dryRun) { movedFrom.Add(s.Id); MoveOrMerge(issue, owner[0]); }
                         continue;
                     }
                     // A UPC that is no sibling's volume (a poster insert sold with
@@ -2553,10 +2554,15 @@ public partial class AutoFetchService : IAutoFetchService
                 trace.AppendLine($"  \"{s.Name}\" #{issue.IssueNumber:0.##} (no volume UPC) -> series #{home[0].Series.Id} ({home[0].Series.StartYear}), whose run is #{home[0].Min:0.##}-#{home[0].Max:0.##}");
                 moved++;
                 if (dryRun) continue;
+                movedFrom.Add(s.Id);
                 MoveOrMerge(issue, home[0].Series);
             }
         }
-        if (!dryRun && moved > 0) _db.SaveChanges();
+        if (!dryRun && moved > 0)
+        {
+            _db.SaveChanges();
+            DeleteEmptySeries(movedFrom); // a one-issue stray series left empty
+        }
         found += moved;
 
         trace.AppendLine(found == 0 ? "Nothing to repair." : $"{found} volume split(s)/issue move(s) {(dryRun ? "to make" : "made")}.");
