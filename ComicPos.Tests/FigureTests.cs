@@ -58,10 +58,11 @@ public class JbkParseTests
         const string xml = """
         <urlset><url><loc>https://www.thejbkinternational.com/</loc></url>
         <url><loc>https://www.thejbkinternational.com/products/little-buddy-kirby</loc><lastmod>2026-11-27T13:25:16-08:00</lastmod></url>
-        <url><loc>https://www.thejbkinternational.com/products/no-date</loc></url></urlset>
+        <url><loc>https://www.thejbkinternational.com/products/no-date</loc></url>
+        <url><loc>https://www.thejbkinternational.com/products/uzaki-chan-%CF%89-figure</loc></url></urlset>
         """;
         var e = FigureService.ParseProductSitemap(xml);
-        Assert.Equal(new[] { "little-buddy-kirby", "no-date" }, e.Select(x => x.Handle).ToArray());
+        Assert.Equal(new[] { "little-buddy-kirby", "no-date", "uzaki-chan-ω-figure" }, e.Select(x => x.Handle).ToArray());
         Assert.Equal(new DateTime(2026, 11, 27, 21, 25, 16, DateTimeKind.Utc), e[0].LastMod);
         Assert.Null(e[1].LastMod);
     }

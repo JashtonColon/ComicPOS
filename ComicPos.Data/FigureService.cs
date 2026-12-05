@@ -72,7 +72,8 @@ public class FigureService
     // <url><loc>https://.../products/{handle}</loc><lastmod>2026-11-27T13:25:16-08:00</lastmod></url>
     internal static List<SitemapEntry> ParseProductSitemap(string xml) =>
         Regex.Matches(xml, @"<url>\s*<loc>[^<]*/products/(?<h>[^<?/]+)</loc>\s*(?:<lastmod>(?<m>[^<]+)</lastmod>)?", RegexOptions.IgnoreCase)
-            .Select(m => new SitemapEntry(WebUtility.HtmlDecode(m.Groups["h"].Value),
+            // The sitemap writes "ω" as %CF%89; decoded here, since the request encodes it again.
+            .Select(m => new SitemapEntry(Uri.UnescapeDataString(WebUtility.HtmlDecode(m.Groups["h"].Value)),
                 DateTime.TryParse(m.Groups["m"].Value, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var d) ? d : null))
             .ToList();
 
