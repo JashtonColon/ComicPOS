@@ -78,6 +78,50 @@ namespace ComicPos.Data.Migrations
                     b.ToTable("Covers");
                 });
 
+            modelBuilder.Entity("ComicPos.Core.Models.DrawerCount", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal>("Coins")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CountedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Fifties")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Fives")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Hundreds")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsClose")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Ones")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Tens")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Twenties")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Twos")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("WorkerName")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("DrawerCounts");
+                });
+
             modelBuilder.Entity("ComicPos.Core.Models.Customer", b =>
                 {
                     b.Property<int>("Id")
@@ -246,16 +290,25 @@ namespace ComicPos.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<decimal>("CashAmount")
+                        .HasColumnType("TEXT");
+
                     b.Property<int?>("CustomerId")
                         .HasColumnType("INTEGER");
 
                     b.Property<bool>("IsVoided")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("PaymentMethod")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("SoldAt")
                         .HasColumnType("TEXT");
 
                     b.Property<decimal>("StoreCreditUsed")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal?>("Tax")
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");

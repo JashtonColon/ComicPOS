@@ -9,6 +9,7 @@ public class ComicDbContext : DbContext
     public DbSet<Issue> Issues { get; set; } = null!;
     public DbSet<Cover> Covers { get; set; } = null!;
     public DbSet<Sale> Sales { get; set; } = null!;
+    public DbSet<DrawerCount> DrawerCounts { get; set; } = null!;
     public DbSet<SaleLine> SaleLines { get; set; } = null!;
     public DbSet<Customer> Customers { get; set; } = null!;
     public DbSet<PullListEntry> PullListEntries { get; set; } = null!;
