@@ -1162,26 +1162,15 @@
         await RefreshGrid(reload: true);
     }
 
-    // Second fallback, added 2026-11-24 with both Metron (IP/Cloudflare
-    // blocked) and LOCG (Cloudflare now actively rejecting the manual
-    // click too - see metron-integration-notes.md) down at the same
-    // time. This calls the ORIGINAL AutoFetchService.CheckForNewIssues() -
-    // ComicList + Extended Forecast + Comicade FOC + Comic Vine new-#1
-    // discovery, the four-source pipeline that ran this app before
-    // Metron existed. Still fully wired up and working, just demoted to
-    // "not the default" once Metron became primary - nothing new had to
-    // be built here, just a button pointing at code that was already
-    // there. No onProgress parameter on this one (unlike the Metron/LOCG
-    // methods) - every source it calls is a plain HTTP/REST request, so
-    // a full run is seconds, not hours, and doesn't need a live status
-    // line to avoid looking hung.
+    // "Sync Lunar & PRH": AutoFetchService.CheckForNewIssues - Lunar's recent
+    // and upcoming weeks plus every PRH catalog (archived past files reused).
     private async Task RunCheckForNewIssues()
     {
         if (_checking) return;
         _checking = true;
         _resultMessage = null;
         _resultTrace = null;
-        _status = "Checking ComicList, Extended Forecast, Comicade FOC, and Comic Vine (no Metron, no LOCG, no Cloudflare)...";
+        _status = "Syncing Lunar & PRH...";
 
         AutoFetchResult? result = null;
         Exception? error = null;
