@@ -87,6 +87,11 @@ price and stock quantity and save.
   - **Fetch Everything** runs all of the above in order. It can take
     hours; a Wi-Fi drop stops it cleanly and says what to re-run.
 
+  - **Back issues (2020 on)** come from the Grand Comics Database
+    (comics.org, CC BY-SA 4.0). Comic POS downloads a small index (about
+    3 MB) from this project's GitHub release by itself the first time it's
+    needed.
+
   Everything found is added to inventory as not-yet-received, zero-stock
   items, ready for the receiving workflow above. (The older Comic Vine,
   Metron, LOCG, ComicList and Comicade sources were removed in v1.0.3.)
