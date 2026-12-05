@@ -19,11 +19,20 @@ public class StoreSettings
     // one is due (on startup, and roughly every Sunday while it's open).
     public DateTime? LastAutoFetchRun { get; set; }
 
-    // Comma-separated publisher names (e.g. "Marvel, DC Comics, Image Comics")
-    // used to filter the weekly "new #1s" discovery pass, which otherwise
-    // searches EVERY publisher on Comic Vine (including manga/small press)
-    // for brand-new series launches. Blank/null = no filter, include all.
-    public string? TrackedPublishers { get; set; }
+    // Publishers the Lunar/PRH/Previews imports keep, comma-separated. A row is
+    // kept when its publisher name CONTAINS one of these, ignoring case - so use
+    // the shortest unique form: Lunar writes both "DC Comics" and plain "DC",
+    // and "DC Comics" is not inside "DC". Blank = keep every publisher (that
+    // includes book-trade ones like HarperCollins and Scholastic).
+    public string? TrackedPublishers { get; set; } = DefaultTrackedPublishers;
+
+    // A new install's list (2026-12-03): the comic-shop publishers Lunar and
+    // PRH carry, minus book-trade houses. Dynamite is Lunar's biggest publisher.
+    public const string DefaultTrackedPublishers =
+        "Marvel, DC, Image, Dark Horse, IDW, BOOM, Oni Press, DSTLRY, Dynamite, Titan, Mad Cave, Archie, Ahoy, " +
+        "Vault, Massive, Bad Idea, AWA, VIZ Media, UDON, Valiant, Ablaze, Scout Comics, Zenescope, Behemoth, " +
+        "Source Point, Humanoids, Rebellion, Fantagraphics, Drawn & Quarterly, Kodansha, Yen Press, Seven Seas, " +
+        "Antarctic Press, American Mythology, Abstract Studio, Whatnot, Heavy Metal, Clover Press";
 
     // Where the Lunar/PRH distributor archive lives (source XLSX files and
     // per-series cover folders). Blank = DistributorArchive next to the database.

@@ -102,7 +102,9 @@ price and stock quantity and save.
 Set your store name and sales tax rate, your email settings for the FOC
 report (including the daily auto-send option above), the publishers the
 Lunar/PRH imports keep (comma-separated; each name is matched as text
-inside the publisher, e.g. `Marvel, DC Comics, Image`),
+inside the publisher, so use the short form: `DC` also catches Lunar's
+"DC Comics", but `DC Comics` misses its plain "DC"; a new install starts with
+the usual comic-shop publishers, Dynamite included),
 and you can trigger a one-click database backup (saved to
 `%LOCALAPPDATA%\ComicPos\Backups\`) any time. It's a good habit to do this
 every so often, or before any major data import.
