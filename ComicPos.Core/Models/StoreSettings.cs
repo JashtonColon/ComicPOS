@@ -79,6 +79,9 @@ public class StoreSettings
     // every startup.
     public bool WrongEraCoverCleanupApplied { get; set; }
 
+    // Set once BackgroundJobsService filled Issue.Format for books imported before it existed.
+    public bool PrhFormatsBackfilled { get; set; }
+
     // Set once the first-start catalog fill (BackgroundJobsService) finished,
     // or was skipped because the store already had its catalog.
     public bool FirstCatalogFillDone { get; set; }
