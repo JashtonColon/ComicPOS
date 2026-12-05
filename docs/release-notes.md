@@ -1,17 +1,12 @@
 ## What's new
-- **Figures:** a new **Figures** page (sidebar, under Catalog) for JBK
-  International's figures and plushes - picture, price, barcode, your stock
-  (type it right in the list), and whether JBK has it to order. Press
-  **Update from JBK** to load or refresh them: it reads JBK's whole store
-  slowly in the background (about 30 minutes) and keeps going if you leave
-  the page. It never changes your stock counts.
-- **Sell figures at Checkout:** scan a figure's barcode like a comic. Selling
-  takes it out of stock, voiding puts it back, and Sales Reports count
-  figures next to singles and trades.
-- **Check everything** (Repair Catalog) now also refreshes JBK figures, and a
-  new install loads them by itself after the comics.
-- **Sidebar:** no more scrollbar - on shorter screens the menu tightens up so
-  it all fits.
+- **More JBK figures load:** about 79 of JBK's products were skipped by
+  **Update from JBK**. Products whose name has a special character (like
+  "ω") now load, and so do prize figures JBK lists by the maker's product
+  number instead of a barcode (Banpresto, Taito). Press **Update from JBK**
+  once on the Figures page to bring them in.
+- **Selling those prize figures:** the number on their box is a different
+  code, so at Checkout type the number shown in the figure's name (e.g.
+  "Banpresto 2832000 ...") into the scan box instead of scanning.
 
 ## Install on the store's register (Windows 10 or 11, 64-bit)
 
