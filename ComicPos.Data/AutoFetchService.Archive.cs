@@ -160,6 +160,21 @@ public partial class AutoFetchService
         return result;
     }
 
+    // One-time fill of Issue.Format (added 2026-12-04) for books imported before
+    // it existed: PRH's archived catalogs, matched by each cover's UPC/ISBN.
+    public int BackfillPrhFormats()
+    {
+        var byUpc = PrhRowsByUpc();
+        var filled = 0;
+        foreach (var issue in _db.Issues.Include(i => i.Covers).Where(i => i.Format == null && i.Covers.Any(c => c.Distributor == DistributorArchive.Prh)).ToList())
+        {
+            issue.Format = issue.Covers.Select(c => c.SourceRowKey != null && byUpc.TryGetValue(c.SourceRowKey, out var row) ? row.Format : null).FirstOrDefault(x => x != null);
+            if (issue.Format != null) filled++;
+        }
+        _db.SaveChanges();
+        return filled;
+    }
+
     // ---- source-row index (extracted metadata, kept apart from the originals) ----
 
     // One distributor row, without its image bytes. Cached per source file as

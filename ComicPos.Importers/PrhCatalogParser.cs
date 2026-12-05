@@ -133,6 +133,7 @@ public static class PrhCatalogParser
             row.TypeHint = format == "CB" || format.Length == 0
                 ? IssueType.SingleIssue
                 : IssueType.CollectedEdition;
+            row.Format = format switch { "TR" => "Trade Paperback", "HC" => "Hardcover", _ => null };
 
             row.Publisher = GetText(xlRow, "Imprint").ToUpperInvariant();
             var creators = GetText(xlRow, "Creators");

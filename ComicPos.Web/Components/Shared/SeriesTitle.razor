@@ -1,0 +1,10 @@
+@* A series name as shown to staff: trade codes (TP/HC/OGN...) and Lunar's
+   ordering notes come out of the title and the format shows as a badge -
+   see ComicPos.Core.TradeTitle. Series.Name itself is never changed. *@
+@namespace ComicPos.Web.Components.Shared
+@{ var (title, format) = ComicPos.Core.TradeTitle.Split(Name ?? ""); }
+@title@if (format != null) {<span class="badge badge-muted format-badge">@format</span>}
+
+@code {
+    [Parameter, EditorRequired] public string? Name { get; set; }
+}

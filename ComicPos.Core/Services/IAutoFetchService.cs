@@ -74,6 +74,9 @@ public class AutoFetchResult
 // by hand from a link/unlink screen.
 public interface IAutoFetchService
 {
+    // One-time: fill Issue.Format from the archived PRH catalogs. Returns how many.
+    int BackfillPrhFormats();
+
     // Back issues from GCD's downloaded database, on sale 2020 to now: fills
     // gaps only (never overwrites Lunar/PRH), images from PRH when it has
     // them. dryRun = count only. See AutoFetchService.Gcd.cs.

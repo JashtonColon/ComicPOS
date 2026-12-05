@@ -79,7 +79,7 @@ else
                 <tbody>
                     @foreach (var entry in _topSellers)
                     {
-                        <tr><td>@entry.SeriesName</td><td>@entry.QuantitySold</td></tr>
+                        <tr><td><SeriesTitle Name="@entry.SeriesName" /></td><td>@entry.QuantitySold</td></tr>
                     }
                     @if (_topSellers.Count == 0)
                     {
@@ -97,7 +97,7 @@ else
                     @foreach (var entry in _lowStock)
                     {
                         <tr>
-                            <td>@entry.SeriesName (@entry.StartYear)</td>
+                            <td><SeriesTitle Name="@entry.SeriesName" /> (@entry.StartYear)</td>
                             <td>@entry.IssueNumber.ToString("0.##")</td>
                             <td>@entry.CoverLetter</td>
                             <td>@entry.StockQuantity</td>
@@ -175,9 +175,9 @@ else
         <div class="book-grid is-dense">
             @foreach (var b in books)
             {
-                <button class="book-card" @onclick="@(() => Nav.NavigateTo($"series-browse?series={b.SeriesId}"))" title="Open @b.SeriesName">
+                <button class="book-card" @onclick="@(() => Nav.NavigateTo($"series-browse?series={b.SeriesId}"))" title="Open @ComicPos.Core.TradeTitle.Plain(b.SeriesName)">
                     <div class="cover-frame">
-                        <img loading="lazy" decoding="async" alt="@b.SeriesName #@b.IssueNumber.ToString("0.##") cover"
+                        <img loading="lazy" decoding="async" alt="@ComicPos.Core.TradeTitle.Plain(b.SeriesName) #@b.IssueNumber.ToString("0.##") cover"
                              class="@(b.HasImage ? "" : "is-placeholder")"
                              src="@(b.HasImage ? $"/api/cover-image/{b.CoverId}" : "/img/no-cover.svg")"
                              onerror="this.onerror=null;this.classList.add('is-placeholder');this.src='/img/no-cover.svg';" />
@@ -187,7 +187,7 @@ else
                         }
                     </div>
                     <div class="book-meta">
-                        <div class="book-title">@b.SeriesName <span class="book-num">#@b.IssueNumber.ToString("0.##")</span></div>
+                        <div class="book-title"><SeriesTitle Name="@b.SeriesName" /> <span class="book-num">#@b.IssueNumber.ToString("0.##")</span></div>
                         <div class="book-sub">@(b.Publisher ?? "")</div>
                         <div class="book-dates"><span><b>@b.ReleaseDate?.ToString("MMM d", CultureInfo.InvariantCulture)</b></span></div>
                     </div>

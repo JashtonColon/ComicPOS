@@ -62,6 +62,13 @@ public class BackgroundJobsService : BackgroundService
             // on downloads for minutes (the first fill: hours).
             await Task.Factory.StartNew(() => RunFirstCatalogFillIfNeeded(autoFetch, storeSettings, scope.ServiceProvider.GetRequiredService<ComicPos.Data.ComicDbContext>()), TaskCreationOptions.LongRunning);
             await Task.Factory.StartNew(() => RunWeeklyCheckIfDue(autoFetch), TaskCreationOptions.LongRunning);
+            if (!storeSettings.Load().PrhFormatsBackfilled)
+            {
+                await Task.Factory.StartNew(() => autoFetch.BackfillPrhFormats(), TaskCreationOptions.LongRunning);
+                var s = storeSettings.Load();
+                s.PrhFormatsBackfilled = true;
+                storeSettings.Save(s);
+            }
             TrySendAutoFocReport(email, emailSettings, focReport);
             TryAutoBackup(backupService, storeSettings);
         }

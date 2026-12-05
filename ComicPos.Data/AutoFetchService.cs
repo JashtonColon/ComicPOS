@@ -396,7 +396,8 @@ public partial class AutoFetchService : IAutoFetchService
             Upc = row.Upc,
             Description = row.Creators,
             VariantLabel = row.VariantText,
-            TypeHint = row.TypeHint
+            TypeHint = row.TypeHint,
+            Format = row.Format
         }).ToList();
 
         onProgress?.Invoke($"{entries.Count} entr{(entries.Count == 1 ? "y" : "ies")} ready - matching against inventory...");
@@ -1980,6 +1981,8 @@ public partial class AutoFetchService : IAutoFetchService
         trace.AppendLine(RepairCoverSuffixSeries(dryRun, onProgress, out var n1));
         onProgress?.Invoke("2/6 Checking for facsimiles filed under a current series...");
         trace.AppendLine(RepairFacsimileCovers(dryRun, out var n2));
+        onProgress?.Invoke("3/6 Checking for trades filed as a cover of their comic...");
+        trace.AppendLine(SplitTradesFromComics(dryRun, out var n3b)); // before 3: a moved trade can be a Lunar twin
         onProgress?.Invoke("3/6 Checking for Lunar trades PRH already has...");
         trace.AppendLine(RemoveLunarTradeTwins(dryRun, out var n3));
         onProgress?.Invoke("4/6 Checking cover letters that are really variant names...");
@@ -2002,6 +2005,7 @@ public partial class AutoFetchService : IAutoFetchService
         if (n0 > 0) result.Added.Add($"{n0} duplicate cover letter(s)");
         if (n1 > 0) result.Added.Add($"{n1} variant-named series");
         if (n2 > 0) result.Added.Add($"{n2} facsimile cover(s) / leftover series");
+        if (n3b > 0) result.Added.Add($"{n3b} comic(s) with their trade filed as a cover");
         if (n3 > 0) result.Added.Add($"{n3} Lunar trade(s) duplicated by PRH");
         if (n4a > 0) result.Added.Add($"{n4a} cover(s) with a variant name in the letter slot");
         if (n4b > 0) result.Added.Add($"{n4b} incentive cover label(s) restored");
@@ -3362,6 +3366,17 @@ public partial class AutoFetchService : IAutoFetchService
 
             var groupVolumeUpc = VolumeUpcOf(group);
 
+            // A PRH trade named exactly like a run of comics goes in "<name> TP/HC",
+            // not onto comic #1 - see AutoFetchService.TradeCovers.
+            if (group.Any(e => e.Distributor == DistributorArchive.Prh && e.TypeHint == IssueType.CollectedEdition)
+                && !group.Any(e => e.Upc != null && issueByBarcode.ContainsKey(e.Upc))
+                && seriesByName.TryGetValue(seriesKey, out var sameNamedRun)
+                && sameNamedRun.Any(s => s.Issues.Any(i => i.Covers.Any(IsComicCover))))
+            {
+                seriesName = TradeSeriesName(seriesName, group.Select(e => e.Format).FirstOrDefault(f => f != null));
+                seriesKey = SeriesNameKey.Normalize(seriesName);
+            }
+
             var onFile = group.Select(e => e.Upc).OfType<string>()
                 .Select(u => issueByBarcode.GetValueOrDefault(u))
                 .FirstOrDefault(i => i != null && Math.Abs(i.IssueNumber - issueNumber) < 0.01f);
@@ -3450,6 +3465,7 @@ public partial class AutoFetchService : IAutoFetchService
                     existingIssue.Type = IssueType.CollectedEdition;
                     result.Added.Add($"{seriesName}: now a collected edition (PRH format).");
                 }
+                existingIssue.Format ??= group.Select(e => e.Format).FirstOrDefault(f => f != null);
                 AddMissingCoverVariants(existingIssue, group, seriesName, barcodePrefix, result, batchClaimedBarcodes);
                 continue;
             }
@@ -3579,6 +3595,7 @@ public partial class AutoFetchService : IAutoFetchService
                 // same guess regardless of what's actually available.
                 Type = group.First().TypeHint
                     ?? (StripCollectedEditionSuffix(seriesName) != null ? IssueType.CollectedEdition : IssueType.SingleIssue),
+                Format = group.Select(e => e.Format).FirstOrDefault(f => f != null),
                 ReleaseDate = entryReleaseDate,
                 FocDate = entryFocDate,
                 Covers = covers

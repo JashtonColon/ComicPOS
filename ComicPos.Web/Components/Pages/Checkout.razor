@@ -235,7 +235,7 @@
         _cartRows = _sale.Lines.Select(l => new CartRow
         {
             Line = l,
-            SeriesLabel = $"{l.Cover.Issue.Series.Name} ({l.Cover.Issue.Series.StartYear})",
+            SeriesLabel = $"{ComicPos.Core.TradeTitle.Plain(l.Cover.Issue.Series.Name)} ({l.Cover.Issue.Series.StartYear})",
             Quantity = l.Quantity.ToString(),
             PriceEach = l.PriceEach.ToString("0.00"),
             Discount = l.DiscountPercent.ToString("0.00"),
@@ -330,7 +330,7 @@
         if (priorPurchase != null)
         {
             var issue = priorPurchase.Cover.Issue;
-            _priorPurchaseWarning = $"{_selectedCustomerName} already bought {issue.Series.Name} #{issue.IssueNumber:0.##} [{priorPurchase.Cover.CoverLetter}] on {priorPurchase.Sale.SoldAt:MMM d, yyyy}.";
+            _priorPurchaseWarning = $"{_selectedCustomerName} already bought {ComicPos.Core.TradeTitle.Plain(issue.Series.Name)} #{issue.IssueNumber:0.##} [{priorPurchase.Cover.CoverLetter}] on {priorPurchase.Sale.SoldAt:MMM d, yyyy}.";
         }
     }
 
@@ -577,7 +577,7 @@
 
         foreach (var line in sale.Lines)
         {
-            var name = Esc($"{line.Cover.Issue.Series.Name} #{line.Cover.Issue.IssueNumber:0.##} [{ComicPos.Core.CoverLabel.Of(line.Cover)}]");
+            var name = Esc($"{ComicPos.Core.TradeTitle.Plain(line.Cover.Issue.Series.Name)} #{line.Cover.Issue.IssueNumber:0.##} [{ComicPos.Core.CoverLabel.Of(line.Cover)}]");
             var lineTotal = line.PriceEach * line.Quantity * (1 - line.DiscountPercent / 100);
             sb.Append("<tr>");
             sb.Append($"<td class=\"col-qty\">{line.Quantity}</td>");

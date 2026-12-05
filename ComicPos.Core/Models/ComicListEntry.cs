@@ -146,6 +146,7 @@ public class ComicListEntry
     // for every other source, which keeps using the existing name-based
     // guess exactly as before.
     public IssueType? TypeHint { get; set; }
+    public string? Format { get; set; } // PRH only, see Issue.Format
 
     // Traceability, set only by the Lunar/PRH imports - copied onto the Cover
     // this entry creates (see Cover.Distributor/SourceFileId/SourceRowKey).
