@@ -223,6 +223,8 @@ public class DistributorArchive
     public static string PublisherFolderName(string? publisher)
     {
         if (string.IsNullOrWhiteSpace(publisher)) return "Other publishers";
+        // Lunar writes "AMP COMICS [2025]"; a folder ending in " [2025]" reads as series #2025.
+        publisher = SeriesFolderId.Replace(publisher.Trim(), "");
         foreach (var name in StoreSettings.DefaultTrackedPublishers.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
             if (Regex.IsMatch(publisher, $@"\b{Regex.Escape(name)}\b", RegexOptions.IgnoreCase)) return SafeName(name);
         return SafeName(System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(publisher.Trim().ToLowerInvariant()));
