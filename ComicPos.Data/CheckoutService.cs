@@ -40,7 +40,7 @@ public class CheckoutService : ICheckoutService
     {
         var cover = _inventory.FindByBarcode(barcode);
         if (cover == null)
-            return false;
+            return ScanFigure(sale, barcode, quantity);
 
         var existingLine = sale.Lines.FirstOrDefault(l => l.CoverId == cover.Id);
         if (existingLine != null)
@@ -59,6 +59,18 @@ public class CheckoutService : ICheckoutService
             });
         }
 
+        return true;
+    }
+
+    // Not a comic: a figure (JBK merchandise), by its barcode.
+    private bool ScanFigure(Sale sale, string barcode, int quantity)
+    {
+        var code = barcode.Trim();
+        var figure = _db.Figures.FirstOrDefault(f => f.Barcode == code);
+        if (figure == null) return false;
+        var line = sale.Lines.FirstOrDefault(l => l.FigureId == figure.Id);
+        if (line != null) line.Quantity += quantity;
+        else sale.Lines.Add(new SaleLine { Figure = figure, FigureId = figure.Id, Quantity = quantity, PriceEach = figure.Price, DiscountPercent = DiscountFor(sale.CustomerId) });
         return true;
     }
 
@@ -86,7 +98,8 @@ public class CheckoutService : ICheckoutService
         // each other and doubles as an honest "oversold by N" signal.
         foreach (var line in sale.Lines)
         {
-            line.Cover.StockQuantity -= line.Quantity;
+            if (line.Cover != null) line.Cover.StockQuantity -= line.Quantity;
+            if (line.Figure != null) line.Figure.StockQuantity -= line.Quantity;
         }
 
         _db.Sales.Add(sale);
@@ -147,7 +160,7 @@ public class CheckoutService : ICheckoutService
     {
         var customerId = sale.CustomerId!.Value;
         var changed = false;
-        foreach (var group in sale.Lines.GroupBy(l => (l.Cover.IssueId, Letter: l.Cover.CoverLetter.Trim().ToUpperInvariant())))
+        foreach (var group in sale.Lines.Where(l => l.Cover != null).GroupBy(l => (l.Cover!.IssueId, Letter: l.Cover.CoverLetter.Trim().ToUpperInvariant())))
         {
             var remaining = group.Sum(l => l.Quantity);
             var holds = _db.IssueHolds
@@ -176,10 +189,10 @@ public class CheckoutService : ICheckoutService
         var warnings = new List<string>();
         foreach (var line in sale.Lines)
         {
-            if (line.Quantity > line.Cover.StockQuantity)
-            {
-                warnings.Add($"{line.Cover.Issue.Series.Name} #{line.Cover.Issue.IssueNumber} Cover {line.Cover.CoverLetter}: only {line.Cover.StockQuantity} in stock, selling {line.Quantity}");
-            }
+            if (line.Figure is { } f && line.Quantity > f.StockQuantity)
+                warnings.Add($"{f.Name}: only {f.StockQuantity} in stock, selling {line.Quantity}");
+            else if (line.Cover is { } c && line.Quantity > c.StockQuantity)
+                warnings.Add($"{c.Issue.Series.Name} #{c.Issue.IssueNumber} Cover {c.CoverLetter}: only {c.StockQuantity} in stock, selling {line.Quantity}");
         }
         return warnings;
     }
@@ -189,6 +202,7 @@ public class CheckoutService : ICheckoutService
         var sale = _db.Sales
             .Include(s => s.Lines)
             .ThenInclude(l => l.Cover)
+            .Include(s => s.Lines).ThenInclude(l => l.Figure)
             .FirstOrDefault(s => s.Id == saleId);
 
         if (sale == null)
@@ -198,7 +212,10 @@ public class CheckoutService : ICheckoutService
             throw new InvalidOperationException("This sale is already voided.");
 
         foreach (var line in sale.Lines)
-            line.Cover.StockQuantity += line.Quantity;
+        {
+            if (line.Cover != null) line.Cover.StockQuantity += line.Quantity;
+            if (line.Figure != null) line.Figure.StockQuantity += line.Quantity;
+        }
 
         // The customer didn't keep the books, so holds this sale picked up
         // are outstanding again (only ones checkout closed, never manual ones).
