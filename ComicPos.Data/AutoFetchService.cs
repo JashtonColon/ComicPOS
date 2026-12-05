@@ -2504,12 +2504,14 @@ public partial class AutoFetchService : IAutoFetchService
             .Where(g => g.Count() > 1);
         foreach (var g in sameName)
         {
-            var ranges = g.Select(s => (Series: s, Known: s.Issues.Where(i => i.Type == IssueType.SingleIssue && VolumeUpcOf(i) != null).Select(i => i.IssueNumber).ToList()))
+            var upcsOf = g.ToDictionary(s => s, s => s.Issues.Select(VolumeUpcOf).OfType<string>().GroupBy(u => u).Where(x => x.Count() >= 3).Select(x => x.Key).ToHashSet());
+            // Only issues on one of the series' own volume UPCs: a one-shot it holds
+            // (BATMAN 2025's #428) would stretch its range to #1-#428.
+            var ranges = g.Select(s => (Series: s, Known: s.Issues.Where(i => i.Type == IssueType.SingleIssue && VolumeUpcOf(i) is string u && upcsOf[s].Contains(u)).Select(i => i.IssueNumber).ToList()))
                 .Where(x => x.Known.Count >= 3)
                 .Select(x => (x.Series, Min: x.Known.Min(), Max: x.Known.Max()))
                 .ToList();
             if (ranges.Count < 2) continue;
-            var upcsOf = g.ToDictionary(s => s, s => s.Issues.Select(VolumeUpcOf).OfType<string>().GroupBy(u => u).Where(x => x.Count() >= 3).Select(x => x.Key).ToHashSet());
             foreach (var s in g)
             foreach (var issue in s.Issues.Where(i => i.Type == IssueType.SingleIssue).ToList())
             {
@@ -2525,9 +2527,10 @@ public partial class AutoFetchService : IAutoFetchService
                         if (!dryRun) MoveOrMerge(issue, owner[0]);
                         continue;
                     }
-                    continue;
+                    // A UPC that is no sibling's volume (a poster insert sold with
+                    // BATMAN #125) goes by its number below, like one with no UPC.
+                    if (g.Any(x => upcsOf[x].Contains(upc))) continue;
                 }
-                if (upc != null) continue;
                 // Distance from the run's numbering (0 = inside it). Nearest run
                 // within 5 issues wins, if it's closer than the issue's own.
                 float Dist((Series Series, float Min, float Max) r) =>
