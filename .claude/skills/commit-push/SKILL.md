@@ -93,9 +93,16 @@ files (and hunks, for split files) and its one-line message.
   without asking. Per branch in dependency order: `git switch main`,
   `git pull --ff-only`, `git merge --no-ff <branch>`, `dotnet build`. Then
   `git push` main.
-- If the merge conflicts: stop, show the conflicting files, and ask how to
-  resolve. Never pick a side silently. If a build fails after a merge,
-  stop before pushing main and report.
+- If the merge conflicts, resolve it yourself - the user asked for this to
+  be automatic too (2026-12-05). Every branch was cut from the working copy
+  this run already built and tested, so the right result is that version:
+  save each shared file before restoring it for the merges, resolve to it
+  (usually "keep both sides"), and confirm afterwards that each such file on
+  main is byte-identical to the saved one (ignoring CRLF/LF), then build and
+  test. Say in the report which conflict it was and how it was resolved.
+  Stop and ask only when it can't match the tested version (e.g. a conflict
+  with someone else's commit pulled from origin). If a build or the tests
+  fail after a merge, stop before pushing main and report.
 - After a successful merge, offer (don't do) deleting the branches locally
   and on origin.
 
