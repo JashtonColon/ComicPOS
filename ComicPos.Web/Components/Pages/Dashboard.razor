@@ -35,25 +35,6 @@
 
 @if (!_sales)
 {
-    <div class="action-grid">
-        <a class="action-card" href="new-books">
-            <span class="action-icon"><Icon Name="book-open" /></span>
-            <span><span class="action-title">New Books</span><br /><span class="action-sub">@_health.ReleasingNext30Days releasing in the next 30 days</span></span>
-        </a>
-        <a class="action-card" href="series-browse">
-            <span class="action-icon"><Icon Name="library" /></span>
-            <span><span class="action-title">Series Browse</span><br /><span class="action-sub">@_health.Series.ToString("N0") series on file</span></span>
-        </a>
-        <a class="action-card" href="repair-catalog?tools=open">
-            <span class="action-icon"><Icon Name="sync" /></span>
-            <span><span class="action-title">Lunar &amp; PRH Sync</span><br /><span class="action-sub">Fetch the latest distributor files</span></span>
-        </a>
-        <a class="action-card is-primary" href="repair-catalog">
-            <span class="action-icon"><Icon Name="wrench" /></span>
-            <span><span class="action-title">Repair Catalog</span><br /><span class="action-sub">@(_health.IssuesWithoutCoverA > 0 ? $"{_health.IssuesWithoutCoverA:N0} issues without a Cover A" : "Scan against the archive")</span></span>
-        </a>
-    </div>
-
     <div class="section-head">
         <h2>Out this week <span class="panel-sub">@_weekStart.ToString("MMM d", CultureInfo.InvariantCulture) – @_weekStart.AddDays(6).ToString("MMM d", CultureInfo.InvariantCulture)</span></h2>
         <a class="section-link" href="new-books">All new books →</a>
@@ -137,7 +118,6 @@ else
 
 @code {
     private bool _sales;
-    private CatalogHealth _health = new();
     private List<UpcomingReleaseEntry> _thisWeek = new();
     private List<UpcomingReleaseEntry> _comingUp = new();
     private DateOnly _weekStart;
@@ -152,7 +132,6 @@ else
     {
         var today = DateOnly.FromDateTime(DateTime.Today);
         _weekStart = today.AddDays(-(((int)today.DayOfWeek + 6) % 7)); // Monday, like New Books' week pills
-        _health = DashboardService.GetCatalogHealth();
         _thisWeek = DashboardService.GetReleases(_weekStart, _weekStart.AddDays(6), 24);
         _comingUp = DashboardService.GetReleases(_weekStart.AddDays(7), _weekStart.AddDays(34), 24);
 
