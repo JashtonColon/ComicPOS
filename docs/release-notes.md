@@ -1,25 +1,17 @@
 ## What's new
-- **Go to Series:** clicking a book in New Books now has a **Go to Series**
-  button that opens that book's series.
-- **Final covers replace early solicit art:** books are often listed with a
-  cover that has no title or credits yet. Each **Lunar & PRH Sync** now checks
-  PRH for books coming out in the next 90 days and swaps in the final cover
-  when PRH has a new one. (Books only Lunar carries, like DC comics, can't be
-  updated this way - Lunar never sends a second picture.)
-- **Dashboard:** "Out this week" and "Coming up" show a different random pick
-  of books every time, instead of the same A-Z list. The LOCG reminder and the
-  four shortcut tiles are gone (everything is still in the sidebar).
-- **Repair Catalog Data fixes, run it once after updating:**
-  - Titan's "#17-20 PACK" bundles were read as issue #17 (fake Conan #17,
-    #21, #25...) or as an extra $19.99 cover on #1 of 20 series. They become
-    their own items now, and new ones import correctly.
-  - 48 books (novels, hardcovers, trades) that were filed as issue #1 of a
-    comic series - like a Conan novel showing as Conan #1 - move to their own
-    TP/HC series.
-  - One series spelled two ways ("Tides of the Tyrant-king" / "TYRANT KING",
-    "Cul-de-Sac" / "CUL DE SAC") is joined into one, subscribers included,
-    and new imports won't split them again.
-  - Series left empty by an earlier repair are removed.
+- **Figures:** a new **Figures** page (sidebar, under Catalog) for JBK
+  International's figures and plushes - picture, price, barcode, your stock
+  (type it right in the list), and whether JBK has it to order. Press
+  **Update from JBK** to load or refresh them: it reads JBK's whole store
+  slowly in the background (about 30 minutes) and keeps going if you leave
+  the page. It never changes your stock counts.
+- **Sell figures at Checkout:** scan a figure's barcode like a comic. Selling
+  takes it out of stock, voiding puts it back, and Sales Reports count
+  figures next to singles and trades.
+- **Check everything** (Repair Catalog) now also refreshes JBK figures, and a
+  new install loads them by itself after the comics.
+- **Sidebar:** no more scrollbar - on shorter screens the menu tightens up so
+  it all fits.
 
 ## Install on the store's register (Windows 10 or 11, 64-bit)
 
@@ -39,12 +31,13 @@
 
 The catalog fills itself: on the first start Comic POS downloads every
 Lunar week and PRH catalog (with cover pictures) from the distributors in
-the background - a few hours, nothing to click; the Dashboard shows progress
-and the store can be used meanwhile. After that it syncs each week by itself.
+the background, then JBK International's figures - a few hours, nothing to
+click; the Dashboard shows progress and the store can be used meanwhile.
+After that it syncs each week by itself.
 
 Nothing else to install: the .NET runtime is inside the zip. Everything runs
 on this PC and works without internet (internet is only needed to fetch new
-releases and cover pictures from Lunar and PRH).
+releases and cover pictures from Lunar and PRH, and figures from JBK).
 
 ### Start it with Windows
 Press **Win + R**, type `shell:startup`, Enter, and copy the **Comic POS**
