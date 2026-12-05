@@ -2370,7 +2370,7 @@ public partial class AutoFetchService : IAutoFetchService
         }
         foreach (var s in _db.AllSeries.Where(s => firsts.Keys.Contains(s.Id)).ToList())
         {
-            if (s.Name.Contains("Facsimile", StringComparison.OrdinalIgnoreCase)) continue;
+            if (s.Name.Contains("Facsimile", StringComparison.OrdinalIgnoreCase) || s.StartYearFromLocg) continue;
             var (year, estimate) = firsts[s.Id];
             if (estimate && s.StartYear <= year) continue; // an estimate only ever lowers the year
             if (s.StartYear == year) continue;
@@ -3437,7 +3437,7 @@ public partial class AutoFetchService : IAutoFetchService
                 }
                 // Re-year only a series with no known volume yet - otherwise a
                 // "(2025)" title would re-date the 2016 run it doesn't belong to.
-                if (startYearHint is int y && y > 0 && series.StartYear != y && series.ComicVineVolumeId == null
+                if (startYearHint is int y && y > 0 && series.StartYear != y && series.ComicVineVolumeId == null && !series.StartYearFromLocg
                     && volumeUpcsBySeries.GetValueOrDefault(series)?.Count is null or 0)
                     series.StartYear = y;
             }

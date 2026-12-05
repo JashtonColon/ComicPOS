@@ -323,6 +323,9 @@ namespace ComicPos.Data.Migrations
                     b.Property<int>("StartYear")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("StartYearFromLocg")
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("Id");
 
                     b.ToTable("AllSeries");

@@ -1,0 +1,138 @@
+@* Import pull lists from League of Comic Geeks' Subscriptions export.
+   Picking the file shows a preview (nothing saved); "Add to pull lists"
+   saves it. Safe to repeat weekly with the newest file - see
+   LocgPullImportService. *@
+@namespace ComicPos.Web.Components.Shared
+@using ComicPos.Data
+@using ComicPos.Importers
+@inject LocgPullImportService Importer
+@inject ComicPos.Core.Services.IStoreSettingsService StoreSettings
+
+<Modal Show="Show" Title="Import from League of Comic Geeks" OnBackdropClick="Close">
+    <p class="help-text">
+        On your LOCG store page open <strong>Subscriptions</strong> and download it, then pick the
+        <code>Subscriptions-…-ComicGeeks.xls</code> file here. Series already on a customer's list are left as they are,
+        and nothing is removed - run it again any week with the newest file.
+    </p>
+    <p class="help-text">
+        <strong>Automatic:</strong> save the download into <code>@_folder</code> instead
+        <button class="btn-ghost btn-sm" @onclick="OpenFolder">Open folder</button>
+        and the POS imports it within a minute. Or pick the file here:
+    </p>
+    @if (_last != null) { <p class="help-text">Last import@(_lastAt is DateTime at ? $" ({at:MMM d, h:mm tt})" : ""): @_last</p> }
+    <InputFile OnChange="OnFileSelected" accept=".xls,.xlsx" />
+
+    @if (_result == null && _waiting.Count > 0)
+    {
+        <p class="help-text">Waiting for Lunar or PRH to solicit: @string.Join("; ", _waiting.Select(w => $"{w.SeriesName}{(w.StartYear is int y ? $" ({y})" : "")} for {LocgPullImportService.DisplayName(w.Customer)}"))</p>
+    }
+
+    @if (_error != null) { <p class="error-text">@_error</p> }
+
+    @if (_result is { } r)
+    {
+        <div class="receipt-body" style="white-space:normal;margin-top:1rem">
+            <p><strong>@(_saved ? "Done:" : "Preview - nothing saved yet:")</strong>
+                @r.Rows subscriptions in the file.
+                @r.EntriesAdded @(_saved ? "added to" : "to add to") pull lists, @r.AlreadyOnList already there,
+                @r.CustomersCreated new @(r.CustomersCreated == 1 ? "customer" : "customers")@(r.Inactive > 0 ? $", {r.Inactive} inactive skipped" : "").</p>
+            @if (r.NewCustomers.Count > 0)
+            {
+                <p>New customers: @string.Join("; ", r.NewCustomers)</p>
+            }
+            @if (r.NameOnlyMatches.Count > 0)
+            {
+                <p>Start year @(_saved ? "changed" : "will be changed") to LOCG's - check these are the right series:</p>
+                <ul>@foreach (var m in r.NameOnlyMatches) { <li>@m</li> }</ul>
+            }
+            @if (r.Unmatched.Count > 0)
+            {
+                <p>Announced but not solicited yet - @(_saved ? "saved, and" : "these will be saved and") added to the pull list by themselves once Lunar or PRH lists the series:</p>
+                <ul>@foreach (var m in r.Unmatched) { <li>@m</li> }</ul>
+            }
+        </div>
+    }
+
+    <div class="form-actions">
+        <button class="btn-ghost" @onclick="Close">@(_saved ? "Close" : "Cancel")</button>
+        @if (!_saved)
+        {
+            <button class="btn-primary" disabled="@(_rows == null || _result is { EntriesAdded: 0, Unmatched.Count: 0 })" @onclick="Save">Add to pull lists</button>
+        }
+    </div>
+</Modal>
+
+@code {
+    [Parameter] public bool Show { get; set; }
+    [Parameter] public EventCallback OnSaved { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private bool _wasShown, _saved;
+    private List<LocgSubscriptionRow>? _rows;
+    private LocgImportResult? _result;
+    private string? _error;
+    private List<LocgSubscriptionRow> _waiting = new();
+    private string _folder = "";
+    private string? _last;
+    private DateTime? _lastAt;
+
+    protected override void OnParametersSet()
+    {
+        if (Show && !_wasShown) { _rows = null; _result = null; _error = null; _saved = false; _waiting = LocgPullImportService.LoadWaiting(); LoadSettings(); }
+        _wasShown = Show;
+    }
+
+    private async Task OnFileSelected(InputFileChangeEventArgs e)
+    {
+        _rows = null; _result = null; _error = null; _saved = false;
+        try
+        {
+            using var ms = new MemoryStream();
+            await e.File.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024).CopyToAsync(ms);
+            ms.Position = 0;
+            _rows = LocgSubscriptionParser.Parse(ms);
+            _result = Importer.Import(_rows, dryRun: true);
+        }
+        catch (Exception ex)
+        {
+            _rows = null;
+            _error = $"Couldn't read that file: {ex.Message}";
+        }
+    }
+
+    private async Task Save()
+    {
+        if (_rows == null) return;
+        try
+        {
+            _result = Importer.Import(_rows, dryRun: false);
+            _saved = true;
+            var s = StoreSettings.Load();
+            s.LastLocgImportAt = DateTime.Now;
+            s.LastLocgImportSummary = $"picked by hand: {_result.EntriesAdded} added to pull lists.";
+            StoreSettings.Save(s);
+            await OnSaved.InvokeAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = $"Import failed: {ex.Message}";
+        }
+    }
+
+    private void LoadSettings()
+    {
+        var s = StoreSettings.Load();
+        _folder = LocgPullImportService.ImportFolderOf(s);
+        _last = s.LastLocgImportSummary;
+        _lastAt = s.LastLocgImportAt;
+    }
+
+    // The POS runs on the store PC, so this opens the folder in File Explorer there.
+    private void OpenFolder()
+    {
+        Directory.CreateDirectory(_folder);
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{_folder}\"") { UseShellExecute = true });
+    }
+
+    private async Task Close() => await OnClose.InvokeAsync();
+}

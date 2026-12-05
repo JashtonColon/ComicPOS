@@ -69,6 +69,8 @@ public class BackgroundJobsService : BackgroundService
                 s.PrhFormatsBackfilled = true;
                 storeSettings.Save(s);
             }
+            // LOCG subscriptions to series that weren't solicited yet: added once an import brought them in.
+            scope.ServiceProvider.GetRequiredService<ComicPos.Data.LocgPullImportService>().ResolveWaiting();
             TrySendAutoFocReport(email, emailSettings, focReport);
             TryAutoBackup(backupService, storeSettings);
         }

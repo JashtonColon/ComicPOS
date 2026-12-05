@@ -13,6 +13,9 @@
          commercial license for exactly this use - a for-profit store's
          own software - see LunarDistributionParser's own doc comment). -->
     <PackageReference Include="ClosedXML" Version="0.105.1" />
+    <!-- League of Comic Geeks exports old binary .xls (BIFF), which ClosedXML
+         can't open - see LocgSubscriptionParser. MIT-licensed. -->
+    <PackageReference Include="ExcelDataReader" Version="3.9.0" />
     <PackageReference Include="PdfPig" Version="0.1.16" />
   </ItemGroup>
 

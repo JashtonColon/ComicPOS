@@ -30,6 +30,7 @@
     <div class="toolbar">
         <ClearableSearchBox Value="@_search" Placeholder="Search customers..." OnInput="OnSearchInput" />
         <button class="btn-primary" @onclick="@(() => _showAddCustomer = true)">+ Add Customer</button>
+        <button class="btn-ghost" @onclick="@(() => _showLocgImport = true)">Import from LOCG</button>
     </div>
 
     @if (_listRows.Count == 0)
@@ -295,6 +296,7 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
 }
 
 <AddCustomerModal Show="_showAddCustomer" OnSaved="OnCustomerAdded" OnClose="@(() => _showAddCustomer = false)" />
+<LocgImportModal Show="_showLocgImport" OnSaved="LoadList" OnClose="@(() => _showLocgImport = false)" />
 
 <PullListEntryModal Show="_showPullEntryModal" SeriesLabel="@_pullModalSeriesLabel" InitialCover="@_pullModalInitialCover"
                      InitialQuantity="_pullModalInitialQuantity" InitialNotes="@_pullModalInitialNotes"
@@ -321,6 +323,7 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
     private Customer? _selectedCustomer;
 
     private bool _showAddCustomer;
+    private bool _showLocgImport;
 
     private string _editName = "";
     private string _editEmail = "";

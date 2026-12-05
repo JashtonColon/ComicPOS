@@ -131,6 +131,11 @@
         <input type="text" value="@_archiveFolder" placeholder="@ComicPos.Data.DistributorArchive.DefaultRoot" @oninput="e => _archiveFolder = e.Value?.ToString() ?? string.Empty" />
     </div>
     <p class="help-text">Where original Lunar/PRH files and per-series cover folders are kept. Blank = the default shown. Move the folder's contents yourself before changing this.</p>
+    <div class="form-row">
+        <label>LOCG Import Folder:</label>
+        <input type="text" value="@_locgImportFolder" placeholder="@ComicPos.Data.LocgPullImportService.DefaultImportFolder" @oninput="e => _locgImportFolder = e.Value?.ToString() ?? string.Empty" />
+    </div>
+    <p class="help-text">Save League of Comic Geeks' Subscriptions download here and the POS adds it to pull lists within a minute, then moves the file into "Imported" inside it. Blank = the default shown.</p>
 </div>
 
 <div class="panel" style="margin-top:16px">
@@ -246,6 +251,7 @@
     private string _comicVineApiKey = "";
     private string _trackedPublishers = "";
     private string _archiveFolder = "";
+    private string _locgImportFolder = "";
     private string _metronApiToken = "";
     private bool _autoBackup = true;
 
@@ -272,6 +278,7 @@
         _comicVineApiKey = store.ComicVineApiKey ?? "";
         _trackedPublishers = store.TrackedPublishers ?? "";
         _archiveFolder = store.ArchiveFolder ?? "";
+        _locgImportFolder = store.LocgImportFolder ?? "";
         _metronApiToken = store.MetronApiToken ?? "";
         _autoBackup = store.AutoBackupEnabled;
         _workers = WorkerService.GetAllWorkers();
@@ -354,22 +361,21 @@
         var currentStore = StoreSettingsService.Load();
         var currentEmail = EmailSettingsService.Load();
 
-        StoreSettingsService.Save(new StoreSettings
-        {
-            StoreName = string.IsNullOrWhiteSpace(_storeName) ? "Comic POS" : _storeName.Trim(),
-            Address = _address.Trim(),
-            Phone = _phone.Trim(),
-            TaxRatePercent = taxRate,
-            LogoPath = _logoPath,
-            ComicVineApiKey = string.IsNullOrWhiteSpace(_comicVineApiKey) ? null : _comicVineApiKey.Trim(),
-            TrackedPublishers = string.IsNullOrWhiteSpace(_trackedPublishers) ? null : _trackedPublishers.Trim(),
-            ArchiveFolder = string.IsNullOrWhiteSpace(_archiveFolder) ? null : _archiveFolder.Trim(),
-            MetronApiToken = string.IsNullOrWhiteSpace(_metronApiToken) ? null : _metronApiToken.Trim(),
-            AutoBackupEnabled = _autoBackup,
-            LastAutoFetchRun = currentStore.LastAutoFetchRun,
-            LastAutoBackupAt = currentStore.LastAutoBackupAt,
-            WrongEraCoverCleanupApplied = currentStore.WrongEraCoverCleanupApplied
-        });
+        // Update the loaded settings rather than building new ones: a new
+        // StoreSettings reset every field this page doesn't show (2026-12-04:
+        // FirstCatalogFillDone, PrhFormatsBackfilled, the LOCG import date...).
+        currentStore.StoreName = string.IsNullOrWhiteSpace(_storeName) ? "Comic POS" : _storeName.Trim();
+        currentStore.Address = _address.Trim();
+        currentStore.Phone = _phone.Trim();
+        currentStore.TaxRatePercent = taxRate;
+        currentStore.LogoPath = _logoPath;
+        currentStore.ComicVineApiKey = string.IsNullOrWhiteSpace(_comicVineApiKey) ? null : _comicVineApiKey.Trim();
+        currentStore.TrackedPublishers = string.IsNullOrWhiteSpace(_trackedPublishers) ? null : _trackedPublishers.Trim();
+        currentStore.ArchiveFolder = string.IsNullOrWhiteSpace(_archiveFolder) ? null : _archiveFolder.Trim();
+        currentStore.MetronApiToken = string.IsNullOrWhiteSpace(_metronApiToken) ? null : _metronApiToken.Trim();
+        currentStore.AutoBackupEnabled = _autoBackup;
+        currentStore.LocgImportFolder = string.IsNullOrWhiteSpace(_locgImportFolder) ? null : _locgImportFolder.Trim();
+        StoreSettingsService.Save(currentStore);
 
         EmailSettingsService.Save(new EmailSettings
         {

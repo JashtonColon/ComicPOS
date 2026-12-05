@@ -1,4 +1,13 @@
 ## What's new
+- **Import pull lists from League of Comic Geeks:** Customers → Import from
+  LOCG. Pick the Subscriptions file downloaded from your LOCG store page; it
+  previews first, adds only what's new and never removes anything. Or save
+  the download into the **LOCG Import** folder in the POS data folder
+  (`%LOCALAPPDATA%\ComicPos\LOCG Import`, changeable in Settings) and the POS
+  imports it by itself within a minute. Series announced but not solicited
+  yet wait and are added once Lunar or PRH lists them, and LOCG's start years
+  replace the POS's guesses. The Dashboard reminds you after a week without
+  an import.
 - **Back issues from the Grand Comics Database** (comics.org, CC BY-SA 4.0):
   the index (about 3 MB) downloads by itself the first time it's needed, and
   a new install's first catalog fill now includes back issues from 2020 on.

@@ -3,6 +3,7 @@
 @using ComicPos.Core.Services
 @inject IDashboardService DashboardService
 @inject NavigationManager Nav
+@inject IStoreSettingsService StoreSettings
 @rendermode InteractiveServer
 
 <PageTitle>Dashboard - Comic POS</PageTitle>
@@ -30,6 +31,16 @@
 {
     <div class="status-banner is-busy" role="status"><span class="spinner"></span>
         <span><b>Filling your catalog from Lunar &amp; PRH.</b> First start only - it runs by itself and can take a few hours; the store works normally meanwhile. <span class="help-text">@fill</span></span>
+    </div>
+}
+
+@{ var locg = StoreSettings.Load(); }
+@if (locg.LastLocgImportAt is not DateTime locgAt || locgAt < DateTime.Now.AddDays(-7))
+{
+    @* Weekly nudge: LOCG can't be fetched automatically (see LocgFolderWatcher). *@
+    <div class="status-banner" role="status"><Icon Name="users" />
+        <span><b>Pull lists: no LOCG import @(locg.LastLocgImportAt is DateTime d ? $"since {d:MMM d}" : "yet").</b>
+            Download Subscriptions on your LOCG store page and save it into <code>@ComicPos.Data.LocgPullImportService.ImportFolderOf(locg)</code> - the POS does the rest.</span>
     </div>
 }
 
