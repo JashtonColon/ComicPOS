@@ -7,7 +7,24 @@
     <!-- Comic POS already runs on one register at a time - bind to
          localhost only, same trust boundary as the desktop app had. -->
     <UserSecretsId>comicpos-web</UserSecretsId>
+    <!-- The exe's icon: the speech bubble from wwwroot/img/tab-icon.svg. -->
+    <ApplicationIcon>app.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <!-- A release starts with no terminal window (2026-12-05); it opens its own app
+       window instead (Program.OpenBrowser) and logs to comicpos-log.txt. Debug builds
+       and dotnet run keep the console for development.
+       Not OutputType=WinExe: Blazor's own scripts (_framework/blazor.web.js) are only
+       added when OutputType is exactly 'Exe' (Microsoft.AspNetCore.App.Internal.Assets
+       targets), so a WinExe publish serves pages that do nothing. This marks just the
+       launcher exe as windowed instead.
+       shortcut: _UseWindowsGraphicalUserInterface is an SDK-internal name; if a .NET
+       update renames it, the console window comes back (nothing else breaks). -->
+  <Target Name="ComicPosNoConsoleWindow" AfterTargets="_GetAppHostCreationConfiguration" Condition="'$(Configuration)' == 'Release'">
+    <PropertyGroup>
+      <_UseWindowsGraphicalUserInterface>true</_UseWindowsGraphicalUserInterface>
+    </PropertyGroup>
+  </Target>
 
   <ItemGroup>
     <ProjectReference Include="..\ComicPos.Core\ComicPos.Core.csproj" />

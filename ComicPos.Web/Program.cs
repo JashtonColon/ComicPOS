@@ -37,6 +37,25 @@ if (!PortIsFree(port))
     return;
 }
 
+#if !DEBUG
+// A release has no console window (2026-12-05, see ComicPos.Web.csproj). What it would print goes
+// to comicpos-log.txt in the data folder, and a crash opens that file in Notepad
+// so a failed start is never silent. After the check above: a second copy must
+// not truncate the running one's log.
+var logPath = Path.Combine(ComicPos.Core.ComicPosPaths.DataFolder, "comicpos-log.txt");
+var logFile = new StreamWriter(new FileStream(logPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) { AutoFlush = true };
+Console.SetOut(logFile);
+Console.SetError(logFile);
+AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+{
+    Console.Error.WriteLine(e.ExceptionObject);
+    try { System.Diagnostics.Process.Start("notepad.exe", $"\"{logPath}\""); } catch { }
+};
+// The installed copy only (one exe, real data folder) - not dotnet run or a test copy.
+if (string.IsNullOrEmpty(typeof(Program).Assembly.Location) && Environment.GetEnvironmentVariable("COMICPOS_DATA_DIR") is null or "")
+    MakeShortcuts();
+#endif
+
 // Local-only by default - this is a one-register shop POS, not a public
 // site. Pin Kestrel to localhost so it never ends up reachable on the
 // shop's Wi-Fi unless someone deliberately changes this later.
@@ -290,7 +309,7 @@ app.Lifetime.ApplicationStarted.Register(() => Task.Run(() =>
 
 app.Lifetime.ApplicationStarted.Register(() =>
 {
-    Console.WriteLine($"Comic POS is running at {storeUrl} - keep this window open (minimize it); closing it stops the POS.");
+    Console.WriteLine($"Comic POS is running at {storeUrl}");
     if (openBrowser) OpenBrowser(storeUrl);
 });
 
@@ -334,8 +353,41 @@ static void MoveOldAppFiles()
     Console.WriteLine($"Moved {moved} file(s) from the older many-file version to {dest}.");
 }
 
+// "Comic POS" shortcuts (2026-12-05: "a shortcut like most things... search for it
+// like a normal app"): in the app's own folder and the Start menu (what Windows
+// search finds), refreshed every start so a moved folder still works; on the
+// desktop only the first time, so one the store deleted stays deleted.
+static void MakeShortcuts()
+{
+    var exe = Environment.ProcessPath;
+    if (exe == null || !OperatingSystem.IsWindows()) return;
+    var startMenu = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Comic POS.lnk");
+    var firstTime = !File.Exists(startMenu);
+    try
+    {
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
+        void Make(string path)
+        {
+            var link = shell.CreateShortcut(path);
+            link.TargetPath = exe;
+            link.WorkingDirectory = Path.GetDirectoryName(exe);
+            link.IconLocation = exe + ",0";
+            link.Description = "Comic POS";
+            link.Save();
+        }
+        Make(startMenu);
+        Make(Path.Combine(AppContext.BaseDirectory, "Comic POS.lnk"));
+        if (firstTime) Make(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Comic POS.lnk"));
+    }
+    catch (Exception ex) { Console.WriteLine($"Shortcuts skipped: {ex.Message}"); }
+}
+
 static void OpenBrowser(string url)
 {
+    // Its own window with no address bar or tabs, like an installed app (2026-12-05),
+    // using Edge's app mode - Edge comes with Windows 10 and 11. Otherwise a normal tab.
+    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("msedge", $"--app={url}") { UseShellExecute = true }); return; }
+    catch (Exception) { }
     try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
     catch (Exception ex) { Console.WriteLine($"Open {url} in a browser ({ex.Message})."); }
 }
