@@ -1,0 +1,103 @@
+using ComicPos.Core.Models;
+using Microsoft.EntityFrameworkCore;
+
+namespace ComicPos.Data;
+
+// Sales Reports and End of Day (2026-12-04) read from here, so both pages
+// always show the same numbers for the same days. "Revenue" everywhere is
+// what the books sold for after discounts, before tax - the same figure the
+// Dashboard's Today/This Week/This Month cards show.
+public class SalesReportService
+{
+    private readonly ComicDbContext _db;
+    public SalesReportService(ComicDbContext db) => _db = db;
+
+    public enum Grouping { Day, Week, Month }
+
+    public record Row(string Label, int Sales, int Items, decimal Revenue);
+
+    public class Summary
+    {
+        public int Sales, Items, Singles, Trades, Voided;
+        public decimal Revenue, Tax, StoreCredit, Cash, Card, NotRecorded, VoidedRevenue;
+        public decimal Collected => Cash + Card + NotRecorded;  // money taken in, store credit excluded
+        public List<Row> ByPeriod = new(), ByPublisher = new(), TopSeries = new();
+    }
+
+    private static decimal LineTotal(SaleLine l) => l.PriceEach * l.Quantity * (1 - l.DiscountPercent / 100);
+
+    // Monday, like the Dashboard's and New Books' weeks.
+    public static DateTime WeekStart(DateTime d) => d.Date.AddDays(-(((int)d.DayOfWeek + 6) % 7));
+
+    // Sales with from <= SoldAt < to.
+    public Summary Summarize(DateTime from, DateTime to, Grouping grouping = Grouping.Day)
+    {
+        var sales = _db.Sales.AsNoTracking()
+            .Include(s => s.Lines).ThenInclude(l => l.Cover).ThenInclude(c => c.Issue).ThenInclude(i => i.Series)
+            .Where(s => s.SoldAt >= from && s.SoldAt < to)
+            .ToList();
+        var r = new Summary();
+        foreach (var v in sales.Where(s => s.IsVoided)) { r.Voided++; r.VoidedRevenue += v.Lines.Sum(LineTotal); }
+
+        var kept = sales.Where(s => !s.IsVoided).ToList();
+        var lines = kept.SelectMany(s => s.Lines).ToList();
+        r.Sales = kept.Count;
+        r.Items = lines.Sum(l => l.Quantity);
+        r.Singles = lines.Where(l => l.Cover.Issue.Type == IssueType.SingleIssue).Sum(l => l.Quantity);
+        r.Trades = r.Items - r.Singles;
+        r.Revenue = lines.Sum(LineTotal);
+        foreach (var s in kept)
+        {
+            var due = s.Lines.Sum(LineTotal) + (s.Tax ?? 0) - s.StoreCreditUsed;
+            r.Tax += s.Tax ?? 0;
+            r.StoreCredit += s.StoreCreditUsed;
+            if (s.PaymentMethod == null) { r.NotRecorded += due; continue; }
+            r.Cash += s.CashAmount;
+            r.Card += Math.Max(0, due - s.CashAmount);
+        }
+
+        r.ByPeriod = kept.GroupBy(s => grouping switch
+                { Grouping.Month => new DateTime(s.SoldAt.Year, s.SoldAt.Month, 1), Grouping.Week => WeekStart(s.SoldAt), _ => s.SoldAt.Date })
+            .OrderBy(g => g.Key)
+            .Select(g => new Row(grouping switch
+                {
+                    Grouping.Month => g.Key.ToString("MMMM yyyy"),
+                    Grouping.Week => $"Week of {g.Key:MMM d, yyyy}",
+                    _ => g.Key.ToString("ddd MMM d, yyyy")
+                }, g.Count(), g.Sum(s => s.Lines.Sum(l => l.Quantity)), g.Sum(s => s.Lines.Sum(LineTotal))))
+            .ToList();
+        r.ByPublisher = Rows(lines, l => DistributorArchive.PublisherFolderName(l.Cover.Issue.Publisher));
+        r.TopSeries = Rows(lines, l => l.Cover.Issue.Series.Name).Take(15).ToList();
+        return r;
+    }
+
+    // Biggest revenue first. Sales counts the receipts a group appears on.
+    private static List<Row> Rows(List<SaleLine> lines, Func<SaleLine, string> key) =>
+        lines.GroupBy(key, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new Row(g.Key, g.Select(l => l.SaleId).Distinct().Count(), g.Sum(l => l.Quantity), g.Sum(LineTotal)))
+            .OrderByDescending(x => x.Revenue)
+            .ToList();
+
+    public record DrawerDay(DrawerCount? Open, DrawerCount? Close, decimal CashSales)
+    {
+        public decimal Expected => (Open?.Total ?? 0) + CashSales;
+        public decimal? OverShort => Close == null ? null : Close.Total - Expected;
+    }
+
+    // The day's latest opening and closing counts, and the cash its sales
+    // left in the drawer (voided sales excluded: their cash went back).
+    public DrawerDay GetDrawerDay(DateOnly day)
+    {
+        var from = day.ToDateTime(TimeOnly.MinValue);
+        var to = from.AddDays(1);
+        var counts = _db.DrawerCounts.AsNoTracking().Where(c => c.CountedAt >= from && c.CountedAt < to).OrderBy(c => c.CountedAt).ToList();
+        var cash = _db.Sales.Where(s => s.SoldAt >= from && s.SoldAt < to && !s.IsVoided).Select(s => s.CashAmount).ToList().Sum();
+        return new DrawerDay(counts.LastOrDefault(c => !c.IsClose), counts.LastOrDefault(c => c.IsClose), cash);
+    }
+
+    public void SaveDrawerCount(DrawerCount count)
+    {
+        _db.DrawerCounts.Add(count);
+        _db.SaveChanges();
+    }
+}
