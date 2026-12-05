@@ -220,4 +220,41 @@ public class TradeFiledAsComicCoverTests
             try { Directory.Delete(dir, true); } catch { }
         }
     }
+
+    // 2026-12-05: Titan's "Conan the Barbarian" #1 was PRH's 2023 L. Sprague de Camp
+    // novel - imported before the comics, so the import's TP rule couldn't see them.
+    [Fact]
+    public void RepairMovesABookFiledAsItsOwnIssueToTheTradeSeries()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "comicpos-test-" + Guid.NewGuid().ToString("N"));
+        Environment.SetEnvironmentVariable("COMICPOS_DATA_DIR", dir);
+        try
+        {
+            using (var db = new ComicDbContext())
+            {
+                db.Database.EnsureCreated();
+                db.AllSeries.Add(new Series { Name = "Conan the Barbarian", StartYear = 2026, Issues =
+                {
+                    new Issue { IssueNumber = 1, Type = IssueType.CollectedEdition, Covers =
+                        { new Cover { Barcode = "9781803365251", CoverLetter = "A", Distributor = DistributorArchive.Prh } } },
+                    new Issue { IssueNumber = 37, Covers = { new Cover { Barcode = "79361173649803711", CoverLetter = "A", Distributor = "Lunar" } } },
+                } });
+                db.SaveChanges();
+            }
+            using (var db = new ComicDbContext())
+                new AutoFetchService(db, new GcdService(), new StoreSettingsService(), new CustomerService(db)).RepairCatalogData(dryRun: false);
+            using (var db = new ComicDbContext())
+            {
+                Assert.Equal(new[] { 37f }, db.Issues.Where(i => i.Series.Name == "Conan the Barbarian").Select(i => i.IssueNumber).ToArray());
+                var book = db.Covers.Include(c => c.Issue).ThenInclude(i => i.Series).Single(c => c.Barcode == "9781803365251");
+                Assert.Equal(("Conan the Barbarian TP", IssueType.CollectedEdition), (book.Issue.Series.Name, book.Issue.Type));
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("COMICPOS_DATA_DIR", null);
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
 }
