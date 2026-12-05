@@ -66,6 +66,7 @@ public class SplitMergedVolumesTests
                 var current = db.Issues.Where(i => i.SeriesId == newId).Select(i => i.IssueNumber).OrderBy(n => n).ToList();
                 Assert.Equal(new[] { 1f, 2f, 3f, 428f }, current);
                 Assert.Equal(2, db.Covers.Count(c => c.Issue.SeriesId == oldId && c.Issue.IssueNumber == 125));
+                Assert.Equal(2, db.AllSeries.Count(s => s.Name == "BATMAN")); // the insert's emptied series is gone
                 var old89 = db.Issues.Include(i => i.Covers).Single(i => i.SeriesId == oldId && i.IssueNumber == 89);
                 Assert.Equal(new[] { oldUpc + "08911", oldUpc + "08913", oldUpc + "08921" }, old89.Covers.Select(c => c.Barcode).OrderBy(b => b).ToArray());
                 Assert.Equal(3, old89.Covers.Select(c => c.CoverLetter).Distinct().Count());

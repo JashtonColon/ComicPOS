@@ -1981,6 +1981,7 @@ public partial class AutoFetchService : IAutoFetchService
         trace.AppendLine(RepairCoverSuffixSeries(dryRun, onProgress, out var n1));
         onProgress?.Invoke("2/6 Checking for facsimiles filed under a current series...");
         trace.AppendLine(RepairFacsimileCovers(dryRun, out var n2));
+        trace.AppendLine(RepairPackCovers(dryRun, out var n2b));
         onProgress?.Invoke("3/6 Checking for trades filed as a cover of their comic...");
         trace.AppendLine(SplitTradesFromComics(dryRun, out var n3b)); // before 3: a moved trade can be a Lunar twin
         onProgress?.Invoke("3/6 Checking for Lunar trades PRH already has...");
@@ -2005,6 +2006,7 @@ public partial class AutoFetchService : IAutoFetchService
         if (n0 > 0) result.Added.Add($"{n0} duplicate cover letter(s)");
         if (n1 > 0) result.Added.Add($"{n1} variant-named series");
         if (n2 > 0) result.Added.Add($"{n2} facsimile cover(s) / leftover series");
+        if (n2b > 0) result.Added.Add($"{n2b} bundle pack(s) moved to their own series");
         if (n3b > 0) result.Added.Add($"{n3b} comic(s) with their trade filed as a cover");
         if (n3 > 0) result.Added.Add($"{n3} Lunar trade(s) duplicated by PRH");
         if (n4a > 0) result.Added.Add($"{n4a} cover(s) with a variant name in the letter slot");
@@ -2508,6 +2510,7 @@ public partial class AutoFetchService : IAutoFetchService
         // issue - left in the 2025 relaunch). Ranges come from issues whose
         // volume IS known, so a series can't "claim" by its own strays.
         var moved = 0;
+        var movedFrom = new List<int>();
         var sameName = _db.AllSeries.Include(s => s.Issues).ThenInclude(i => i.Covers).ToList()
             .Where(s => !s.Name.Contains("Facsimile", StringComparison.OrdinalIgnoreCase))
             .GroupBy(s => SeriesNameKey.Normalize(s.Name).ToUpperInvariant())
@@ -2534,7 +2537,7 @@ public partial class AutoFetchService : IAutoFetchService
                     {
                         trace.AppendLine($"  \"{s.Name}\" #{issue.IssueNumber:0.##} (UPC {upc}) -> series #{owner[0].Id} ({owner[0].StartYear}), which is that volume");
                         moved++;
-                        if (!dryRun) MoveOrMerge(issue, owner[0]);
+                        if (!dryRun) { movedFrom.Add(s.Id); MoveOrMerge(issue, owner[0]); }
                         continue;
                     }
                     // A UPC that is no sibling's volume (a poster insert sold with
@@ -2551,10 +2554,15 @@ public partial class AutoFetchService : IAutoFetchService
                 trace.AppendLine($"  \"{s.Name}\" #{issue.IssueNumber:0.##} (no volume UPC) -> series #{home[0].Series.Id} ({home[0].Series.StartYear}), whose run is #{home[0].Min:0.##}-#{home[0].Max:0.##}");
                 moved++;
                 if (dryRun) continue;
+                movedFrom.Add(s.Id);
                 MoveOrMerge(issue, home[0].Series);
             }
         }
-        if (!dryRun && moved > 0) _db.SaveChanges();
+        if (!dryRun && moved > 0)
+        {
+            _db.SaveChanges();
+            DeleteEmptySeries(movedFrom); // a one-issue stray series left empty
+        }
         found += moved;
 
         trace.AppendLine(found == 0 ? "Nothing to repair." : $"{found} volume split(s)/issue move(s) {(dryRun ? "to make" : "made")}.");
@@ -2953,6 +2961,86 @@ public partial class AutoFetchService : IAutoFetchService
         return trace.ToString();
     }
 
+    // Issues a repair left with no covers (and no holds), then their series once
+    // empty and not on a pull list.
+    private void DeleteEmptied(IEnumerable<Issue> touched)
+    {
+        var issues = touched.Distinct().ToList();
+        foreach (var issue in issues.Where(i => i.Covers.Count == 0 && !_db.IssueHolds.Any(h => h.IssueId == i.Id)))
+            _db.Issues.Remove(issue);
+        _db.SaveChanges();
+        DeleteEmptySeries(issues.Select(i => i.SeriesId));
+    }
+
+    private void DeleteEmptySeries(IEnumerable<int> touched)
+    {
+        var seriesIds = touched.Distinct().ToList();
+        foreach (var s in _db.AllSeries.Where(s => seriesIds.Contains(s.Id) && !s.Issues.Any() && !_db.PullListEntries.Any(p => p.SeriesId == s.Id)).ToList())
+        {
+            // A trade linked to it is re-linked to the real series by LinkCollectedEditions (step 6, later this run).
+            foreach (var trade in _db.AllSeries.Where(o => o.CollectsSeriesId == s.Id).ToList()) trade.CollectsSeriesId = null;
+            _db.AllSeries.Remove(s);
+        }
+        _db.SaveChanges();
+    }
+
+    // Titan's "#17-20 PACK" bundles, imported before LunarTitleParser knew them
+    // (2026-12-05): a fake CONAN THE BARBARIAN #17/#21/#25/#29/#33, or a $19.99 extra
+    // cover on #1 of 20 other series. The import left "20 PACK ..." as the cover's
+    // artist, so "<series> #<issue>-<artist>" is Lunar's title again; the parser
+    // decides where it goes. Runs before step 5, which would merge a lone pack
+    // into a run by its number.
+    private static readonly Regex PackArtist = new(@"^\d+\b.*\bPACK\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private string RepairPackCovers(bool dryRun, out int found)
+    {
+        var trace = new System.Text.StringBuilder();
+        trace.AppendLine("2b. Bundle packs (\"#17-20 PACK\") filed as an issue or a cover");
+        trace.AppendLine(new string('-', 60));
+        found = 0;
+        var covers = _db.Covers.Include(c => c.Issue).ThenInclude(i => i.Series)
+            .Where(c => c.Distributor == "Lunar" && c.CoverArtist != null && c.CoverArtist.Contains("PACK"))
+            .ToList()
+            .Where(c => PackArtist.IsMatch(c.CoverArtist!))
+            .ToList();
+        var left = new List<Issue>();
+        foreach (var c in covers)
+        {
+            var row = new LunarDistributionRow();
+            LunarTitleParser.ApplyTitle(row, $"{c.Issue.Series.Name} #{c.Issue.IssueNumber:0}-{c.CoverArtist}");
+            if (row.SeriesName?.EndsWith(" PACK") != true) continue;
+            found++;
+            trace.AppendLine($"  {c.Issue.Series.Name} #{c.Issue.IssueNumber:0.##} cover {c.CoverLetter} -> \"{row.SeriesName}\"");
+            if (dryRun) continue;
+
+            var series = _db.AllSeries.Local.FirstOrDefault(s => s.Name == row.SeriesName)
+                ?? _db.AllSeries.Include(s => s.Issues).ThenInclude(i => i.Covers).FirstOrDefault(s => s.Name == row.SeriesName);
+            if (series == null)
+            {
+                series = new Series { Name = row.SeriesName, StartYear = c.Issue.ReleaseDate?.Year ?? c.Issue.Series.StartYear };
+                _db.AllSeries.Add(series);
+            }
+            var issue = series.Issues.FirstOrDefault(i => i.IssueNumber == 1);
+            if (issue == null)
+            {
+                issue = new Issue { IssueNumber = 1, Publisher = c.Issue.Publisher, Type = c.Issue.Type, ReleaseDate = c.Issue.ReleaseDate, FocDate = c.Issue.FocDate };
+                series.Issues.Add(issue);
+            }
+            left.Add(c.Issue);
+            c.Issue.Covers.Remove(c);
+            c.CoverLetter = issue.Covers.Count == 0 ? "A" : NextFreeLetter(issue.Covers.Select(o => o.CoverLetter).ToHashSet(StringComparer.OrdinalIgnoreCase));
+            c.CoverArtist = row.VariantText;
+            issue.Covers.Add(c);
+        }
+        if (!dryRun && found > 0)
+        {
+            _db.SaveChanges();
+            DeleteEmptied(left);
+        }
+        trace.AppendLine(found == 0 ? "Nothing to repair." : $"{found} pack(s) {(dryRun ? "to move" : "moved")} to their own series.");
+        return trace.ToString();
+    }
+
     // ComicList stand-ins ("CLF-..." barcode, no picture, no price) left next
     // to the real Lunar/PRH covers once those arrived: Sonic x Godzilla #5 had
     // A, B, the 1:15 incentive AND a "Cover C" that doesn't exist (2026-12-03).
@@ -2992,18 +3080,7 @@ public partial class AutoFetchService : IAutoFetchService
         if (!dryRun && found > 0)
         {
             _db.SaveChanges();
-            // Their issues and series, once empty and nothing points at them.
-            foreach (var issue in candidates.Select(c => c.Issue).Distinct().Where(i => i.Covers.Count == 0 && !_db.IssueHolds.Any(h => h.IssueId == i.Id)).ToList())
-                _db.Issues.Remove(issue);
-            _db.SaveChanges();
-            var seriesIds = candidates.Select(c => c.Issue.SeriesId).Distinct().ToList();
-            foreach (var s in _db.AllSeries.Where(s => seriesIds.Contains(s.Id) && !s.Issues.Any() && !_db.PullListEntries.Any(p => p.SeriesId == s.Id)).ToList())
-            {
-                // A trade linked to it is re-linked to the real series by LinkCollectedEditions (step 6, later this run).
-                foreach (var trade in _db.AllSeries.Where(o => o.CollectsSeriesId == s.Id).ToList()) trade.CollectsSeriesId = null;
-                _db.AllSeries.Remove(s);
-            }
-            _db.SaveChanges();
+            DeleteEmptied(candidates.Select(c => c.Issue));
         }
         trace.AppendLine($"{found} stand-in cover(s) {(dryRun ? "to remove" : "removed")}; {kept} kept (sold, held or on a pull list).");
         return trace.ToString();
