@@ -1,4 +1,19 @@
 ## What's new
+- **Cash, Card or Split at checkout:** pick how each sale is paid (typing
+  cash still makes it a cash sale). The receipt says how it was paid.
+- **End of Day:** count the drawer's bills at opening and closing, and the
+  POS shows the day's sales, cash vs card, and whether the drawer is over or
+  short. Printable.
+- **Sales Reports:** any date range by day, week or month, with sales by
+  publisher and top series. Printable.
+- **Trades read cleanly:** "ABSOLUTE BATMAN TP VOL 01" shows as "ABSOLUTE
+  BATMAN Vol. 1" with a TP badge, and Series Browse shows one slot per
+  volume instead of a card for every printing.
+- **Checkout shows how many bags & boards** the sale needs (single issues).
+- **New Books search stays in the month you picked.**
+- **Cover pictures are filed by publisher** (`Series\<Publisher>\<Series>`),
+  moved by themselves on first start. Unused pictures go to a `Not used`
+  folder; nothing is deleted.
 - **A tidy download:** the zip now holds just `ComicPos.Web.exe`, the
   `wwwroot` folder and two settings files, not hundreds of loose files (.NET
   is packed inside the exe). Updating an older install moves its leftover
