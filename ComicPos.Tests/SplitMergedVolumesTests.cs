@@ -80,4 +80,45 @@ public class SplitMergedVolumesTests
             try { Directory.Delete(dir, true); } catch { }
         }
     }
+
+    // 2026-12-05: PRH's "Tides of the Tyrant-king" and Lunar's "TYRANT KING" made two
+    // series of one run (#2-3 and #1, #4): the name key kept the hyphen.
+    [Fact]
+    public void TwoSpellingsOfOneRunBecomeOneSeries()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "comicpos-test-" + Guid.NewGuid().ToString("N"));
+        Environment.SetEnvironmentVariable("COMICPOS_DATA_DIR", dir);
+        try
+        {
+            const string upc = "659460006031";
+            static Issue Issue(int n, string barcode) => new() { IssueNumber = n, Publisher = "TITAN", Covers = { new Cover { Barcode = barcode, CoverLetter = "A", Distributor = "Lunar" } } };
+            int keepId;
+            using (var db = new ComicDbContext())
+            {
+                db.Database.EnsureCreated();
+                var prh = new Series { Name = "Conan the Barbarian: Tides of the Tyrant-king", Issues = { Issue(2, upc + "00211"), Issue(3, upc + "00311") } };
+                var lunar = new Series { Name = "CONAN THE BARBARIAN TIDES OF THE TYRANT KING", Issues = { Issue(1, upc + "00111"), Issue(4, upc + "00411") } };
+                // Another volume under the other spelling: a different UPC, stays apart.
+                var older = new Series { Name = "Conan the Barbarian: Tides of the Tyrant King", Issues = { Issue(1, "65946000999900111") } };
+                db.AllSeries.AddRange(prh, lunar, older);
+                db.PullListEntries.Add(new PullListEntry { Customer = new Customer { Name = "Pat" }, Series = lunar, PreferredCoverLetter = "A", IsActive = true });
+                db.SaveChanges();
+                keepId = prh.Id;
+            }
+            using (var db = new ComicDbContext())
+                new AutoFetchService(db, new GcdService(), new StoreSettingsService(), new CustomerService(db)).RepairCatalogData(dryRun: false);
+            using (var db = new ComicDbContext())
+            {
+                Assert.Equal(new[] { 1f, 2f, 3f, 4f }, db.Issues.Where(i => i.SeriesId == keepId).Select(i => i.IssueNumber).OrderBy(n => n).ToArray());
+                Assert.Equal(2, db.AllSeries.Count());
+                Assert.Equal(keepId, db.PullListEntries.Single().SeriesId);
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("COMICPOS_DATA_DIR", null);
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
 }
