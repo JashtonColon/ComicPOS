@@ -34,7 +34,13 @@ public class UpdateService : BackgroundService
         _logger = logger;
         _lifetime = lifetime;
         _enabled = !env.IsDevelopment() && Environment.GetEnvironmentVariable("COMICPOS_NO_UPDATE") != "1";
+        // Only the release workflow stamps a version (-p:Version=<tag>); `dotnet run`
+        // has none and .NET reports 1.0.0, which read as "still version 1".
+        VersionText = env.IsDevelopment() ? "dev build (from source)" : CurrentVersionText;
     }
+
+    // What the sidebar corner shows.
+    public string VersionText { get; }
 
     public static Version CurrentVersion { get; } = Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(0, 0);
     public static string CurrentVersionText => $"v{CurrentVersion.Major}.{CurrentVersion.Minor}.{Math.Max(CurrentVersion.Build, 0)}";
