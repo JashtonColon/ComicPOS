@@ -34,7 +34,7 @@
                        popup opens, so the first zoom doesn't wait on Lunar/PRH. *@
                     @if (HasImage(cover))
                     {
-                        <link rel="prefetch" href="@($"/api/cover-image/{cover.Id}/full")" />
+                        <link rel="prefetch" href="@($"/api/cover-image/{cover.Id}/full?warm")" />
                     }
                     <div class="cover-frame" role="button" tabindex="0" title="View full size" @onclick="@(() => OpenZoom(cover))"
                          @onkeydown="@(e => { if (e.Key is "Enter" or " ") OpenZoom(cover); })">

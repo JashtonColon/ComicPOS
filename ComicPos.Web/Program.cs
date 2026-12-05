@@ -214,7 +214,7 @@ app.MapGet("/api/cover-image/{coverId:int}/full", async (int coverId, ComicDbCon
     // Never keep the zoom waiting on Lunar/PRH (2026-12-04: a spinner for 10 s, or for
     // good when their server hung). A hi-res copy not on disk yet downloads in the
     // background, in its own scope since this request may be gone by then; after
-    // 2.5 s the thumbnail is shown instead, and the next zoom gets the big one.
+    // 30 s the thumbnail is sent instead, and the next zoom gets the big one.
     var fetch = hiResFetches.GetOrAdd(coverId, id => Task.Run(() =>
     {
         try
@@ -224,7 +224,12 @@ app.MapGet("/api/cover-image/{coverId:int}/full", async (int coverId, ComicDbCon
         }
         finally { hiResFetches.TryRemove(id, out _); }
     }));
-    var path = await Task.WhenAny(fetch, Task.Delay(2500)) == fetch ? await fetch : null;
+    // ?warm: the popup starting the download ahead of a zoom. Answered at once, so
+    // a popup with many covers never ties up the browser's few connections.
+    if (http.Request.Query.ContainsKey("warm")) return Results.NoContent();
+    // 2026-12-05: was 2.5 s, about what one 5 MB Lunar original takes, so most first
+    // zooms got the thumbnail. The zoom shows the thumbnail meanwhile now, so it can wait.
+    var path = await Task.WhenAny(fetch, Task.Delay(30_000)) == fetch ? await fetch : null;
     var hiRes = path != null;
     path ??= (await db.Covers.FindAsync(coverId))?.CoverImagePath;
     if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return Results.NotFound();

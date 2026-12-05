@@ -1,16 +1,21 @@
 @namespace ComicPos.Web.Components.Shared
 
-@* Full-screen cover view. Src is the high-resolution /full image (the
+@* Full-screen cover view. Src is usually the high-resolution /full image (the
    archive's hires copy, fetched from Lunar/PRH on first view - see
    AutoFetchService.GetHiResCoverPath); site.js sizes it so a small scan is
    never stretched into mush. Redesign 2026-12-02: caption, close button,
    a spinner until the big image arrives, and a short fade/scale-in.
+   2026-12-05: the thumbnail (already loaded by the popup) shows at once and
+   site.js swaps in the /full image when it arrives (data-full), so a slow
+   distributor download never leaves an empty spinner.
    Click anywhere or press Escape to close (site.js clicks .zoom-overlay). *@
 @if (!string.IsNullOrWhiteSpace(Src))
 {
+    var thumb = Src.EndsWith("/full") ? Src[..^"/full".Length] : null;
     <div class="zoom-overlay" role="dialog" aria-modal="true" aria-label="@Title" @onclick="@(() => OnClose.InvokeAsync())">
         <button class="zoom-close" aria-label="Close" title="Close (Esc)">&times;</button>
-        <img src="@Src" alt="@Title" onload="this.classList.add('is-loaded')"
+        <img src="@(thumb ?? Src)" data-full="@(thumb == null ? null : Src)" alt="@Title"
+             onload="if(!this.dataset.full||this.src.endsWith(this.dataset.full))this.classList.add('is-loaded')"
              onerror="this.onerror=null;this.src='/img/no-cover.svg';" />
         <span class="zoom-loading" aria-hidden="true"></span>
         @if (!string.IsNullOrWhiteSpace(Title))

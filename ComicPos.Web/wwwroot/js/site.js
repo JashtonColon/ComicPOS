@@ -73,6 +73,16 @@ window.comicPosActivityWatch = {
     function tryApply() {
         var img = document.querySelector('.zoom-overlay img');
         if (!img) return;
+        // The thumbnail shows first; the big /full image replaces it once it has
+        // loaded (2026-12-05). The src change re-runs this to size the big one.
+        var full = img.dataset.full;
+        if (full && img.dataset.loading !== full) {
+            img.dataset.loading = full;
+            var big = new Image();
+            big.onload = function () { if (img.isConnected && img.dataset.full === full) img.src = full; };
+            big.onerror = function () { img.classList.add('is-loaded'); }; // keep the thumbnail, stop the spinner
+            big.src = full;
+        }
         if (img.complete && img.naturalWidth) applySize(img);
         else img.addEventListener('load', function () { applySize(img); }, { once: true });
     }
