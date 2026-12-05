@@ -41,6 +41,17 @@ public class JbkParseTests
             p.Variants.Select(v => (v.Barcode, v.Name)).ToArray());
     }
 
+    [Theory]
+    [InlineData("//cdn.shopify.com/s/files/a.jpg", true)]
+    [InlineData("//localhost/admin.jpg", false)]
+    [InlineData("http://cdn.shopify.com/a.jpg", false)]
+    [InlineData("https://cdn.shopify.com.evil.test/a.jpg", false)]
+    public void OnlyFollowsPicturesOnShopifysServer(string image, bool kept)
+    {
+        var json = "{\"title\":\"X\",\"featured_image\":\"" + image + "\",\"variants\":[]}";
+        Assert.Equal(kept, FigureService.ParseProduct(json).ImageUrl != null);
+    }
+
     [Fact]
     public void ReadsTheProductSitemap()
     {

@@ -97,7 +97,7 @@ public class FigureService
             var available = v.TryGetProperty("available", out var a) && a.ValueKind == JsonValueKind.True;
             variants.Add(new JbkVariant(barcode, name, cents / 100m, available));
         }
-        return new JbkProduct(Str(p, "vendor"), Str(p, "type"), image.Length > 0 ? image : null, variants);
+        return new JbkProduct(Str(p, "vendor"), Str(p, "type"), Fetchable(image) ? image : null, variants);
     }
 
     public sealed record JbkResult(int Added, int Updated, int Unchanged, int NoBarcode, int Gone, string? Stopped);
@@ -115,6 +115,7 @@ public class FigureService
             Say("Reading JBK's product list...");
             var index = Get($"{Site}/sitemap.xml", cancel);
             var entries = Regex.Matches(index, @"<loc>([^<]*sitemap_products[^<]*)</loc>")
+                .Where(m => Fetchable(WebUtility.HtmlDecode(m.Groups[1].Value)))
                 .SelectMany(m => { Pause(cancel); return ParseProductSitemap(Get(WebUtility.HtmlDecode(m.Groups[1].Value), cancel)); })
                 .GroupBy(e => e.Handle).Select(g => g.First()).ToList();
 
@@ -185,6 +186,12 @@ public class FigureService
         }
         finally { JbkRunning = false; }
     }
+
+    // Addresses come from JBK's own pages, so only JBK's site and Shopify's picture
+    // server are followed - never another site or something on the store's network.
+    internal static bool Fetchable(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps
+        && u.Host is "www.thejbkinternational.com" or "cdn.shopify.com";
 
     private static string? NullIfEmpty(string s) => s.Length == 0 ? null : s;
 
