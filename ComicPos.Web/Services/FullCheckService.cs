@@ -14,7 +14,8 @@ namespace ComicPos.Web.Services;
 //   3. PRH book pages         - every PRH issue's page: variants and real
 //                               barcodes (the hours-long part)
 //   4. PRH pictures           - covers still without one, from PRH's CDN
-//   5. Final scan             - what is still wrong, for the summary
+//   5. JBK figures            - JBK International's products, prices, pictures
+//   6. Final scan             - what is still wrong, for the summary
 //
 // App-wide, not tied to the page: it keeps running when you switch pages,
 // the register locks, or the tab closes. Progress (the next step, and which
@@ -42,6 +43,7 @@ public partial class FullCheckService
             new("Repair against the archive", (FullCheckService s, IAutoFetchService a, Progress p, CancellationToken t, Action<string> pr, out string l) => s.Repair(a, p, t, pr, out l)),
             new("PRH book pages", (FullCheckService s, IAutoFetchService a, Progress p, CancellationToken t, Action<string> pr, out string l) => s.BookPages(a, p, t, pr, out l)),
             new("PRH pictures", (FullCheckService s, IAutoFetchService a, Progress p, CancellationToken t, Action<string> pr, out string l) => s.Pictures(a, p, t, pr, out l)),
+            new("JBK figures", (FullCheckService s, IAutoFetchService a, Progress p, CancellationToken t, Action<string> pr, out string l) => s.Figures(t, pr, out l)),
         };
         AddLocalSteps(steps);
         steps.Add(new("Final scan", (FullCheckService s, IAutoFetchService a, Progress p, CancellationToken t, Action<string> pr, out string l) => s.FinalScan(a, p, pr, out l)));
@@ -72,7 +74,7 @@ public partial class FullCheckService
 
     // Read by BackgroundJobsService so the weekly sync never runs beside it.
     public static bool Running { get; private set; }
-    public int Step { get; private set; }            // 1-5 while running
+    public int Step { get; private set; }            // 1..StepNames.Length while running
     public string? Status { get; private set; }
     public List<string> Summary { get; private set; } = new();
     public string? LogPath { get; private set; }
@@ -218,6 +220,24 @@ public partial class FullCheckService
         Log(p, r.Trace);
         line = $"{r.CoversBackfilled:N0} picture(s) found{Errs(r)}";
         return !r.Stopped;
+    }
+
+    // JBK saying no, or being offline, doesn't hold up the comic checks: the
+    // step reports it and the next Update or Check everything tries again.
+    private bool Figures(CancellationToken token, Action<string> progress, out string line)
+    {
+        using var scope = _scopes.CreateScope();
+        try
+        {
+            var r = scope.ServiceProvider.GetRequiredService<ComicPos.Data.FigureService>().UpdateFromJbk(progress, token);
+            line = r.Stopped ?? $"{r.Added:N0} new, {r.Updated:N0} updated";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !token.IsCancellationRequested)
+        {
+            line = "JBK not reached - " + ex.Message;
+        }
+        catch (OperationCanceledException) { line = "stopped"; }
+        return !token.IsCancellationRequested;
     }
 
     private bool FinalScan(IAutoFetchService autoFetch, Progress p, Action<string> progress, out string line)
