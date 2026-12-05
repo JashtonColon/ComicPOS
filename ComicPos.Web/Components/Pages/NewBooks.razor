@@ -93,9 +93,9 @@ else
                 {
                     var issue = row.Issue;
                     var src = ThumbnailSrc(issue);
-                    <button class="book-card" @onclick="@(() => OpenDetail(issue))" title="@issue.Series.Name #@issue.IssueNumber.ToString("0.##")">
+                    <button class="book-card" @onclick="@(() => OpenDetail(issue))" title="@ComicPos.Core.TradeTitle.Plain(issue.Series.Name) #@issue.IssueNumber.ToString("0.##")">
                         <div class="cover-frame">
-                            <img loading="lazy" decoding="async" alt="@issue.Series.Name #@issue.IssueNumber.ToString("0.##") cover"
+                            <img loading="lazy" decoding="async" alt="@ComicPos.Core.TradeTitle.Plain(issue.Series.Name) #@issue.IssueNumber.ToString("0.##") cover"
                                  class="@(src.StartsWith("/img/") ? "is-placeholder" : "")" src="@src"
                                  onerror="this.onerror=null;this.classList.add('is-placeholder');this.src='/img/no-cover.svg';" />
                             <div class="cover-badges">
@@ -105,7 +105,7 @@ else
                             </div>
                         </div>
                         <div class="book-meta">
-                            <div class="book-title">@issue.Series.Name @if (issue.Type == IssueType.SingleIssue) { <span class="book-num">#@issue.IssueNumber.ToString("0.##")</span> }</div>
+                            <div class="book-title"><SeriesTitle Name="@issue.Series.Name" /> @if (issue.Type == IssueType.SingleIssue) { <span class="book-num">#@issue.IssueNumber.ToString("0.##")</span> }</div>
                             <div class="book-sub">@issue.Publisher</div>
                             <div class="book-dates">
                                 <span>Street <b>@(issue.ReleaseDate?.ToString("MMM d", CultureInfo.InvariantCulture) ?? "—")</b></span>
@@ -138,7 +138,7 @@ else
                                      src="@(ThumbnailSrc(row.Issue))"
                                      onerror="this.onerror=null;this.src='/img/no-cover.svg';" />
                             </td>
-                            <td>@row.Issue.Series.Name (@row.Issue.Series.StartYear)</td>
+                            <td><SeriesTitle Name="@row.Issue.Series.Name" /> (@row.Issue.Series.StartYear)</td>
                             <td>@row.Issue.IssueNumber.ToString("0.##")</td>
                             <td>@(string.IsNullOrWhiteSpace(row.Issue.Publisher) ? "" : row.Issue.Publisher)</td>
                             <td>@(row.Issue.FocDate?.ToString("MM/dd/yyyy") ?? "")</td>

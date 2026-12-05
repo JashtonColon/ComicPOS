@@ -83,7 +83,7 @@ else if (_screen == Screen.Detail && _selectedCustomer != null)
                 {
                     <div class="list-row">
                         <div class="list-row-main">
-                            <span class="list-row-title">@h.Issue.Series.Name #@h.Issue.IssueNumber.ToString("0.##")</span>
+                            <span class="list-row-title"><SeriesTitle Name="@h.Issue.Series.Name" /> #@h.Issue.IssueNumber.ToString("0.##")</span>
                             <span class="list-row-sub">x@(h.Quantity), cover @h.CoverLetter, since @h.CreatedAt.ToString("MMM d")@(string.IsNullOrWhiteSpace(h.Notes) ? "" : $" - {h.Notes}")</span>
                         </div>
                         <button class="btn-primary btn-sm" @onclick="@(() => FulfillHold(h.Id))">Picked up</button>
@@ -260,7 +260,7 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
                     {
                         <div class="list-row" style="cursor:pointer" @onclick="@(() => OpenAddPullEntry(s))">
                             <div class="list-row-main">
-                                <span class="list-row-title">@s.Name</span>
+                                <span class="list-row-title"><SeriesTitle Name="@s.Name" /></span>
                                 <span class="list-row-sub">@s.StartYear</span>
                             </div>
                         </div>
@@ -282,7 +282,7 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
                 @foreach (var entry in _pullEntries)
                 {
                     <tr style="cursor:pointer" @onclick="@(() => OpenEditPullEntry(entry))">
-                        <td>@entry.Series.Name (@entry.Series.StartYear)</td>
+                        <td><SeriesTitle Name="@entry.Series.Name" /> (@entry.Series.StartYear)</td>
                         <td>@entry.PreferredCoverLetter</td>
                         <td>@entry.Quantity</td>
                         <td>@(entry.Notes ?? "")</td>
@@ -379,8 +379,8 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
         Screen.Detail => _selectedCustomer?.Name ?? "",
         Screen.Edit => $"Edit {_selectedCustomer?.Name}",
         Screen.HistorySeries => $"{_selectedCustomer?.Name} — Purchase History",
-        Screen.HistoryIssues => $"{_selectedCustomer?.Name} — {_selectedSeriesName} — Issues",
-        Screen.HistoryLines => $"{_selectedCustomer?.Name} — {_selectedSeriesName} #{_selectedIssueNumber:0.##} — Sales",
+        Screen.HistoryIssues => $"{_selectedCustomer?.Name} — {ComicPos.Core.TradeTitle.Plain(_selectedSeriesName ?? "")} — Issues",
+        Screen.HistoryLines => $"{_selectedCustomer?.Name} — {ComicPos.Core.TradeTitle.Plain(_selectedSeriesName ?? "")} #{_selectedIssueNumber:0.##} — Sales",
         Screen.PullList => $"{_selectedCustomer?.Name} — Pull List",
         Screen.StoreCredit => $"{_selectedCustomer?.Name} — Store Credit",
         _ => ""
@@ -640,7 +640,7 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
     private void OpenAddPullEntry(Series series)
     {
         var knownCovers = Inventory.GetKnownCoverLetters(series.Id);
-        _pullModalSeriesLabel = $"{series.Name} ({series.StartYear})";
+        _pullModalSeriesLabel = $"{ComicPos.Core.TradeTitle.Plain(series.Name)} ({series.StartYear})";
         _pullModalInitialCover = knownCovers.Count > 0 ? knownCovers[0] : "A";
         _pullModalInitialQuantity = 1;
         _pullModalInitialNotes = null;
@@ -653,7 +653,7 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
     private void OpenEditPullEntry(PullListEntry entry)
     {
         var knownCovers = Inventory.GetKnownCoverLetters(entry.SeriesId);
-        _pullModalSeriesLabel = $"{entry.Series.Name} ({entry.Series.StartYear})";
+        _pullModalSeriesLabel = $"{ComicPos.Core.TradeTitle.Plain(entry.Series.Name)} ({entry.Series.StartYear})";
         _pullModalInitialCover = entry.PreferredCoverLetter;
         _pullModalInitialQuantity = entry.Quantity;
         _pullModalInitialNotes = entry.Notes;

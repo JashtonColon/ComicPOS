@@ -1607,3 +1607,7 @@ input[type="file"]::file-selector-button:hover { border-color: var(--accent); ba
 .full-check-steps li.done { color: var(--text-muted); text-decoration: line-through; }
 .full-check-steps li.current { color: var(--text); font-weight: 600; }
 .full-check-summary { margin: 6px 0; padding-left: 20px; }
+
+/* Trade format next to a series title (SeriesTitle.razor). */
+.format-badge { margin-left: 6px; vertical-align: middle; white-space: nowrap; }
+

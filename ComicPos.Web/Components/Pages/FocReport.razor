@@ -42,7 +42,7 @@ else
             {
                 <tr style="cursor:pointer" @onclick="@(() => OpenDetail(entry))">
                     <td>@(entry.FocDate?.ToString("MM/dd/yyyy") ?? "")</td>
-                    <td>@entry.SeriesName (@entry.StartYear)</td>
+                    <td><SeriesTitle Name="@entry.SeriesName" /> (@entry.StartYear)</td>
                     <td>@entry.IssueNumber.ToString("0.##")</td>
                     <td>@entry.TotalQuantity</td>
                 </tr>
@@ -53,7 +53,7 @@ else
 
 @if (_detailEntry != null)
 {
-    <Modal Show="true" Title="@($"{_detailEntry.SeriesName} #{_detailEntry.IssueNumber:0.##} - {_detailEntry.TotalQuantity} to buy")"
+    <Modal Show="true" Title="@($"{ComicPos.Core.TradeTitle.Plain(_detailEntry.SeriesName)} #{_detailEntry.IssueNumber:0.##} - {_detailEntry.TotalQuantity} to buy")"
            OnBackdropClick="@(() => _detailEntry = null)" ExtraClass="modal-wide">
         <p class="help-text">
             Covers on file for this issue:

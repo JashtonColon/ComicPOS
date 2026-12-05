@@ -75,7 +75,7 @@
             {
                 <div class="list-row" style="cursor:pointer" @onclick="@(() => GoToTypeChoice(s.Name))">
                     <div class="list-row-main">
-                        <span class="list-row-title">@s.Name</span>
+                        <span class="list-row-title"><SeriesTitle Name="@s.Name" /></span>
                         <span class="list-row-sub">@s.StartYear</span>
                     </div>
                 </div>

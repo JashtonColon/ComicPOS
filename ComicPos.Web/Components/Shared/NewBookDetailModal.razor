@@ -71,7 +71,7 @@
 
 <AddToPullListModal Show="_showAddToPullList"
                      SeriesId="@(Issue?.Series.Id ?? 0)"
-                     SeriesLabel="@(Issue == null ? "" : $"{Issue.Series.Name} ({Issue.Series.StartYear})")"
+                     SeriesLabel="@(Issue == null ? "" : $"{ComicPos.Core.TradeTitle.Plain(Issue.Series.Name)} ({Issue.Series.StartYear})")"
                      KnownCoverLetters="@(Issue?.Covers.Select(c => c.CoverLetter).Distinct().OrderBy(x => x).ToList() ?? new())"
                      DefaultCoverLetter="@(Issue != null && Issue.Covers.Count > 0 ? Issue.Covers.OrderBy(c => c.CoverLetter).First().CoverLetter : "A")"
                      OnSave="OnPullListSave"
@@ -87,7 +87,7 @@
     private bool _showAddToPullList;
     private string? _pullListMessage;
 
-    private string Title => Issue == null ? "" : $"{Issue.Series.Name} #{Issue.IssueNumber:0.##}";
+    private string Title => Issue == null ? "" : $"{ComicPos.Core.TradeTitle.Plain(Issue.Series.Name)} #{Issue.IssueNumber:0.##}";
 
     private IEnumerable<string> Facts
     {
