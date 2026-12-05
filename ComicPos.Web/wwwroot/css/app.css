@@ -327,6 +327,22 @@ button:disabled:hover {
 
 .pos-nav-item.active svg { color: var(--accent-text); opacity: 1; }
 
+/* After the nav rules so these win. No visible scrollbar (2026-12-05: the store didn't want one). A very
+   short window still scrolls the menu with the wheel. */
+.pos-sidebar { scrollbar-width: none; }
+.pos-sidebar::-webkit-scrollbar { display: none; }
+
+/* The full menu is ~950px tall: on shorter windows tighten the rows so it
+   fits without scrolling. Tall screens keep the roomier 38px rows. */
+@media (max-height: 900px) {
+    .pos-sidebar { padding: 10px 12px; }
+    .pos-brand { padding-bottom: 10px; }
+    .pos-nav-group { margin-bottom: 6px; }
+    .pos-nav-heading { padding: 4px 10px 2px; }
+    .pos-nav-item { min-height: 30px; padding: 4px 10px; }
+    .pos-nav-group-bottom { padding-top: 6px; }
+}
+
 /* The one action that fixes the catalog: always visible, never buried. */
 .pos-nav-item.pos-nav-cta {
     border: 1px dashed var(--border-strong);
