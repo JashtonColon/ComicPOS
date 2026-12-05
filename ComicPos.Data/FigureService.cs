@@ -27,7 +27,10 @@ public class FigureService
     private static HttpClient Http = CreateHttp();
     private static HttpClient CreateHttp()
     {
-        var h = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        // No automatic redirects: Fetchable() checks the address asked for, and a
+        // redirect could otherwise lead anywhere. 20 MB is far above any product picture.
+        var h = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
+            { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 20_000_000 };
         // Says what it is (agents.md asks agent traffic to identify itself). No store details.
         h.DefaultRequestHeaders.UserAgent.ParseAdd("ComicPOS-catalog-reader/1.0 (point-of-sale inventory; one request every 2s)");
         return h;
@@ -147,7 +150,8 @@ public class FigureService
                     stopped = $"JBK answered {(int)ex.StatusCode!} at \"{e.Handle}\" after {done - 1} product(s) - run Update again later to continue.";
                     break;
                 }
-                catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound) { continue; }
+                // Gone, or moved (a renamed product redirects): skipped this run.
+                catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.NotFound or >= HttpStatusCode.MultipleChoices and < HttpStatusCode.BadRequest) { continue; }
 
                 var product = ParseProduct(json);
                 if (product.Variants.Count == 0) { noBarcode++; continue; }
