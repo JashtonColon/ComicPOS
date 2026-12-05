@@ -223,6 +223,16 @@ app.MapGet("/api/store-logo", async (IStoreSettingsService storeSettings) =>
     return Results.File(bytes, contentType);
 });
 
+// Browser-tab icon: the store logo, or the built-in one when no logo is set or
+// its file is gone (a saved path from an old install folder showed a blank tab).
+app.MapGet("/api/tab-icon", (IStoreSettingsService storeSettings) =>
+{
+    var path = storeSettings.Load().LogoPath;
+    return !string.IsNullOrWhiteSpace(path) && File.Exists(path)
+        ? Results.File(path, path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? "image/png" : "image/jpeg")
+        : Results.Redirect("/img/tab-icon.svg");
+});
+
 // .NET 10's Static Web Assets are served as endpoints from the
 // generated manifest (compression/fingerprinting included) - this is
 // what serves framework files like _framework/blazor.web.js, plus
