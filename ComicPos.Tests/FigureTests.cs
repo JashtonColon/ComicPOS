@@ -33,11 +33,12 @@ public class JbkParseTests
          "variants":[{"title":"Sleeping","sku":"","barcode":"0123456789012","price":1499,"available":false},
                      {"title":"Jumping","sku":"0123456789029","barcode":"","price":1499,"available":true},
                      {"title":"Mystery","sku":"MYST-1","barcode":"","price":999,"available":true},
+                     {"title":"Prize","sku":"","barcode":"2832000","price":2999,"available":true},
                      {"title":"Bad","sku":"","barcode":"..\\..\\evil","price":999,"available":true}]}
         """;
         var p = FigureService.ParseProduct(json);
         Assert.Equal("https://cdn.shopify.com/a.png", p.ImageUrl);
-        Assert.Equal(new[] { ("0123456789012", "Kirby Plush - Sleeping"), ("0123456789029", "Kirby Plush - Jumping") },
+        Assert.Equal(new[] { ("0123456789012", "Kirby Plush - Sleeping"), ("0123456789029", "Kirby Plush - Jumping"), ("2832000", "Kirby Plush - Prize") },
             p.Variants.Select(v => (v.Barcode, v.Name)).ToArray());
     }
 
@@ -58,10 +59,11 @@ public class JbkParseTests
         const string xml = """
         <urlset><url><loc>https://www.thejbkinternational.com/</loc></url>
         <url><loc>https://www.thejbkinternational.com/products/little-buddy-kirby</loc><lastmod>2026-11-27T13:25:16-08:00</lastmod></url>
-        <url><loc>https://www.thejbkinternational.com/products/no-date</loc></url></urlset>
+        <url><loc>https://www.thejbkinternational.com/products/no-date</loc></url>
+        <url><loc>https://www.thejbkinternational.com/products/uzaki-chan-%CF%89-figure</loc></url></urlset>
         """;
         var e = FigureService.ParseProductSitemap(xml);
-        Assert.Equal(new[] { "little-buddy-kirby", "no-date" }, e.Select(x => x.Handle).ToArray());
+        Assert.Equal(new[] { "little-buddy-kirby", "no-date", "uzaki-chan-ω-figure" }, e.Select(x => x.Handle).ToArray());
         Assert.Equal(new DateTime(2026, 11, 27, 21, 25, 16, DateTimeKind.Utc), e[0].LastMod);
         Assert.Null(e[1].LastMod);
     }

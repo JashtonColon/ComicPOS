@@ -72,7 +72,8 @@ public class FigureService
     // <url><loc>https://.../products/{handle}</loc><lastmod>2026-11-27T13:25:16-08:00</lastmod></url>
     internal static List<SitemapEntry> ParseProductSitemap(string xml) =>
         Regex.Matches(xml, @"<url>\s*<loc>[^<]*/products/(?<h>[^<?/]+)</loc>\s*(?:<lastmod>(?<m>[^<]+)</lastmod>)?", RegexOptions.IgnoreCase)
-            .Select(m => new SitemapEntry(WebUtility.HtmlDecode(m.Groups["h"].Value),
+            // The sitemap writes "ω" as %CF%89; decoded here, since the request encodes it again.
+            .Select(m => new SitemapEntry(Uri.UnescapeDataString(WebUtility.HtmlDecode(m.Groups["h"].Value)),
                 DateTime.TryParse(m.Groups["m"].Value, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var d) ? d : null))
             .ToList();
 
@@ -90,9 +91,10 @@ public class FigureService
         var variants = new List<JbkVariant>();
         foreach (var v in p.GetProperty("variants").EnumerateArray())
         {
-            // Digits only (UPC/EAN/JAN): it's scanned at checkout and names the picture file,
-            // so text from the website can never point outside the Figures folder.
-            var barcode = new[] { Str(v, "barcode"), Str(v, "sku") }.FirstOrDefault(c => Regex.IsMatch(c, @"^\d{8,14}$"));
+            // Digits only: it's scanned (or typed) at checkout and names the picture file, so
+            // text from the website can never point outside the Figures folder. Usually a
+            // UPC/JAN, but JBK lists some prize figures by maker code (Banpresto 7, Taito 9).
+            var barcode = new[] { Str(v, "barcode"), Str(v, "sku") }.FirstOrDefault(c => Regex.IsMatch(c, @"^\d{6,14}$"));
             if (barcode == null) continue;
             var option = Str(v, "title");
             var name = option.Length == 0 || option == "Default Title" ? title : $"{title} - {option}";
