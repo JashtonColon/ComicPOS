@@ -338,6 +338,8 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
     private string? _editError;
 
     private List<SaleLine> _customerHistory = new();
+    // The series > issue drill-down is for comics; figure sales aren't listed here.
+    private List<SaleLine> ComicHistory(int customerId) => History.GetHistoryForCustomer(customerId).Where(l => l.Cover != null).ToList();
     private string _historySearch = "";
     private List<string> _historySeriesNames = new();
     private string? _selectedSeriesName;
@@ -537,7 +539,7 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
     private void OpenSaleHistory()
     {
         if (_selectedCustomer == null) return;
-        _customerHistory = History.GetHistoryForCustomer(_selectedCustomer.Id);
+        _customerHistory = ComicHistory(_selectedCustomer.Id);
         _selectedSeriesName = null;
         _selectedIssueNumber = null;
         _historySearch = "";
@@ -623,7 +625,7 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
             Checkout.VoidSale(_confirmVoidLine.SaleId);
             // Refresh the in-memory history snapshot too, so Status updates.
             if (_selectedCustomer != null)
-                _customerHistory = History.GetHistoryForCustomer(_selectedCustomer.Id);
+                _customerHistory = ComicHistory(_selectedCustomer.Id);
         }
         catch (Exception ex)
         {

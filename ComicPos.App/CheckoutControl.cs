@@ -313,7 +313,8 @@ public class CheckoutControl : UserControl
 
         foreach (var line in _sale.Lines)
         {
-            sb.AppendLine($"{line.Cover.Issue.Series.Name} #{line.Cover.Issue.IssueNumber:0.##} [{line.Cover.CoverLetter}]");
+            // A figure (scanned through the shared CheckoutService) has no cover.
+            sb.AppendLine(line.Cover is { } c ? $"{c.Issue.Series.Name} #{c.Issue.IssueNumber:0.##} [{c.CoverLetter}]" : line.Figure?.Name ?? "");
             var qtyPrice = $"  {line.Quantity} x {line.PriceEach:C}";
             var lineTotal = (line.PriceEach * line.Quantity * (1 - line.DiscountPercent / 100)).ToString("C");
             sb.AppendLine(PadLine(qtyPrice, lineTotal));
@@ -352,9 +353,9 @@ public class CheckoutControl : UserControl
             var rowIndex = gridCart.Rows.Add();
             var row = gridCart.Rows[rowIndex];
 
-            row.Cells["Series"].Value = $"{line.Cover.Issue.Series.Name} ({line.Cover.Issue.Series.StartYear})";
-            row.Cells["Issue"].Value = line.Cover.Issue.IssueNumber;
-            row.Cells["Cover"].Value = line.Cover.CoverLetter;
+            row.Cells["Series"].Value = line.Cover is { } c ? $"{c.Issue.Series.Name} ({c.Issue.Series.StartYear})" : line.Figure?.Name;
+            row.Cells["Issue"].Value = line.Cover?.Issue.IssueNumber;
+            row.Cells["Cover"].Value = line.Cover?.CoverLetter ?? "Figure";
             row.Cells["Quantity"].Value = line.Quantity;
             row.Cells["PriceEach"].Value = line.PriceEach.ToString("0.00");
             row.Cells["Discount"].Value = line.DiscountPercent.ToString("0.00");

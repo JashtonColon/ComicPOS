@@ -28,10 +28,11 @@ public class DashboardService : IDashboardService
 
         return _db.SaleLines
             .Include(l => l.Sale)
-            .Include(l => l.Cover).ThenInclude(c => c.Issue).ThenInclude(i => i.Series)
+            .Include(l => l.Cover).ThenInclude(c => c!.Issue).ThenInclude(i => i.Series)
+            .Include(l => l.Figure)
             .Where(l => l.Sale.SoldAt >= since && !l.Sale.IsVoided)
             .ToList()
-            .GroupBy(l => l.Cover.Issue.Series.Name)
+            .GroupBy(l => l.Cover?.Issue.Series.Name ?? l.Figure?.Name ?? "")
             .Select(g => new TopSellerEntry { SeriesName = g.Key, QuantitySold = g.Sum(l => l.Quantity) })
             .OrderByDescending(e => e.QuantitySold)
             .Take(topN)
