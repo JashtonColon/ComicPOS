@@ -133,3 +133,45 @@ public class RestoreIncentiveLabelTests
         }
     }
 }
+
+// 2026-12-04: a re-import filed PRH's "Hellboy in Love" paperback as cover B
+// of comic #1 and re-marked the comic a collected edition.
+[Collection("DataDir")]
+public class TradeFiledAsComicCoverTests
+{
+    [Fact]
+    public void RepairMovesTheTradeToItsOwnSeries()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "comicpos-test-" + Guid.NewGuid().ToString("N"));
+        Environment.SetEnvironmentVariable("COMICPOS_DATA_DIR", dir);
+        try
+        {
+            using (var db = new ComicDbContext())
+            {
+                db.Database.EnsureCreated();
+                db.AllSeries.Add(new Series { Name = "Hellboy in Love", StartYear = 2022, Issues = { new Issue { IssueNumber = 1, Type = IssueType.CollectedEdition, Covers =
+                {
+                    new Cover { Barcode = "76156801018300111", CoverLetter = "A", Price = 3.99m },
+                    new Cover { Barcode = "9781506733098", CoverLetter = "B", Price = 24.99m, Distributor = DistributorArchive.Prh, SourceRowKey = "9781506733098" },
+                } } } });
+                db.SaveChanges();
+            }
+            using (var db = new ComicDbContext())
+                new AutoFetchService(db, new GcdService(), new StoreSettingsService(), new CustomerService(db)).RepairCatalogData(dryRun: false);
+            using (var db = new ComicDbContext())
+            {
+                var comic = db.Issues.Include(i => i.Covers).Single(i => i.Series.Name == "Hellboy in Love");
+                Assert.Equal(IssueType.SingleIssue, comic.Type);
+                Assert.Equal("76156801018300111", comic.Covers.Single().Barcode);
+                var trade = db.Issues.Include(i => i.Covers).Single(i => i.Series.Name == "Hellboy in Love TP");
+                Assert.Equal((IssueType.CollectedEdition, "9781506733098", "A"), (trade.Type, trade.Covers.Single().Barcode, trade.Covers.Single().CoverLetter));
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("COMICPOS_DATA_DIR", null);
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+}
