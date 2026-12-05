@@ -16,6 +16,9 @@ public class Issue{
     public DateOnly? ReleaseDate { get; set; }
     public List<Cover> Covers { get; set; } = new();
     public IssueType Type { get; set; } = IssueType.SingleIssue;
+    // PRH's own Format column ("Trade Paperback", "Hardcover"); null for Lunar,
+    // whose names carry TP/HC instead (see TradeTitle).
+    public string? Format { get; set; }
 
     // Metron's own numeric id for this issue (see
     // ComicListEntry.MetronIssueId) - persisted here, unlike every other

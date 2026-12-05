@@ -396,7 +396,8 @@ public partial class AutoFetchService : IAutoFetchService
             Upc = row.Upc,
             Description = row.Creators,
             VariantLabel = row.VariantText,
-            TypeHint = row.TypeHint
+            TypeHint = row.TypeHint,
+            Format = row.Format
         }).ToList();
 
         onProgress?.Invoke($"{entries.Count} entr{(entries.Count == 1 ? "y" : "ies")} ready - matching against inventory...");
@@ -3450,6 +3451,7 @@ public partial class AutoFetchService : IAutoFetchService
                     existingIssue.Type = IssueType.CollectedEdition;
                     result.Added.Add($"{seriesName}: now a collected edition (PRH format).");
                 }
+                existingIssue.Format ??= group.Select(e => e.Format).FirstOrDefault(f => f != null);
                 AddMissingCoverVariants(existingIssue, group, seriesName, barcodePrefix, result, batchClaimedBarcodes);
                 continue;
             }
@@ -3579,6 +3581,7 @@ public partial class AutoFetchService : IAutoFetchService
                 // same guess regardless of what's actually available.
                 Type = group.First().TypeHint
                     ?? (StripCollectedEditionSuffix(seriesName) != null ? IssueType.CollectedEdition : IssueType.SingleIssue),
+                Format = group.Select(e => e.Format).FirstOrDefault(f => f != null),
                 ReleaseDate = entryReleaseDate,
                 FocDate = entryFocDate,
                 Covers = covers

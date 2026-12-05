@@ -119,6 +119,9 @@ namespace ComicPos.Data.Migrations
                     b.Property<DateOnly?>("FocDate")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Format")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Inker")
                         .IsRequired()
                         .HasColumnType("TEXT");

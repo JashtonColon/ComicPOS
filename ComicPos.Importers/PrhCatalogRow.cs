@@ -62,4 +62,6 @@ public class PrhCatalogRow
     // 1]" is a trade paperback with none of those words anywhere in it).
     // See ComicListEntry.TypeHint, which this feeds directly.
     public IssueType TypeHint { get; set; } = IssueType.SingleIssue;
+    // PRH's Format code as words (TR/HC); null for comics and everything else.
+    public string? Format { get; set; }
 }
