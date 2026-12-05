@@ -808,7 +808,8 @@
         var folder = AutoFetch.ArchiveSourcesFolder;
         try
         {
-            if (!Directory.Exists(folder) || Directory.GetFiles(folder, "*.xlsx").Length == 0)
+            // Files sit in Lunar/<year>/ and PRH/<year>/ subfolders since the 2026-12-01 archive layout.
+            if (!Directory.Exists(folder) || !Directory.EnumerateFiles(folder, "*.xlsx", SearchOption.AllDirectories).Any())
             {
                 _resultMessage = "No saved source files yet - they're kept from now on by every Lunar/PRH fetch (run a backfill to collect history).";
                 return;
