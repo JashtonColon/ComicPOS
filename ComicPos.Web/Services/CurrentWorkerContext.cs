@@ -52,7 +52,7 @@ public class CurrentWorkerContext : IDisposable
     public bool JobRunning { get { lock (_busy) return _busy.Count > 0; } }
 
     // Set by ConnectionTracker. A tab whose browser is gone can't be sent
-    // anywhere, so going idle waits until it's back.
+    // anywhere, so the idle trip to the Dashboard waits until it's back (the lock doesn't).
     public bool Connected { get; set; } = true;
 
     public CurrentWorkerContext()
@@ -89,14 +89,19 @@ public class CurrentWorkerContext : IDisposable
     // here.
     private void CheckInactivity()
     {
-        if (_idleRaised || !Connected || DateTime.UtcNow - _lastActivityUtc < LockoutAfter) return;
-        _idleRaised = true;
+        if (_idleRaised || DateTime.UtcNow - _lastActivityUtc < LockoutAfter) return;
 
+        // Locks even while the browser is disconnected: on reconnect the first
+        // mouse move would reset the clock before this check runs again, and
+        // an idle register would come back unlocked.
         if (Current != null && !IsLocked)
         {
             IsLocked = true;
             Changed?.Invoke();
         }
+        // Only the trip to the Dashboard waits for a connected browser.
+        if (!Connected) return;
+        _idleRaised = true;
         WentIdle?.Invoke();
     }
 
