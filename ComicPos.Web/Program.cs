@@ -71,6 +71,7 @@ builder.Services.AddSingleton<IEmailSettingsService, EmailSettingsService>();
 builder.Services.AddSingleton<IStoreSettingsService, StoreSettingsService>();
 builder.Services.AddSingleton<IGcdService, GcdService>();
 builder.Services.AddScoped<ComicPos.Web.Services.CurrentWorkerContext>();
+builder.Services.AddScoped<Microsoft.AspNetCore.Components.Server.Circuits.CircuitHandler, ComicPos.Web.Services.ConnectionTracker>();
 builder.Services.AddScoped<ComicPos.Web.Services.CurrentSaleContext>();
 builder.Services.AddScoped<ComicPos.Web.Services.NewBooksStatusContext>();
 

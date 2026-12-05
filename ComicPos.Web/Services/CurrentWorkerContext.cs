@@ -51,6 +51,10 @@ public class CurrentWorkerContext : IDisposable
     public void SetBusy(object owner, bool busy) { lock (_busy) { if (busy) _busy.Add(owner); else _busy.Remove(owner); } }
     public bool JobRunning { get { lock (_busy) return _busy.Count > 0; } }
 
+    // Set by ConnectionTracker. A tab whose browser is gone can't be sent
+    // anywhere, so going idle waits until it's back.
+    public bool Connected { get; set; } = true;
+
     public CurrentWorkerContext()
     {
         _inactivityTimer = new Timer(_ => CheckInactivity(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
@@ -85,7 +89,7 @@ public class CurrentWorkerContext : IDisposable
     // here.
     private void CheckInactivity()
     {
-        if (_idleRaised || DateTime.UtcNow - _lastActivityUtc < LockoutAfter) return;
+        if (_idleRaised || !Connected || DateTime.UtcNow - _lastActivityUtc < LockoutAfter) return;
         _idleRaised = true;
 
         if (Current != null && !IsLocked)
