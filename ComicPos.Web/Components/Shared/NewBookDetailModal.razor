@@ -8,6 +8,7 @@
 @inject ICustomerService Customers
 @inject IPullListService PullLists
 @inject IInventoryService Inventory
+@inject NavigationManager Nav
 
 <Modal Show="Show" Title="@Title" OnBackdropClick="Close" ExtraClass="modal-xwide">
     @if (Issue != null)
@@ -63,6 +64,10 @@
     }
     <div class="form-actions">
         <button class="btn-primary" @onclick="OpenAddToPullList" disabled="@(Issue == null)">Add to a Subscriber's Pull List</button>
+        @if (ShowSeriesLink && Issue != null)
+        {
+            <button class="btn-ghost" @onclick="@(() => Nav.NavigateTo($"series-browse?series={Issue.SeriesId}"))"><Icon Name="library" />Go to Series</button>
+        }
         <button class="btn-ghost" @onclick="Close">Close</button>
     </div>
 </Modal>
@@ -81,6 +86,8 @@
     [Parameter] public bool Show { get; set; }
     [Parameter] public Issue? Issue { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
+    // Off in Series Browse, which is already showing the series.
+    [Parameter] public bool ShowSeriesLink { get; set; }
 
     private string? _zoomSrc;
     private string _zoomTitle = "";
