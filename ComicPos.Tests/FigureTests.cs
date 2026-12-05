@@ -33,11 +33,12 @@ public class JbkParseTests
          "variants":[{"title":"Sleeping","sku":"","barcode":"0123456789012","price":1499,"available":false},
                      {"title":"Jumping","sku":"0123456789029","barcode":"","price":1499,"available":true},
                      {"title":"Mystery","sku":"MYST-1","barcode":"","price":999,"available":true},
+                     {"title":"Prize","sku":"","barcode":"2832000","price":2999,"available":true},
                      {"title":"Bad","sku":"","barcode":"..\\..\\evil","price":999,"available":true}]}
         """;
         var p = FigureService.ParseProduct(json);
         Assert.Equal("https://cdn.shopify.com/a.png", p.ImageUrl);
-        Assert.Equal(new[] { ("0123456789012", "Kirby Plush - Sleeping"), ("0123456789029", "Kirby Plush - Jumping") },
+        Assert.Equal(new[] { ("0123456789012", "Kirby Plush - Sleeping"), ("0123456789029", "Kirby Plush - Jumping"), ("2832000", "Kirby Plush - Prize") },
             p.Variants.Select(v => (v.Barcode, v.Name)).ToArray());
     }
 

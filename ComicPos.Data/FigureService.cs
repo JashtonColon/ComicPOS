@@ -91,9 +91,10 @@ public class FigureService
         var variants = new List<JbkVariant>();
         foreach (var v in p.GetProperty("variants").EnumerateArray())
         {
-            // Digits only (UPC/EAN/JAN): it's scanned at checkout and names the picture file,
-            // so text from the website can never point outside the Figures folder.
-            var barcode = new[] { Str(v, "barcode"), Str(v, "sku") }.FirstOrDefault(c => Regex.IsMatch(c, @"^\d{8,14}$"));
+            // Digits only: it's scanned (or typed) at checkout and names the picture file, so
+            // text from the website can never point outside the Figures folder. Usually a
+            // UPC/JAN, but JBK lists some prize figures by maker code (Banpresto 7, Taito 9).
+            var barcode = new[] { Str(v, "barcode"), Str(v, "sku") }.FirstOrDefault(c => Regex.IsMatch(c, @"^\d{6,14}$"));
             if (barcode == null) continue;
             var option = Str(v, "title");
             var name = option.Length == 0 || option == "Default Title" ? title : $"{title} - {option}";
