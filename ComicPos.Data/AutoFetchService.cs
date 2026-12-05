@@ -2013,7 +2013,7 @@ public partial class AutoFetchService : IAutoFetchService
         if (n4b > 0) result.Added.Add($"{n4b} incentive cover label(s) restored");
         if (n4c > 0) result.Added.Add($"{n4c} ComicList stand-in cover(s) removed");
         if (n4 > 0) result.Added.Add($"{n4} issue(s) with the wrong Cover A");
-        if (n5 > 0) result.Added.Add($"{n5} volume(s) split out of a same-named series");
+        if (n5 > 0) result.Added.Add($"{n5} volume(s) split out of, or joined into, a same-named series");
         if (n6 > 0) result.Added.Add($"{n6} collected-edition link(s) to set");
         if (n6b > 0) result.Added.Add($"{n6b} PDF issue(s) re-dated from their own listing");
         if (n7 > 0) result.Added.Add($"{n7} series start year(s) taken from their own #1");
@@ -2435,13 +2435,42 @@ public partial class AutoFetchService : IAutoFetchService
     // run - and every other volume moves to a new series of the same name
     // with its own start year. Issues with no readable UPC stay put. The
     // import side (PickVolume) keeps them apart from now on.
+    // One run filed under two spellings (PRH "Tides of the Tyrant-king" #2-3,
+    // Lunar "TIDES OF THE TYRANT KING" #1, #4 - 2026-12-05). Same name key and
+    // every comic in both on the same single volume UPC: the barcodes say one
+    // run. Joined into the series with more issues (the older on a tie);
+    // subscribers and linked trades follow.
+    private int JoinSplitRuns(bool dryRun, System.Text.StringBuilder trace)
+    {
+        var joined = 0;
+        var all = _db.AllSeries.Include(s => s.Issues).ThenInclude(i => i.Covers).ToList();
+        static string[] Upcs(Series s) => s.Issues.Where(i => i.Type == IssueType.SingleIssue).Select(VolumeUpcOf).OfType<string>().Distinct().ToArray();
+        foreach (var g in all.Where(s => !s.Name.Contains("Facsimile", StringComparison.OrdinalIgnoreCase) && Upcs(s).Length == 1)
+                     .GroupBy(s => (SeriesNameKey.Normalize(s.Name).ToUpperInvariant(), Upcs(s)[0])).Where(g => g.Count() > 1))
+        {
+            var keep = g.OrderByDescending(s => s.Issues.Count).ThenBy(s => s.Id).First();
+            foreach (var gone in g.Where(s => s != keep))
+            {
+                joined++;
+                trace.AppendLine($"  \"{gone.Name}\" (#{gone.Id}) is the same run as \"{keep.Name}\" (#{keep.Id}), UPC {g.Key.Item2}: joining its {gone.Issues.Count} issue(s)");
+                if (dryRun) continue;
+                foreach (var issue in gone.Issues.ToList()) MoveOrMerge(issue, keep);
+                foreach (var p in _db.PullListEntries.Where(p => p.SeriesId == gone.Id)) p.SeriesId = keep.Id;
+                foreach (var trade in all.Where(t => t.CollectsSeriesId == gone.Id)) trade.CollectsSeriesId = keep.Id;
+                _db.AllSeries.Remove(gone);
+            }
+        }
+        if (!dryRun && joined > 0) _db.SaveChanges();
+        return joined;
+    }
+
     private string SplitMergedVolumes(bool dryRun, out int found)
     {
         var trace = new System.Text.StringBuilder();
         trace.AppendLine("5. Two or more volumes merged under one series name");
         trace.AppendLine(new string('-', 60));
 
-        found = 0;
+        found = JoinSplitRuns(dryRun, trace);
         var allLoaded = _db.AllSeries.Include(s => s.Issues).ThenInclude(i => i.Covers).ToList();
         var siblingsByKey = allLoaded.GroupBy(s => SeriesNameKey.Normalize(s.Name).ToUpperInvariant()).ToDictionary(g => g.Key, g => g.ToList());
         // Not split: facsimile series (every facsimile has its own UPC by
