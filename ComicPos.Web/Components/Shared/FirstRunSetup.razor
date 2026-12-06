@@ -12,38 +12,11 @@
 @inject IWorkerService Workers
 @inject IStoreSettingsService StoreSettings
 @inject CurrentWorkerContext CurrentWorker
-@inject UpdateService Updates
 
 <div class="pos-gate">
     <form class="pos-gate-card setup-card" @onsubmit="Save" @onsubmit:preventDefault>
         <div class="pos-gate-heading">Set up your store</div>
         <p class="help-text">This only shows once. You can change all of it later in Settings.</p>
-
-        @* Catalog flash drive (2026-12-05): skip hours of downloading on a new register.
-           Made in Settings on a PC that has the catalog; see CatalogDriveService. *@
-        <div class="panel" style="margin:6px 0 14px">
-            <p class="list-row-title" style="margin-bottom:6px">Have a catalog flash drive?</p>
-            @if (ComicPos.Data.CatalogDriveService.Running || _loaded)
-            {
-                <p class="help-text" role="status">
-                    @if (!_loaded) { <span class="spinner"></span> }
-                    @(_loaded ? "Catalog loaded - Comic POS is restarting, this page reloads by itself..." : ComicPos.Data.CatalogDriveService.Status)
-                </p>
-            }
-            else
-            {
-                <p class="help-text">Plug it in and load it first: every series, issue, cover and figure with pictures, instead of hours of downloading.</p>
-                <div class="btn-row">
-                    @foreach (var d in _catalogDrives)
-                    {
-                        <button type="button" class="btn-primary btn-sm" @onclick="@(() => LoadCatalog(d))">Load catalog from @d</button>
-                    }
-                    <button type="button" class="btn-ghost btn-sm" @onclick="FindCatalogDrives">@(_catalogDrives.Count == 0 ? "Look for the flash drive" : "Look again")</button>
-                </div>
-                @if (_searched && _catalogDrives.Count == 0) { <p class="help-text">No catalog drive found. It needs the "@ComicPos.Data.CatalogDriveService.FolderName" folder on it.</p> }
-                @if (_loadError != null) { <p class="error-text" role="alert">@_loadError</p> }
-            }
-        </div>
 
         <div class="form-row">
             <label for="setup-store">Store name</label>
@@ -89,39 +62,8 @@
     private string _pin2 = "";
     private string? _error;
 
-    private List<string> _catalogDrives = new();
-    private bool _searched, _loaded;
-    private string? _loadError;
-
-    private void FindCatalogDrives()
-    {
-        _catalogDrives = DriveInfo.GetDrives().Where(d => d.IsReady && ComicPos.Data.CatalogDriveService.HasCatalog(d.Name)).Select(d => d.Name).ToList();
-        _searched = true;
-    }
-
-    // Copies in the background (redrawing each second), then restarts so the catalog
-    // database is swapped in before anything opens it.
-    private async Task LoadCatalog(string drive)
-    {
-        _loadError = null;
-        var load = Task.Run(() => ComicPos.Data.CatalogDriveService.LoadFromDrive(drive));
-        while (!load.IsCompleted)
-        {
-            StateHasChanged();
-            await Task.Delay(1000);
-        }
-        try { await load; }
-        catch (Exception ex) { _loadError = ex.Message; return; }
-        _loaded = true;
-        StateHasChanged();
-        await Task.Delay(1500);
-        Updates.Restart();
-    }
-
     protected override void OnInitialized()
     {
-        FindCatalogDrives();
-        _searched = false; // no "not found" message until they look
         var s = StoreSettings.Load();
         _storeName = s.StoreName == "Comic POS" ? "" : s.StoreName; // the built-in default isn't a real name
         _tax = s.TaxRatePercent > 0 ? s.TaxRatePercent.ToString("0.###", CultureInfo.InvariantCulture) : "";

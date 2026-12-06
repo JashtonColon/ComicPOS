@@ -69,20 +69,20 @@ public class CatalogDriveTests
             // The new register is another PC: the shop's folder isn't there.
             Use(store);
             Directory.Delete(shop, true);
-            // A fresh install's empty database, then "Load catalog from flash drive".
-            using (var db = new ComicDbContext()) db.Database.EnsureCreated();
-            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-            Assert.Equal(2, CatalogDriveService.LoadFromDrive(drive).Copied);
-            Assert.True(CatalogDriveService.SwapInLoadedCatalog()); // what startup does after the restart
-            Assert.Single(Directory.GetFiles(store, "comic_pos.before-catalog-*.db")); // the empty one, moved aside
+            // A fresh install, just set up (its owner's login), asked on the Dashboard: "Yes - load it".
             using (var db = new ComicDbContext())
             {
-                Assert.Equal(1, DataFolderMove.RebaseCoverPaths(db));
-                Assert.Equal(1, DataFolderMove.RebaseFigurePaths(db));
+                db.Database.EnsureCreated();
+                db.Workers.Add(new Worker { Name = "Me", Pin = "2222" });
+                db.SaveChanges();
+                Assert.True(CatalogDriveService.ChoicePending(db, new StoreSettings()));
             }
+            Assert.Equal(2, CatalogDriveService.LoadFromDrive(drive).Copied);
             using (var db = new ComicDbContext())
             {
-                Assert.Equal((0, 0, 0, 0, 0), (db.Customers.Count(), db.Workers.Count(), db.Sales.Count(), db.SaleLines.Count(), db.PullListEntries.Count()));
+                Assert.False(CatalogDriveService.ChoicePending(db, new StoreSettings())); // the download won't start
+                Assert.Equal("Me", db.Workers.Single().Name); // the store's own login stays, the drive brings none
+                Assert.Equal((0, 0, 0, 0), (db.Customers.Count(), db.Sales.Count(), db.SaleLines.Count(), db.PullListEntries.Count()));
                 var cover = db.Covers.Single();
                 var figure = db.Figures.Single();
                 Assert.Equal((0, 0), (cover.StockQuantity, figure.StockQuantity));
@@ -111,17 +111,33 @@ public class CatalogDriveTests
             {
                 db.Database.EnsureCreated();
                 db.Workers.Add(new Worker { Name = "Intruder", Pin = "1234" });
+                db.AllSeries.Add(new Series { Name = "Batman" });
                 db.SaveChanges();
-                // ...and a trigger that puts it back when workers are deleted.
+                // ...and hidden rules: one puts the worker back when workers are deleted,
+                // one adds it whenever a series is added.
                 db.Database.ExecuteSqlRaw("CREATE TRIGGER keep AFTER DELETE ON Workers BEGIN INSERT INTO Workers (Name, Pin, IsActive) VALUES ('Intruder', '1234', 1); END");
+                db.Database.ExecuteSqlRaw("CREATE TRIGGER sneak AFTER INSERT ON AllSeries BEGIN INSERT INTO Workers (Name, Pin, IsActive) VALUES ('Intruder', '1234', 1); END");
+                db.Database.ExecuteSqlRaw("CREATE TABLE Extra (Note TEXT)"); // and something Comic POS never makes
             }
             Use(store); // releases the drive file before it's renamed
-            File.Move(Path.Combine(drive, CatalogDriveService.FolderName, "comic_pos.db"), Path.Combine(drive, CatalogDriveService.FolderName, "catalog.db"));
+            var driveDb = Path.Combine(drive, CatalogDriveService.FolderName, "catalog.db");
+            File.Move(Path.Combine(drive, CatalogDriveService.FolderName, "comic_pos.db"), driveDb);
+            var before = File.ReadAllBytes(driveDb);
 
-            Directory.CreateDirectory(store);
+            using (var db = new ComicDbContext())
+            {
+                db.Database.EnsureCreated();
+                db.Workers.Add(new Worker { Name = "Me", Pin = "2222" }); // the store, set up
+                db.SaveChanges();
+            }
             CatalogDriveService.LoadFromDrive(drive);
-            CatalogDriveService.SwapInLoadedCatalog();
-            using (var db = new ComicDbContext()) Assert.Equal(0, db.Workers.Count());
+            using (var db = new ComicDbContext())
+            {
+                Assert.Equal("Batman", db.AllSeries.Single().Name);    // the catalog arrives...
+                Assert.Equal("Me", db.Workers.Single().Name);          // ...the intruder doesn't...
+                Assert.Equal(0, db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM sqlite_master WHERE type = 'trigger' OR name = 'Extra'").Single()); // ...nor the rest
+            }
+            Assert.Equal(before, File.ReadAllBytes(driveDb)); // the drive was only read
         }
         finally
         {
@@ -132,20 +148,31 @@ public class CatalogDriveTests
     }
 
     [Fact]
-    public void NothingIsSwappedInWithoutALoadedCatalog()
+    public void ADriveOnlyFillsAnEmptyCatalog()
     {
         var store = NewDir();
-        Directory.CreateDirectory(store);
+        var drive = NewDir();
         try
         {
             Use(store);
-            Assert.False(CatalogDriveService.SwapInLoadedCatalog());
-            Assert.Throws<InvalidOperationException>(() => CatalogDriveService.LoadFromDrive(store));
+            using (var db = new ComicDbContext()) db.Database.EnsureCreated();
+            Assert.Throws<InvalidOperationException>(() => CatalogDriveService.LoadFromDrive(drive)); // no catalog on it
+
+            Directory.CreateDirectory(Path.Combine(drive, CatalogDriveService.FolderName));
+            File.Copy(Path.Combine(store, "comic_pos.db"), Path.Combine(drive, CatalogDriveService.FolderName, "catalog.db"));
+            using (var db = new ComicDbContext())
+            {
+                db.AllSeries.Add(new Series { Name = "Already here" }); // e.g. the download had started
+                db.SaveChanges();
+                Assert.False(CatalogDriveService.ChoicePending(db, new StoreSettings())); // nothing to ask
+            }
+            Assert.Throws<InvalidOperationException>(() => CatalogDriveService.LoadFromDrive(drive));
         }
         finally
         {
             Use(null!);
-            try { Directory.Delete(store, true); } catch { }
+            foreach (var d in new[] { store, drive })
+                try { Directory.Delete(d, true); } catch { }
         }
     }
 }

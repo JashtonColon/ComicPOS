@@ -143,24 +143,6 @@ public class UpdateService : BackgroundService
         _lifetime.StopApplication();
     }
 
-    // Stop and start Comic POS again, the same way an update does (after a catalog
-    // is loaded from a flash drive, so it's swapped in at startup).
-    public void Restart()
-    {
-        var exe = Path.Combine(AppContext.BaseDirectory, "ComicPos.Web.exe");
-        var script = Path.Combine(ComicPosPaths.DataFolder, "restart.cmd");
-        File.WriteAllText(script, $"""
-            @echo off
-            :wait
-            tasklist /FI "PID eq {Environment.ProcessId}" 2>nul | find "{Environment.ProcessId}" >nul && (timeout /t 1 /nobreak >nul & goto wait)
-            set COMICPOS_NO_BROWSER=1
-            start "" "{exe}"
-            """);
-        Process.Start(new ProcessStartInfo("cmd.exe", $"/c \"{script}\"") { CreateNoWindow = true, UseShellExecute = false, WorkingDirectory = Path.GetTempPath() });
-        _logger.LogInformation("Restarting.");
-        _lifetime.StopApplication();
-    }
-
     private void SetStatus(string? status)
     {
         Status = status;

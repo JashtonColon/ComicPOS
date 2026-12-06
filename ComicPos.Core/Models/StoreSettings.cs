@@ -96,4 +96,8 @@ public class StoreSettings
     // Set once the first-start catalog fill (BackgroundJobsService) finished,
     // or was skipped because the store already had its catalog.
     public bool FirstCatalogFillDone { get; set; }
+
+    // Set once a new store answered the Dashboard's "catalog flash drive?" question
+    // (2026-12-06). Until then the first-start download waits - see CatalogDriveService.ChoicePending.
+    public bool CatalogSourceChosen { get; set; }
 }
