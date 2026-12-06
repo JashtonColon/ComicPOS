@@ -1,7 +1,15 @@
 ## What's new
-- **Safer catalog flash drives:** loading a drive now strips anything hidden
-  in its database that could bring a worker login onto the store PC, and
-  refuses a drive it can't fully clean ("make the drive again").
+- **Fixed: Comic POS wouldn't start on a brand-new PC.** v1.0.6 to v1.0.12
+  closed straight away when its data folder didn't exist yet - on any PC
+  that never had Comic POS. Use this version for new installs.
+- **The catalog flash drive question now comes after setup:** set up your
+  store and login first; then the Dashboard asks **Fill your catalog** -
+  **Yes - load it from E:\\** (your drive's letter), or **No - download
+  everything**. The store is usable meanwhile either way, and the download
+  waits for your answer.
+- **Safer loading:** the drive is only read, and only the catalog (series,
+  issues, covers, figures, distributor files) is copied from it - never
+  logins, customers or anything else hidden in it.
 
 From v1.0.11, in case you skipped it:
 - **Catalog flash drive - set up a new register in minutes, not hours:**
@@ -10,12 +18,6 @@ From v1.0.11, in case you skipped it:
   the Lunar/PRH files, on a flash drive (about 17 GB - use a 32 GB drive;
   later runs only add what changed). It carries **no** customers, pull lists,
   sales, workers or settings, and stock starts at 0.
-- **Loading it on a new install:** plug the drive in before the first start;
-  the **Set up your store** screen shows **Load catalog from E:\\** (your
-  drive's letter). It copies everything into place and restarts by itself,
-  then you fill in the store and your login as usual.
-- The automatic first-start download now waits until the store is set up,
-  and isn't needed at all after loading a catalog drive.
 
 ## Install on the store's register (Windows 10 or 11, 64-bit)
 
@@ -33,11 +35,11 @@ From v1.0.11, in case you skipped it:
    staff afterwards in **Settings → Workers**. (Installs still on the old
    built-in Admin/9876 login get this screen once, from v1.0.4.)
 
-Have a catalog flash drive from another Comic POS PC? Plug it in before
-step 2, then click **Load catalog from ...** at the top of the setup screen
-before filling it in - that skips the download below.
+Right after setup, the Dashboard asks **Fill your catalog**. Have a catalog
+flash drive from another Comic POS PC? Plug it in and click **Yes - load it
+from ...** - that skips the download below.
 
-Otherwise the catalog fills itself: on the first start Comic POS downloads every
+Otherwise (**No - download everything**) Comic POS downloads every
 Lunar week and PRH catalog (with cover pictures) from the distributors in
 the background, then JBK International's figures - a few hours, nothing to
 click; the Dashboard shows progress and the store can be used meanwhile.
