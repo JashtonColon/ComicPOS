@@ -42,6 +42,7 @@ if (!PortIsFree(port))
 // to comicpos-log.txt in the data folder, and a crash opens that file in Notepad
 // so a failed start is never silent. After the check above: a second copy must
 // not truncate the running one's log.
+Directory.CreateDirectory(ComicPos.Core.ComicPosPaths.DataFolder); // a brand-new PC has no data folder yet
 var logPath = Path.Combine(ComicPos.Core.ComicPosPaths.DataFolder, "comicpos-log.txt");
 var logFile = new StreamWriter(new FileStream(logPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) { AutoFlush = true };
 Console.SetOut(logFile);
