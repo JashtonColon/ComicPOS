@@ -1,4 +1,5 @@
 using ComicPos.Core;
+using ComicPos.Core.Models;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -15,17 +16,18 @@ namespace ComicPos.Data;
 // (never from this PC's database), stock is set to 0, and store settings,
 // email and the logo stay behind - the store sets those up itself.
 //
-// On the store PC, "Load catalog from flash drive" on the first-run setup
-// screen copies everything into the data folder and restarts; at startup
-// SwapInLoadedCatalog puts the catalog database in place (the empty one is
-// moved aside), and DataFolderMove re-points the pictures.
+// After a new store is set up, the Dashboard asks whether there's a catalog flash
+// drive (2026-12-06: "do you have the flash drive ... if you say no, the normal
+// downloading"). Loading copies the pictures and files into the data folder and
+// adds the catalog rows to the running store; DataFolderMove re-points the pictures.
 public class CatalogDriveService
 {
     public const string FolderName = "ComicPos Catalog";
     private const string DbName = "catalog.db";
-    private const string ImportName = "catalog-import.db";
     private static readonly string[] Folders = { "CoverImages", "DistributorArchive", "Figures" };
     private static readonly string[] Files = { "placeholder-image-hashes.json", "publisher-ids-cache.json" };
+    // Parents before children: covers point at issues and source files, issues at series.
+    private static readonly string[] CatalogTables = { "AllSeries", "Issues", "SourceFiles", "Covers", "Figures" };
     // Children before parents (sale lines before sales, sales before customers and workers).
     private static readonly string[] StoreTables = { "SaleLines", "StoreCreditTransactions", "IssueHolds", "PullListEntries", "DrawerCounts", "Sales", "Customers", "Workers" };
 
@@ -67,85 +69,104 @@ public class CatalogDriveService
         return new CopyResult(CopyAll(todo, cancel), unchanged);
     });
 
-    // <driveRoot>\ComicPos Catalog -> this PC. The caller restarts the app afterwards.
+    // A new store that still has to say where its catalog comes from: set up, catalog
+    // empty, not answered yet. The Dashboard asks; the first-start download waits for it.
+    public static bool ChoicePending(ComicDbContext db, StoreSettings settings) =>
+        !settings.CatalogSourceChosen && !settings.FirstCatalogFillDone && !db.AllSeries.Any();
+
+    // <driveRoot>\ComicPos Catalog -> this PC, into the running store (after its setup, so
+    // the store and its login stay as they are). Only into an empty catalog: rows keep the ids
+    // they had on the drive, so covers still point at their issues.
     public static CopyResult LoadFromDrive(string driveRoot, CancellationToken cancel = default) => Run(() =>
     {
         var source = Path.Combine(driveRoot, FolderName);
         if (!HasCatalog(driveRoot)) throw new InvalidOperationException($"No Comic POS catalog on {driveRoot}.");
+        using (var db = new ComicDbContext())
+            if (db.AllSeries.Any()) throw new InvalidOperationException("This store already has a catalog - a flash drive can only fill an empty one.");
         var data = ComicPosPaths.DataFolder;
         var todo = Plan(source, data, out var unchanged);
-        var dbFile = Path.Combine(source, DbName);
-        CheckSpace(data, todo.Sum(t => t.Size) + new FileInfo(dbFile).Length);
+        CheckSpace(data, todo.Sum(t => t.Size));
 
         var copied = CopyAll(todo, cancel);
-        Status = "Copying the catalog...";
-        // Copied under a temporary name, then renamed: a half-copied database is never swapped in.
-        var partial = Path.Combine(data, ImportName + ".partial");
-        File.Copy(dbFile, partial, overwrite: true);
-        StripStoreData(partial); // again here: a tampered drive can't bring in a worker whose PIN someone knows
-        File.Move(partial, Path.Combine(data, ImportName), overwrite: true);
+        Status = "Adding the series, issues and figures...";
+        AddCatalogRows(Path.Combine(data, "comic_pos.db"), Path.Combine(source, DbName));
+        using (var db = new ComicDbContext())
+        {
+            DataFolderMove.RebaseCoverPaths(db); // the pictures' paths still name the PC the drive came from
+            DataFolderMove.RebaseFigurePaths(db);
+        }
+        CatalogCache.Invalidate();
         return new CopyResult(copied, unchanged);
     });
 
-    // At startup, before anything opens the database: a loaded catalog replaces the
-    // database. The one it replaces is moved aside (comic_pos.before-catalog-<time>.db), never deleted.
-    public static bool SwapInLoadedCatalog()
-    {
-        var data = ComicPosPaths.DataFolder;
-        var incoming = Path.Combine(data, ImportName);
-        if (!File.Exists(incoming)) return false;
-        var db = Path.Combine(data, "comic_pos.db");
-        var aside = Path.Combine(data, $"comic_pos.before-catalog-{DateTime.Now:yyyyMMdd-HHmmss}.db");
-        foreach (var suffix in new[] { "", "-wal", "-shm" })
-            if (File.Exists(db + suffix)) File.Move(db + suffix, aside + suffix);
-        File.Move(incoming, db);
-        return true;
-    }
-
-    // Only the drive's copy is changed here - this PC's own database is never touched.
+    // This PC's own copy, cleaned before it goes on the drive - this PC's database is never touched.
     internal static void StripStoreData(string dbPath)
     {
-        using (var conn = new SqliteConnection($"Data Source={dbPath};Pooling=False"))
+        using var conn = new SqliteConnection($"Data Source={dbPath};Pooling=False");
+        conn.Open();
+        using (var tx = conn.BeginTransaction())
         {
-            conn.Open();
-            // Comic POS makes no triggers or views, so any here came from a tampered
-            // drive (e.g. one that puts a worker back when workers are deleted).
-            var extras = new List<string>();
-            using (var list = conn.CreateCommand())
+            foreach (var t in StoreTables) Exec(conn, $"DELETE FROM \"{t}\"", tx);
+            Exec(conn, "UPDATE \"Covers\" SET \"StockQuantity\" = 0", tx);
+            Exec(conn, "UPDATE \"Figures\" SET \"StockQuantity\" = 0", tx);
+            tx.Commit();
+        }
+        Exec(conn, "VACUUM"); // the deleted rows' space is really freed
+    }
+
+    // The drive's database file isn't trusted: it could carry hidden rules (triggers),
+    // extra tables or a worker. So it's opened read-only and only the catalog tables'
+    // rows are copied into this store's database, by this app's own column list.
+    // Nothing else in the file comes along, and nothing in it runs.
+    internal static void AddCatalogRows(string storeDb, string driveDb)
+    {
+        // Opened by its file: address so SQLite also takes one for the drive (?mode=ro).
+        using var conn = new SqliteConnection($"Data Source={new Uri(storeDb).AbsoluteUri};Pooling=False");
+        conn.Open();
+        try
+        {
+            using (var attach = conn.CreateCommand())
             {
-                list.CommandText = "SELECT type, name FROM sqlite_master WHERE type IN ('trigger', 'view')";
-                using var r = list.ExecuteReader();
-                while (r.Read()) extras.Add($"DROP {r.GetString(0).ToUpperInvariant()} IF EXISTS \"{r.GetString(1).Replace("\"", "\"\"")}\"");
-            }
-            foreach (var sql in extras)
-            {
-                using var drop = conn.CreateCommand();
-                drop.CommandText = sql;
-                drop.ExecuteNonQuery();
+                attach.CommandText = "ATTACH DATABASE @file AS drive";
+                attach.Parameters.AddWithValue("@file", new Uri(driveDb).AbsoluteUri + "?mode=ro");
+                attach.ExecuteNonQuery();
             }
             using (var tx = conn.BeginTransaction())
             {
-                foreach (var sql in StoreTables.Select(t => $"DELETE FROM \"{t}\"")
-                    .Append("UPDATE \"Covers\" SET \"StockQuantity\" = 0")
-                    .Append("UPDATE \"Figures\" SET \"StockQuantity\" = 0"))
+                foreach (var t in CatalogTables)
                 {
-                    using var cmd = conn.CreateCommand();
-                    cmd.Transaction = tx;
-                    cmd.CommandText = sql;
-                    cmd.ExecuteNonQuery();
+                    var cols = string.Join(", ", Columns(conn, t).Select(c => $"\"{c}\""));
+                    Exec(conn, $"INSERT INTO main.\"{t}\" ({cols}) SELECT {cols} FROM drive.\"{t}\"", tx);
                 }
+                Exec(conn, "UPDATE main.\"Covers\" SET \"StockQuantity\" = 0", tx);
+                Exec(conn, "UPDATE main.\"Figures\" SET \"StockQuantity\" = 0", tx);
                 tx.Commit();
             }
-            foreach (var t in StoreTables) // checked, not assumed
-            {
-                using var count = conn.CreateCommand();
-                count.CommandText = $"SELECT COUNT(*) FROM \"{t}\"";
-                if (Convert.ToInt64(count.ExecuteScalar()) != 0) throw new InvalidOperationException("This catalog can't be cleaned of store data - make the drive again.");
-            }
-            using var vacuum = conn.CreateCommand();
-            vacuum.CommandText = "VACUUM"; // the deleted rows' space is really freed
-            vacuum.ExecuteNonQuery();
+            Exec(conn, "DETACH DATABASE drive");
         }
+        catch (SqliteException ex)
+        {
+            throw new InvalidOperationException($"The catalog on the drive can't be read ({ex.Message}). Make the drive again with this version of Comic POS.", ex);
+        }
+    }
+
+    // The columns of this app's own table (never the drive's).
+    private static List<string> Columns(SqliteConnection conn, string table)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"SELECT name FROM pragma_table_info('{table}', 'main')";
+        using var r = cmd.ExecuteReader();
+        var cols = new List<string>();
+        while (r.Read()) cols.Add(r.GetString(0));
+        return cols;
+    }
+
+    private static void Exec(SqliteConnection conn, string sql, SqliteTransaction? tx = null)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = sql;
+        cmd.ExecuteNonQuery();
     }
 
     // Every file to copy, minus those already there with the same size and date.

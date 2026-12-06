@@ -3,6 +3,8 @@
 @using ComicPos.Core.Services
 @inject IDashboardService DashboardService
 @inject NavigationManager Nav
+@inject IStoreSettingsService StoreSettings
+@inject ComicPos.Data.ComicDbContext Db
 @rendermode InteractiveServer
 
 <PageTitle>Dashboard - Comic POS</PageTitle>
@@ -25,6 +27,37 @@
         <button class="btn-ghost" @onclick="Load" title="Reload the numbers"><Icon Name="sync" />Refresh</button>
     </div>
 </div>
+
+@* A new store, just set up, with an empty catalog (2026-12-06): flash drive, or
+   the normal download? The download waits for the answer. CatalogDriveService. *@
+@if (_askCatalog)
+{
+    <section class="panel" style="margin-bottom:16px">
+        <h2>Fill your catalog</h2>
+        @if (ComicPos.Data.CatalogDriveService.Running || _loading)
+        {
+            <p class="help-text" role="status"><span class="spinner"></span> Loading the catalog flash drive - the store works normally meanwhile. @ComicPos.Data.CatalogDriveService.Status</p>
+        }
+        else
+        {
+            <p class="help-text">
+                Do you have a catalog flash drive from another Comic POS PC? It brings every series, issue, cover
+                and figure with pictures in well under an hour. Without one, Comic POS downloads everything from
+                Lunar and PRH by itself, which takes a few hours. The store works normally either way.
+            </p>
+            <div class="btn-row">
+                @foreach (var d in _drives)
+                {
+                    <button class="btn-primary btn-sm" @onclick="@(() => LoadDrive(d))">Yes - load it from @d</button>
+                }
+                <button class="btn-ghost btn-sm" @onclick="FindDrives">@(_drives.Count == 0 ? "Yes - look for the flash drive" : "Look again")</button>
+                <button class="btn-ghost btn-sm" @onclick="Download">No - download everything</button>
+            </div>
+            @if (_searched && _drives.Count == 0) { <p class="help-text">No catalog drive found - plug it in and look again. It needs the "@ComicPos.Data.CatalogDriveService.FolderName" folder on it.</p> }
+            @if (_loadError != null) { <p class="error-text" role="alert">@_loadError</p> }
+        }
+    </section>
+}
 
 @if (ComicPos.Web.Services.BackgroundJobsService.FirstFillStatus is { } fill)
 {
@@ -126,7 +159,66 @@ else
     private List<LowStockEntry> _lowStock = new();
     private List<RecentSaleEntry> _recentSales = new();
 
-    protected override void OnInitialized() => Load();
+    private bool _askCatalog, _searched, _loading; // _loading: until the answer is saved too
+    private List<string> _drives = new();
+    private string? _loadError;
+
+    protected override void OnInitialized()
+    {
+        Load();
+        _askCatalog = ComicPos.Data.CatalogDriveService.Running || ComicPos.Data.CatalogDriveService.ChoicePending(Db, StoreSettings.Load());
+        if (_askCatalog) FindDrives();
+        _searched = false; // no "not found" until they look
+        if (ComicPos.Data.CatalogDriveService.Running) _ = Follow(null);
+    }
+
+    private void FindDrives()
+    {
+        _drives = DriveInfo.GetDrives().Where(d => d.IsReady && ComicPos.Data.CatalogDriveService.HasCatalog(d.Name)).Select(d => d.Name).ToList();
+        _searched = true;
+    }
+
+    // In the background: leaving the page doesn't stop it, and the answer is saved there too.
+    private async Task LoadDrive(string drive)
+    {
+        _loadError = null;
+        _loading = true;
+        var settings = StoreSettings;
+        await Follow(Task.Run(() =>
+        {
+            ComicPos.Data.CatalogDriveService.LoadFromDrive(drive);
+            var s = settings.Load();
+            s.CatalogSourceChosen = s.FirstCatalogFillDone = true; // nothing left to download
+            settings.Save(s);
+        }));
+    }
+
+    private void Download()
+    {
+        var s = StoreSettings.Load();
+        s.CatalogSourceChosen = true; // the first-start download sees this within 30 seconds
+        StoreSettings.Save(s);
+        _askCatalog = false;
+    }
+
+    // Redraws once a second while a load runs; the progress text is CatalogDriveService.Status.
+    private async Task Follow(Task? load)
+    {
+        while (ComicPos.Data.CatalogDriveService.Running || load is { IsCompleted: false })
+        {
+            await Task.Delay(1000);
+            await InvokeAsync(StateHasChanged);
+        }
+        if (load != null)
+        {
+            try { await load; }
+            catch (Exception ex) { _loadError = ex.Message; _loading = false; await InvokeAsync(StateHasChanged); return; }
+            finally { _loading = false; }
+        }
+        _askCatalog = ComicPos.Data.CatalogDriveService.ChoicePending(Db, StoreSettings.Load());
+        Load();
+        await InvokeAsync(StateHasChanged);
+    }
 
     private void Load()
     {
