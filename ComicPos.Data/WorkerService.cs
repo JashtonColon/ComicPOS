@@ -62,6 +62,24 @@ public class WorkerService : IWorkerService
         _db.SaveChanges();
     }
 
+    // 2026-12-06. Sales don't store who rang them up, so nothing else changes;
+    // End of Day keeps the name a drawer count was done under (history).
+    public void Rename(int workerId, string name)
+    {
+        var worker = _db.Workers.Find(workerId);
+        if (worker == null) return;
+
+        var trimmed = name.Trim();
+        if (trimmed.Length == 0)
+            throw new InvalidOperationException("Enter a name.");
+        var lower = trimmed.ToLower();
+        if (_db.Workers.Any(w => w.Id != workerId && w.IsActive && w.Name.ToLower() == lower))
+            throw new InvalidOperationException("Another active worker already has that name.");
+
+        worker.Name = trimmed;
+        _db.SaveChanges();
+    }
+
     public Worker? TryLogin(int workerId, string pin)
     {
         var worker = _db.Workers.Find(workerId);

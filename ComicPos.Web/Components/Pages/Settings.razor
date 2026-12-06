@@ -5,6 +5,7 @@
 @inject IEmailSettingsService EmailSettingsService
 @inject IBackupService Backup
 @inject IWorkerService WorkerService
+@inject ComicPos.Web.Services.CurrentWorkerContext CurrentWorker
 @inject IHostApplicationLifetime Lifetime
 @inject IServiceScopeFactory ScopeFactory
 @rendermode InteractiveServer
@@ -152,12 +153,26 @@
         {
             <div class="list-row">
                 <div class="list-row-main">
-                    <span class="list-row-title">@w.Name</span>
-                    @if (!w.IsActive)
+                    @if (_nameEditWorkerId == w.Id)
                     {
-                        <span class="help-text" style="margin-left:8px">(inactive)</span>
+                        <input type="text" maxlength="40" aria-label="New name for @w.Name" style="width:180px"
+                               value="@_nameEditValue" @oninput="e => _nameEditValue = e.Value?.ToString() ?? string.Empty" />
+                        <button class="btn-primary btn-sm" @onclick="SaveName">Save</button>
+                        <button class="btn-ghost btn-sm" @onclick="CancelNameEdit">Cancel</button>
+                    }
+                    else
+                    {
+                        <span class="list-row-title">@w.Name</span>
+                        @if (!w.IsActive)
+                        {
+                            <span class="help-text" style="margin-left:8px">(inactive)</span>
+                        }
                     }
                 </div>
+                @if (_nameEditWorkerId != w.Id)
+                {
+                    <button class="btn-ghost btn-sm" @onclick="@(() => StartNameEdit(w))">Rename</button>
+                }
                 @if (_pinEditWorkerId == w.Id)
                 {
                     <input type="text" inputmode="numeric" maxlength="8" placeholder="New PIN" aria-label="New PIN for @w.Name" style="width:100px"
@@ -174,6 +189,10 @@
             @if (_pinEditWorkerId == w.Id && _pinError != null)
             {
                 <p class="error-text">@_pinError</p>
+            }
+            @if (_nameEditWorkerId == w.Id && _nameError != null)
+            {
+                <p class="error-text" role="alert">@_nameError</p>
             }
         }
         @if (_workers.Count == 0)
@@ -513,6 +532,42 @@
         _workers = WorkerService.GetAllWorkers();
         _newWorkerName = "";
         _newWorkerPin = "";
+    }
+
+    // Inline "Rename" on one worker row at a time, like Change PIN below.
+    private int? _nameEditWorkerId;
+    private string _nameEditValue = "";
+    private string? _nameError;
+
+    private void StartNameEdit(Worker w)
+    {
+        _nameEditWorkerId = w.Id;
+        _nameEditValue = w.Name;
+        _nameError = null;
+    }
+
+    private void CancelNameEdit()
+    {
+        _nameEditWorkerId = null;
+        _nameError = null;
+    }
+
+    private void SaveName()
+    {
+        if (_nameEditWorkerId == null) return;
+        try
+        {
+            WorkerService.Rename(_nameEditWorkerId.Value, _nameEditValue);
+        }
+        catch (InvalidOperationException ex)
+        {
+            _nameError = ex.Message; // blank, or another active worker's name
+            return;
+        }
+        _workers = WorkerService.GetAllWorkers();
+        // Renamed yourself: SetCurrent tells the sidebar ("Working as") to show the new name now.
+        if (CurrentWorker.Current?.Id == _nameEditWorkerId) CurrentWorker.SetCurrent(_workers.First(w => w.Id == _nameEditWorkerId));
+        CancelNameEdit();
     }
 
     // Inline "Change PIN" on one worker row at a time.
