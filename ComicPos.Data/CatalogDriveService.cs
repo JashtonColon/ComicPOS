@@ -51,11 +51,18 @@ public class CatalogDriveService
 
         Status = "Copying the catalog...";
         // VACUUM INTO: a consistent copy even while sales happen (see BackupService). It won't overwrite.
+        // Made and cleaned on this PC: a copy cut off midway never leaves customers on the drive.
+        var local = Path.Combine(ComicPosPaths.DataFolder, "catalog-drive.tmp.db");
         var partial = Path.Combine(target, DbName + ".partial");
-        File.Delete(partial);
-        _db.Database.ExecuteSqlInterpolated($"VACUUM INTO {partial}");
-        StripStoreData(partial);
-        File.Move(partial, Path.Combine(target, DbName), overwrite: true);
+        try
+        {
+            File.Delete(local);
+            _db.Database.ExecuteSqlInterpolated($"VACUUM INTO {local}");
+            StripStoreData(local);
+            File.Copy(local, partial, overwrite: true);
+            File.Move(partial, Path.Combine(target, DbName), overwrite: true);
+        }
+        finally { File.Delete(local); }
 
         return new CopyResult(CopyAll(todo, cancel), unchanged);
     });
@@ -75,6 +82,7 @@ public class CatalogDriveService
         // Copied under a temporary name, then renamed: a half-copied database is never swapped in.
         var partial = Path.Combine(data, ImportName + ".partial");
         File.Copy(dbFile, partial, overwrite: true);
+        StripStoreData(partial); // again here: a tampered drive can't bring in a worker whose PIN someone knows
         File.Move(partial, Path.Combine(data, ImportName), overwrite: true);
         return new CopyResult(copied, unchanged);
     });

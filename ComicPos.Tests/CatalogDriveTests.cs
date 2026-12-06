@@ -98,6 +98,37 @@ public class CatalogDriveTests
     }
 
     [Fact]
+    public void AWorkerAddedToTheDriveDoesNotReachTheStorePc()
+    {
+        var drive = NewDir();
+        var store = NewDir();
+        try
+        {
+            // A tampered drive: its catalog carries a worker whose PIN someone knows.
+            Use(Path.Combine(drive, CatalogDriveService.FolderName));
+            using (var db = new ComicDbContext())
+            {
+                db.Database.EnsureCreated();
+                db.Workers.Add(new Worker { Name = "Intruder", Pin = "1234" });
+                db.SaveChanges();
+            }
+            Use(store); // releases the drive file before it's renamed
+            File.Move(Path.Combine(drive, CatalogDriveService.FolderName, "comic_pos.db"), Path.Combine(drive, CatalogDriveService.FolderName, "catalog.db"));
+
+            Directory.CreateDirectory(store);
+            CatalogDriveService.LoadFromDrive(drive);
+            CatalogDriveService.SwapInLoadedCatalog();
+            using (var db = new ComicDbContext()) Assert.Equal(0, db.Workers.Count());
+        }
+        finally
+        {
+            Use(null!);
+            foreach (var d in new[] { drive, store })
+                try { Directory.Delete(d, true); } catch { }
+        }
+    }
+
+    [Fact]
     public void NothingIsSwappedInWithoutALoadedCatalog()
     {
         var store = NewDir();
