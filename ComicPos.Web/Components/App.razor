@@ -26,6 +26,18 @@
 </head>
 <body>
     <Routes @rendermode="InteractiveServer" />
+    @* Shown while the page has lost Comic POS (a restart, an update). Blazor's
+       built-in box is always white; with this id Blazor uses ours instead and
+       only switches classes on it (components-reconnect-show / -retrying /
+       -failed / -rejected...), so it follows the theme (app.css). site.js keeps
+       the built-in box's reload when the old session is gone (2026-12-06). *@
+    <div id="components-reconnect-modal" class="reconnect" role="status" aria-live="polite">
+        <div class="reconnect-card">
+            <p class="reconnect-waiting"><span class="spinner"></span> Lost Comic POS for a moment - reconnecting...</p>
+            <p class="reconnect-gone">Can't reach Comic POS. If it was stopped, start it again, then reload.</p>
+            <button type="button" class="btn-primary btn-sm reconnect-gone" onclick="location.reload()">Reload</button>
+        </div>
+    </div>
     @* Started by hand to tune the live connection (2026-12-03: a tab switch
        could take 5-10 s). A register tab sits in the background between
        customers; the browser throttles its timers, the 30 s heartbeat timeout
