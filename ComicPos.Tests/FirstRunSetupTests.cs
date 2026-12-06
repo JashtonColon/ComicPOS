@@ -25,6 +25,22 @@ public class FirstRunSetupTests
     }
 
     [Fact]
+    public void AWorkerCanBeRenamedButNotToBlankOrAnotherActiveName() => WithDb(open =>
+    {
+        using var db = open();
+        var workers = new WorkerService(db);
+        var sam = workers.AddWorker("Sam", "1111");
+        var alex = workers.AddWorker("Alex", "2222");
+        workers.Rename(sam.Id, "  Samantha ");
+        Assert.Equal("Samantha", db.Workers.Find(sam.Id)!.Name);
+        Assert.Throws<InvalidOperationException>(() => workers.Rename(sam.Id, "   "));
+        Assert.Throws<InvalidOperationException>(() => workers.Rename(sam.Id, "alex")); // the register couldn't tell them apart
+        workers.SetActive(alex.Id, false);
+        workers.Rename(sam.Id, "Alex"); // fine once the other Alex is inactive
+        Assert.NotNull(workers.TryLogin(sam.Id, "1111")); // the PIN still works
+    });
+
+    [Fact]
     public void NewInstallSignsUpItsOwnAdminOnce() => WithDb(open =>
     {
         using var db = open();

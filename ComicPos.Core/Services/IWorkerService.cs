@@ -13,6 +13,8 @@ public interface IWorkerService
     Worker AddWorker(string name, string pin);
     void SetActive(int workerId, bool isActive);
     void UpdatePin(int workerId, string pin);
+    // Not blank, and not another active worker's name (the register lists names to pick from).
+    void Rename(int workerId, string name);
 
     // Returns the worker if workerId is active and pin matches, otherwise null.
     Worker? TryLogin(int workerId, string pin);
