@@ -1,4 +1,9 @@
 ## What's new
+- **Safer catalog flash drives:** loading a drive now strips anything hidden
+  in its database that could bring a worker login onto the store PC, and
+  refuses a drive it can't fully clean ("make the drive again").
+
+From v1.0.11, in case you skipped it:
 - **Catalog flash drive - set up a new register in minutes, not hours:**
   on a PC that already has the catalog, **Settings → Make a catalog flash
   drive** puts every series, issue, cover and figure, with their pictures and
