@@ -1639,3 +1639,30 @@ input[type="file"]::file-selector-button:hover { border-color: var(--accent); ba
     .report-print-root .print-only { display: block; }
     .report-print-root .panel, .report-print-root .stat-card { break-inside: avoid; border-color: #ccc !important; }
 }
+
+/* --- Reconnect box (App.razor, 2026-12-06) ------------------------------
+   Replaces Blazor's built-in white box; Blazor toggles these classes on it.
+   Hidden unless Blazor shows it; "gone" lines only once reconnecting failed. */
+#components-reconnect-modal { display: none; }
+#components-reconnect-modal.components-reconnect-show,
+#components-reconnect-modal.components-reconnect-retrying,
+#components-reconnect-modal.components-reconnect-failed,
+#components-reconnect-modal.components-reconnect-paused,
+#components-reconnect-modal.components-reconnect-resume-failed {
+    display: flex; position: fixed; inset: 0; z-index: 10000;
+    align-items: center; justify-content: center; background: var(--overlay);
+}
+.reconnect-card {
+    background: var(--panel-bg); color: var(--text); border: 1px solid var(--border);
+    border-radius: var(--radius-lg); box-shadow: var(--shadow-lg);
+    padding: 20px 24px; max-width: 380px; text-align: center;
+}
+.reconnect-card p { margin: 0 0 12px; }
+.reconnect-card p:last-of-type { margin-bottom: 0; }
+#components-reconnect-modal .reconnect-gone { display: none; }
+#components-reconnect-modal.components-reconnect-failed .reconnect-waiting,
+#components-reconnect-modal.components-reconnect-resume-failed .reconnect-waiting { display: none; }
+#components-reconnect-modal.components-reconnect-failed .reconnect-gone,
+#components-reconnect-modal.components-reconnect-resume-failed .reconnect-gone { display: block; margin: 0 auto 12px; }
+#components-reconnect-modal.components-reconnect-failed button.reconnect-gone,
+#components-reconnect-modal.components-reconnect-resume-failed button.reconnect-gone { display: inline-block; margin: 0; }

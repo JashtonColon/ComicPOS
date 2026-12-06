@@ -211,3 +211,14 @@ window.comicPosUpdate = {
         setTimeout(tick, 1000);
     }
 };
+
+// Our reconnect box (App.razor) replaces Blazor's white one, which reloaded the
+// page by itself when Comic POS came back without this tab's session (after a
+// restart or update): Blazor calls that "rejected". Keep doing that here.
+(function () {
+    const box = document.getElementById('components-reconnect-modal');
+    if (!box) return;
+    box.addEventListener('components-reconnect-state-changed', function (e) {
+        if (e.detail && (e.detail.state === 'rejected' || e.detail.state === 'resume-failed')) location.reload();
+    });
+})();
