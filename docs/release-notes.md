@@ -1,9 +1,15 @@
 ## What's new
+- **Connection box matches your theme:** when the page loses Comic POS for a
+  moment (a restart, an update), the "reconnecting" box is now dark on the
+  dark theme instead of a bright white box, and light on the light theme.
+  It still reloads the page by itself when Comic POS is back. If Comic POS
+  stays stopped for about 4 minutes, it says so and offers a **Reload**
+  button.
+
+From v1.0.14, v1.0.13 and v1.0.11, in case you skipped them:
 - **Rename workers:** **Settings → Workers** has a **Rename** button next to
   Change PIN. A name can't be blank or the same as another active worker's.
   Past End of Day counts keep the name they were done under.
-
-From v1.0.13 and v1.0.11, in case you skipped them:
 - **Fixed: Comic POS wouldn't start on a brand-new PC.** v1.0.6 to v1.0.12
   closed straight away when its data folder didn't exist yet - on any PC
   that never had Comic POS. Use this version for new installs.
