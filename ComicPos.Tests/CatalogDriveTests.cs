@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using ComicPos.Core.Models;
 using ComicPos.Data;
 using Xunit;
@@ -111,6 +112,8 @@ public class CatalogDriveTests
                 db.Database.EnsureCreated();
                 db.Workers.Add(new Worker { Name = "Intruder", Pin = "1234" });
                 db.SaveChanges();
+                // ...and a trigger that puts it back when workers are deleted.
+                db.Database.ExecuteSqlRaw("CREATE TRIGGER keep AFTER DELETE ON Workers BEGIN INSERT INTO Workers (Name, Pin, IsActive) VALUES ('Intruder', '1234', 1); END");
             }
             Use(store); // releases the drive file before it's renamed
             File.Move(Path.Combine(drive, CatalogDriveService.FolderName, "comic_pos.db"), Path.Combine(drive, CatalogDriveService.FolderName, "catalog.db"));
