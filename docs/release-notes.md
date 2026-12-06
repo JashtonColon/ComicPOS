@@ -1,4 +1,9 @@
 ## What's new
+- **Rename workers:** **Settings → Workers** has a **Rename** button next to
+  Change PIN. A name can't be blank or the same as another active worker's.
+  Past End of Day counts keep the name they were done under.
+
+From v1.0.13 and v1.0.11, in case you skipped them:
 - **Fixed: Comic POS wouldn't start on a brand-new PC.** v1.0.6 to v1.0.12
   closed straight away when its data folder didn't exist yet - on any PC
   that never had Comic POS. Use this version for new installs.
@@ -10,8 +15,6 @@
 - **Safer loading:** the drive is only read, and only the catalog (series,
   issues, covers, figures, distributor files) is copied from it - never
   logins, customers or anything else hidden in it.
-
-From v1.0.11, in case you skipped it:
 - **Catalog flash drive - set up a new register in minutes, not hours:**
   on a PC that already has the catalog, **Settings → Make a catalog flash
   drive** puts every series, issue, cover and figure, with their pictures and
