@@ -108,6 +108,21 @@ public class CatalogDriveService
         using (var conn = new SqliteConnection($"Data Source={dbPath};Pooling=False"))
         {
             conn.Open();
+            // Comic POS makes no triggers or views, so any here came from a tampered
+            // drive (e.g. one that puts a worker back when workers are deleted).
+            var extras = new List<string>();
+            using (var list = conn.CreateCommand())
+            {
+                list.CommandText = "SELECT type, name FROM sqlite_master WHERE type IN ('trigger', 'view')";
+                using var r = list.ExecuteReader();
+                while (r.Read()) extras.Add($"DROP {r.GetString(0).ToUpperInvariant()} IF EXISTS \"{r.GetString(1).Replace("\"", "\"\"")}\"");
+            }
+            foreach (var sql in extras)
+            {
+                using var drop = conn.CreateCommand();
+                drop.CommandText = sql;
+                drop.ExecuteNonQuery();
+            }
             using (var tx = conn.BeginTransaction())
             {
                 foreach (var sql in StoreTables.Select(t => $"DELETE FROM \"{t}\"")
@@ -120,6 +135,12 @@ public class CatalogDriveService
                     cmd.ExecuteNonQuery();
                 }
                 tx.Commit();
+            }
+            foreach (var t in StoreTables) // checked, not assumed
+            {
+                using var count = conn.CreateCommand();
+                count.CommandText = $"SELECT COUNT(*) FROM \"{t}\"";
+                if (Convert.ToInt64(count.ExecuteScalar()) != 0) throw new InvalidOperationException("This catalog can't be cleaned of store data - make the drive again.");
             }
             using var vacuum = conn.CreateCommand();
             vacuum.CommandText = "VACUUM"; // the deleted rows' space is really freed
