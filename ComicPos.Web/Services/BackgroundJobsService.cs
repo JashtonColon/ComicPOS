@@ -106,6 +106,10 @@ public class BackgroundJobsService : BackgroundService
     {
         var settings = storeSettings.Load();
         if (settings.FirstCatalogFillDone || FullCheckService.Running) return;
+        // Not before the store is set up: the setup screen can load the whole catalog
+        // from a flash drive instead (CatalogDriveService), and that restarts the app.
+        var workers = new ComicPos.Data.WorkerService(db);
+        while (workers.NeedsFirstRunSetup()) Thread.Sleep(TimeSpan.FromSeconds(30));
         if (db.SourceFiles.Count() >= 50)
         {
             settings.FirstCatalogFillDone = true;

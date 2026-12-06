@@ -94,6 +94,7 @@ builder.Services.AddScoped<IBackupService, BackupService>();
 builder.Services.AddScoped<IAutoFetchService, AutoFetchService>();
 builder.Services.AddScoped<IWorkerService, WorkerService>();
 builder.Services.AddScoped<FigureService>();
+builder.Services.AddScoped<CatalogDriveService>();
 
 // No DbContext dependency - safe (and cheaper) as singletons.
 builder.Services.AddSingleton<IEmailService, EmailService>();
@@ -121,6 +122,11 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<UpdateService>());
 
 var app = builder.Build();
 
+// A catalog loaded from a flash drive (first-run setup) goes in before anything
+// opens the database; the setup screen restarted the app for this.
+if (CatalogDriveService.SwapInLoadedCatalog())
+    Console.WriteLine("Catalog from the flash drive is in place.");
+
 // Same auto-migrate-on-startup behavior as the WinForms app - a shop
 // running this for the first time should never have to know what
 // "dotnet ef database update" means.
@@ -144,6 +150,7 @@ using (var scope = app.Services.CreateScope())
     // this PC's copy (see DataFolderMove). A no-op on the PC they came from.
     var rebased = DataFolderMove.RebaseCoverPaths(db);
     if (rebased > 0) Console.WriteLine($"Data folder moved: re-pointed {rebased} cover pictures to {ComicPos.Core.ComicPosPaths.DataFolder}.");
+    DataFolderMove.RebaseFigurePaths(db);
 
     // One-time repair for the "wrong era cover" bug fixed 2026-11-21 (see
     // StoreSettings.WrongEraCoverCleanupApplied and AutoFetchService's new

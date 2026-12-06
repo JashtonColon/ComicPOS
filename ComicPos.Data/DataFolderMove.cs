@@ -27,6 +27,18 @@ public static class DataFolderMove
         return moved;
     }
 
+    // Figure pictures are saved with full paths too (FigureService.SaveImage).
+    public static int RebaseFigurePaths(ComicDbContext db)
+    {
+        var root = ComicPosPaths.DataFolder.TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+        var oldRoot = FindOldRoot(db.Figures.Where(f => f.ImagePath != null && f.ImagePath != "")
+            .Select(f => f.ImagePath!).Take(200).ToList(), root);
+        if (oldRoot == null) return 0;
+        var n = oldRoot.Length;
+        return db.Figures.Where(f => f.ImagePath!.StartsWith(oldRoot))
+            .ExecuteUpdate(s => s.SetProperty(f => f.ImagePath, f => root + f.ImagePath!.Substring(n)));
+    }
+
     // The folder the paths were saved under: cut each path at the point where
     // the rest of it exists under this PC's data folder. Null when the paths
     // already point here, or the files were not copied over (nothing to fix).
