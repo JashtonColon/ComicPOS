@@ -1,12 +1,16 @@
 ## What's new
-- **More JBK figures load:** about 79 of JBK's products were skipped by
-  **Update from JBK**. Products whose name has a special character (like
-  "ω") now load, and so do prize figures JBK lists by the maker's product
-  number instead of a barcode (Banpresto, Taito). Press **Update from JBK**
-  once on the Figures page to bring them in.
-- **Selling those prize figures:** the number on their box is a different
-  code, so at Checkout type the number shown in the figure's name (e.g.
-  "Banpresto 2832000 ...") into the scan box instead of scanning.
+- **Catalog flash drive - set up a new register in minutes, not hours:**
+  on a PC that already has the catalog, **Settings → Make a catalog flash
+  drive** puts every series, issue, cover and figure, with their pictures and
+  the Lunar/PRH files, on a flash drive (about 17 GB - use a 32 GB drive;
+  later runs only add what changed). It carries **no** customers, pull lists,
+  sales, workers or settings, and stock starts at 0.
+- **Loading it on a new install:** plug the drive in before the first start;
+  the **Set up your store** screen shows **Load catalog from E:\\** (your
+  drive's letter). It copies everything into place and restarts by itself,
+  then you fill in the store and your login as usual.
+- The automatic first-start download now waits until the store is set up,
+  and isn't needed at all after loading a catalog drive.
 
 ## Install on the store's register (Windows 10 or 11, 64-bit)
 
@@ -24,7 +28,11 @@
    staff afterwards in **Settings → Workers**. (Installs still on the old
    built-in Admin/9876 login get this screen once, from v1.0.4.)
 
-The catalog fills itself: on the first start Comic POS downloads every
+Have a catalog flash drive from another Comic POS PC? Plug it in before
+step 2, then click **Load catalog from ...** at the top of the setup screen
+before filling it in - that skips the download below.
+
+Otherwise the catalog fills itself: on the first start Comic POS downloads every
 Lunar week and PRH catalog (with cover pictures) from the distributors in
 the background, then JBK International's figures - a few hours, nothing to
 click; the Dashboard shows progress and the store can be used meanwhile.
