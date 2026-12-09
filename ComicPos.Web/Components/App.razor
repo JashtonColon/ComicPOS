@@ -49,7 +49,9 @@
        customers; the browser throttles its timers, the 30 s heartbeat timeout
        dropped it, and the next click waited out the reconnect backoff. Now a
        quiet tab gets 5 minutes (matched on the server, Program.cs), and a
-       dropped one retries at once and then every 250-500 ms. *@
+       dropped one retries at once and then every 250-500 ms. 60 tries: each
+       also waits on the failed connection, so ~1 minute (240 took ~4) before
+       the box says it can't reach Comic POS. An update restart takes seconds. *@
     <script src="_framework/blazor.web.js" autostart="false"></script>
     <script>
         Blazor.start({
@@ -58,7 +60,7 @@
                     builder.withServerTimeout(300000).withKeepAliveInterval(15000);
                 },
                 reconnectionOptions: {
-                    maxRetries: 240,
+                    maxRetries: 60,
                     retryIntervalMilliseconds: function (previousAttempts) { return previousAttempts === 0 ? 0 : previousAttempts < 10 ? 250 : 500; }
                 }
             }
