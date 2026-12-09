@@ -37,5 +37,9 @@ public class Sale
     // store credit has a negative StoreCreditUsed (credit given).
     public int? RefundOfSaleId { get; set; }
 
+    // The worker who rang it up, by name as it was then (a receipt reprint
+    // should still say who, even after a rename). Null before 2026-12-06.
+    public string? ServedBy { get; set; }
+
     public List<SaleLine> Lines { get; set; } = new();
 }

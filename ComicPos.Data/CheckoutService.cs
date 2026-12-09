@@ -366,10 +366,11 @@ public class CheckoutService : ICheckoutService
             : credit > 0 ? "Store credit" : cash > 0 ? "Cash" : "Card";
     }
 
-    public Sale ReturnItems(int saleId, IReadOnlyDictionary<int, int> quantities, string method, decimal currentTaxRatePercent)
+    public Sale ReturnItems(int saleId, IReadOnlyDictionary<int, int> quantities, string method, decimal currentTaxRatePercent, string? servedBy = null)
     {
         if (method == "Exchange") throw new InvalidOperationException("An exchange is finished at Checkout.");
         var refund = BuildReturn(saleId, quantities, method, currentTaxRatePercent);
+        refund.ServedBy = servedBy;
         CompleteSale(refund);
         return refund;
     }

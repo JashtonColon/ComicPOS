@@ -768,6 +768,7 @@
         var change = method == "Cash" && !givingBack ? tendered - amountDue : 0;
         completingSale.PaymentMethod = method;
         completingSale.Tax = tax;
+        completingSale.ServedBy = CurrentWorker.Current?.Name;
         // What stays in the drawer: all of a cash sale (change went back out), the cash part of a split.
         // Giving back: cash out of the drawer is negative; store credit given is a negative "used".
         completingSale.CashAmount = method switch { "Cash" => amountDue, "Split" => tendered, _ => 0 };

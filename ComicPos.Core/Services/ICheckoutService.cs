@@ -47,7 +47,7 @@ public interface ICheckoutService
     // Returns: see CheckoutService. Quantities are by the original sale's line Id.
     Dictionary<int, int> GetReturnable(int saleId);
     Sale BuildReturn(int saleId, IReadOnlyDictionary<int, int> quantities, string method, decimal currentTaxRatePercent);
-    Sale ReturnItems(int saleId, IReadOnlyDictionary<int, int> quantities, string method, decimal currentTaxRatePercent);
+    Sale ReturnItems(int saleId, IReadOnlyDictionary<int, int> quantities, string method, decimal currentTaxRatePercent, string? servedBy = null);
 
     // Restores stock for every line and marks the sale voided. Throws if
     // the sale is already voided, so it can't be "un-voided" by accident

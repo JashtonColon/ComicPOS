@@ -360,6 +360,9 @@ namespace ComicPos.Data.Migrations
                     b.Property<int?>("RefundOfSaleId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("ServedBy")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("SoldAt")
                         .HasColumnType("TEXT");
 

@@ -22,6 +22,7 @@ public static class ReceiptHtml
         var tax = sale.Tax ?? 0;
         var total = subtotal + tax;
         var amountDue = total - sale.StoreCreditUsed;
+        servedBy ??= sale.ServedBy;
         var sb = new StringBuilder();
 
         sb.Append("<div class=\"receipt-meta\">");
