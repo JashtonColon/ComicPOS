@@ -69,6 +69,16 @@ public class StoreSettings
     // a person clicking "Backup Database Now" in Settings, which always
     // runs regardless of this timestamp.
     public DateTime? LastAutoBackupAt { get; set; }
+    // A second place every backup is also copied to (2026-12-06): a flash
+    // drive or a OneDrive/Dropbox folder, so a dead disk doesn't take the
+    // backups with it. Null = only the Backups folder.
+    public string? BackupCopyFolder { get; set; }
+    // Checkout's quick buttons for items with no barcode, "Name | price" per
+    // line (see MiscItemPresets). Null = the built-in list.
+    public string? MiscItems { get; set; }
+    // Shows the fix-it fields staff don't need every day (2026-12-08): Inventory's
+    // per-cover file upload, artist and description boxes.
+    public bool DebugMode { get; set; }
 
     // One-time data repair, applied automatically on the first startup
     // after this fix shipped (see Program.cs) - never surfaced in

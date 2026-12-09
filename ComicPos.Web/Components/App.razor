@@ -20,7 +20,13 @@
             root.setAttribute('data-theme-pref', pref);
         })();
     </script>
-    <link rel="icon" href="/api/tab-icon" />
+    @* Several sizes (2026-12-08): with one small icon, Edge's app window stretched it
+       for the taskbar and it came out blurry. Each picks the right one. v= is the
+       icon's version: Edge keeps an icon until its address changes, so bump it
+       whenever make-icons.py draws a new one. *@
+    <link rel="icon" type="image/png" sizes="32x32" href="/api/tab-icon?size=32&v=3" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/api/tab-icon?size=48&v=3" />
+    <link rel="icon" type="image/png" sizes="256x256" href="/api/tab-icon?size=256&v=3" />
     <link rel="stylesheet" href="css/app.css" />
     <HeadOutlet @rendermode="InteractiveServer" />
 </head>
@@ -43,7 +49,9 @@
        customers; the browser throttles its timers, the 30 s heartbeat timeout
        dropped it, and the next click waited out the reconnect backoff. Now a
        quiet tab gets 5 minutes (matched on the server, Program.cs), and a
-       dropped one retries at once and then every 250-500 ms. *@
+       dropped one retries at once and then every 250-500 ms. 60 tries: each
+       also waits on the failed connection, so ~1 minute (240 took ~4) before
+       the box says it can't reach Comic POS. An update restart takes seconds. *@
     <script src="_framework/blazor.web.js" autostart="false"></script>
     <script>
         Blazor.start({
@@ -52,7 +60,7 @@
                     builder.withServerTimeout(300000).withKeepAliveInterval(15000);
                 },
                 reconnectionOptions: {
-                    maxRetries: 240,
+                    maxRetries: 60,
                     retryIntervalMilliseconds: function (previousAttempts) { return previousAttempts === 0 ? 0 : previousAttempts < 10 ? 250 : 500; }
                 }
             }

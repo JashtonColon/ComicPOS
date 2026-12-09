@@ -164,6 +164,20 @@ public partial class AutoFetchService
         try { SyncPrhPublisherPdfs(result, trace, onProgress); }
         catch (Exception ex) { result.Errors.Add($"PRH publisher PDFs stopped: {ex.Message}"); }
 
+        // New books in those PDFs (2026-12-06): the weekly sync only looks for
+        // what's coming out. Back issues from older PDFs, and anything that
+        // fixes books already on file, stay Repair Catalog's job.
+        try
+        {
+            var from = DateOnly.FromDateTime(DateTime.Today).AddDays(-30);
+            var upcoming = BuildPreviewsPlan(new StringBuilder()).Ready.Where(c => c.Release >= from).ToList();
+            trace.AppendLine($"-- PRH publisher PDFs: {upcoming.Count} upcoming book(s) not on file --");
+            var (pi, pc, pu) = ApplyPreviews(upcoming, result, trace, onProgress, default);
+            if (pi > 0) result.Added.Add($"{pi} upcoming issue(s), {pc} cover(s), from PRH's publisher PDFs");
+            if (pu > 0) trace.AppendLine($"{pu} not confirmed by PRH's image server yet (tried again next week).");
+        }
+        catch (Exception ex) { result.Errors.Add($"PRH publisher PDF books stopped: {ex.Message}"); }
+
         trace.AppendLine(new string('=', 60));
         trace.AppendLine($"Done: {result.NewIssuesAdded} new issue(s), {result.CoverVariantsAdded} new cover(s), {result.Errors.Count} error(s).");
         result.Trace = trace.ToString();

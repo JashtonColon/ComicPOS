@@ -298,6 +298,13 @@ button:disabled:hover {
     min-height: 38px;
     position: relative;
     transition: background var(--ease), color var(--ease);
+    /* It's a <button>: undo the browser's button look so it matches the old link. */
+    width: 100%;
+    background: none;
+    border: 0;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
 }
 
 .pos-nav-item svg { width: 18px; height: 18px; flex: none; opacity: 0.85; }
@@ -1259,6 +1266,11 @@ html[data-theme-pref="system"] .theme-switch [data-theme-opt="system"] {
 
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes pop-in { from { opacity: 0; transform: translateY(6px) scale(0.985); } to { opacity: 1; transform: none; } }
+/* Closing (2026-12-08): site.js puts a copy of the closed popup back with .is-closing to play these. */
+@keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes pop-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(6px) scale(0.985); } }
+.modal-backdrop.is-closing, .zoom-overlay.is-closing { animation: fade-out var(--ease) forwards; pointer-events: none; }
+.modal-backdrop.is-closing .modal-box, .zoom-overlay.is-closing img { animation: pop-out var(--ease) forwards; }
 
 /* ---- Section heading row ---- */
 .section-head {
@@ -1273,6 +1285,7 @@ html[data-theme-pref="system"] .theme-switch [data-theme-opt="system"] {
 .section-head .help-text { margin: 0; }
 .section-link { color: var(--accent-text); font-size: var(--fs-sm); font-weight: 600; }
 .section-link:hover { text-decoration: underline; }
+button.section-link { background: none; border: 0; padding: 0; font-family: inherit; cursor: pointer; }
 
 /* ---- KPI cards (Dashboard catalog health) ---- */
 .kpi-grid {
@@ -1290,8 +1303,9 @@ html[data-theme-pref="system"] .theme-switch [data-theme-opt="system"] {
     gap: 2px;
     min-height: 96px;
 }
-a.kpi { transition: border-color var(--ease), background var(--ease); }
-a.kpi:hover { border-color: var(--accent); background: var(--surface-2); }
+/* Clickable tiles are buttons (2026-12-08), so no address box pops up on hover. */
+button.kpi { font: inherit; color: inherit; text-align: left; width: 100%; cursor: pointer; transition: border-color var(--ease), background var(--ease); }
+button.kpi:hover { border-color: var(--accent); background: var(--surface-2); }
 .kpi-label { font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); display: flex; align-items: center; gap: 6px; }
 .kpi-label svg { width: 14px; height: 14px; }
 .kpi-value { font-size: 24px; font-weight: 750; color: var(--text-strong); letter-spacing: -0.01em; }
@@ -1381,6 +1395,34 @@ a.kpi:hover { border-color: var(--accent); background: var(--surface-2); }
     gap: 16px 14px;
 }
 .book-grid.is-dense { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); }
+/* Dashboard rows (2026-12-08): one line of covers that slides sideways. Card width
+   comes from the screen height, so two rows plus the header fit without scrolling
+   down: (100vh - header and titles) / 2 rows is the cover height, 2/3 of it the width. */
+.book-shelf {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: clamp(96px, calc((100vh - 440px) / 3), 170px);
+    gap: 14px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    padding: 4px 2px 4px; /* room for the hover lift */
+    scrollbar-width: none; /* the arrows slide it; a bar under each row was just clutter (2026-12-08) */
+}
+.book-shelf::-webkit-scrollbar { display: none; }
+.book-shelf > .book-card { scroll-snap-align: start; }
+.book-shelf .book-sub { display: none; } /* publisher: on the series page; the room goes to the covers */
+.book-shelf + .section-head { margin-top: 14px; }
+.shelf-tools { display: flex; align-items: center; gap: 6px; }
+.shelf-tools .section-link { margin-right: 8px; }
+.shelf-arrow {
+    display: inline-grid; place-items: center;
+    width: 32px; height: 32px; padding: 0;
+    border-radius: 999px; border: 1px solid var(--border);
+    background: var(--panel-bg); color: var(--text); cursor: pointer;
+    transition: background var(--ease), border-color var(--ease);
+}
+.shelf-arrow:hover { background: var(--surface-2); border-color: var(--accent); }
 .book-card {
     display: flex;
     flex-direction: column;
@@ -1666,3 +1708,15 @@ input[type="file"]::file-selector-button:hover { border-color: var(--accent); ba
 #components-reconnect-modal.components-reconnect-resume-failed .reconnect-gone { display: block; margin: 0 auto 12px; }
 #components-reconnect-modal.components-reconnect-failed button.reconnect-gone,
 #components-reconnect-modal.components-reconnect-resume-failed button.reconnect-gone { display: inline-block; margin: 0; }
+
+/* --- Checkout: items with no barcode, no-tax tick (2026-12-06) ---------- */
+.misc-items { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.misc-form { flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.check-row { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 0.9em; }
+/* Checkout's quick-items popup (2026-12-06): big tap targets, name over price. */
+.quick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.quick-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 64px; padding: 10px 12px;
+              border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); color: inherit; cursor: pointer; text-align: left; }
+.quick-tile:hover, .quick-tile:focus-visible { border-color: var(--accent); background: var(--accent-soft); }
+.quick-tile b { color: var(--accent); }
+.quick-any { border-style: dashed; justify-content: center; }

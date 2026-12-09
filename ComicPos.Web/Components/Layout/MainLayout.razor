@@ -111,9 +111,11 @@
 
     private RenderFragment NavItem(string href, string icon, string label, string extra = "") => __builder =>
     {
-        <a href="@href" class="pos-nav-item @extra @ActiveClass(href)" @onclick="@(() => GoTo(href))" @onclick:preventDefault>
+        @* A button, not <a href> (2026-12-08): a link makes the browser show its
+           address in the bottom-left corner on hover, which the store didn't want. *@
+        <button type="button" class="pos-nav-item @extra @ActiveClass(href)" aria-current="@(ActiveClass(href).Contains("active") ? "page" : null)" @onclick="@(() => GoTo(href))">
             <Icon Name="@icon" /><span>@label</span>
-        </a>
+        </button>
     };
     private DotNetObjectReference<MainLayout>? _activitySelfRef;
 
@@ -145,7 +147,7 @@
     // before it can even be looked at.
     private static readonly HashSet<string> GatedRoutes = new(StringComparer.OrdinalIgnoreCase)
     {
-        "checkout", "history", "sales-reports", "end-of-day", "customers", "inventory", "foc-report", "settings"
+        "checkout", "receipts", "history", "sales-reports", "end-of-day", "customers", "inventory", "foc-report", "settings"
     };
 
     private bool ShowGate => GatedRoutes.Contains(CurrentRelativePath())
@@ -247,12 +249,9 @@
     // resetting whatever internal drill-down/filter state it had, the
     // same as a brand new visit to that page (via _pageKey, not a reload).
     //
-    // This uses plain <a> tags instead of NavLink: Blazor's compiler
-    // doesn't allow @onclick:preventDefault together with an explicit
-    // @onclick handler on a COMPONENT like NavLink (only on a real HTML
-    // element) - it's an RZ10010 "parameter used twice" build error, not a
-    // runtime issue. ActiveClass() above replicates the "active" styling
-    // NavLink would have given for free.
+    // These are <button>s, not NavLink or <a href> (2026-12-08): a link makes
+    // the browser show its address in the bottom-left corner on hover.
+    // ActiveClass() above gives the "active" styling NavLink would have.
     private void GoTo(string relativeHref)
     {
         _navOpen = false;

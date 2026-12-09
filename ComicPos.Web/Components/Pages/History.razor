@@ -1,16 +1,29 @@
 @page "/history"
+@page "/receipts"
 @using ComicPos.Core.Models
 @using ComicPos.Core.Services
 @inject ISalesHistoryService HistoryService
 @inject ICheckoutService Checkout
 @rendermode InteractiveServer
 
-<PageTitle>History - Comic POS</PageTitle>
+<PageTitle>Sales History - Comic POS</PageTitle>
 
+@* Receipts moved in here as a tab (2026-12-08) - one place for past sales:
+   by day (reprint, return, void) or by series. /receipts still lands here. *@
 <div class="page-header">
     <h1>Sales History</h1>
+    <div class="segmented" role="tablist" aria-label="Sales History view">
+        <button role="tab" aria-selected="@(!_bySeries)" class="@(!_bySeries ? "active" : "")" @onclick="@(() => _bySeries = false)"><Icon Name="list" />Receipts</button>
+        <button role="tab" aria-selected="@_bySeries" class="@(_bySeries ? "active" : "")" @onclick="ShowBySeries"><Icon Name="library" />By series</button>
+    </div>
 </div>
 
+@if (!_bySeries)
+{
+    <ReceiptsPanel />
+}
+else
+{
 <div class="breadcrumb">
     @if (_level > 0)
     {
@@ -118,6 +131,7 @@ else if (_level == 2)
         </div>
     </Modal>
 }
+}
 
 @code {
     // 0 = All Series, 1 = Issue List, 2 = Sale Detail.
@@ -143,7 +157,16 @@ else if (_level == 2)
 
     private void OnSearchInput(ChangeEventArgs e) => _search = e.Value?.ToString() ?? "";
 
+    private bool _bySeries;
+
     protected override void OnInitialized() => LoadSeriesList();
+
+    // Fresh numbers each time: a return or void on the Receipts tab changes them.
+    private void ShowBySeries()
+    {
+        _bySeries = true;
+        LoadSeriesList();
+    }
 
     private string BreadcrumbText => _level switch
     {

@@ -288,12 +288,17 @@ app.MapGet("/api/store-logo", async (IStoreSettingsService storeSettings) =>
 
 // Browser-tab icon: the store logo, or the built-in one when no logo is set or
 // its file is gone (a saved path from an old install folder showed a blank tab).
-app.MapGet("/api/tab-icon", (IStoreSettingsService storeSettings) =>
+// The store's logo when one is set; otherwise the speech bubble at the size asked
+// for (make-icons.py), so the taskbar gets a sharp one, not a stretched one. Sent
+// from here, not redirected: Edge keeps a redirect's target for an hour, so the
+// v= in App.razor's icon links would not reach a changed picture.
+app.MapGet("/api/tab-icon", (IStoreSettingsService storeSettings, int? size) =>
 {
     var path = storeSettings.Load().LogoPath;
     return !string.IsNullOrWhiteSpace(path) && File.Exists(path)
         ? Results.File(path, path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? "image/png" : "image/jpeg")
-        : Results.Redirect("/img/tab-icon.svg");
+        // A web path, not a disk path: found through wwwroot like any static file (also in a dev run, which has no wwwroot folder).
+        : Results.File($"img/tab-icon-{(size is 48 or 256 ? size : 32)}.png", "image/png");
 });
 
 // .NET 10's Static Web Assets are served as endpoints from the

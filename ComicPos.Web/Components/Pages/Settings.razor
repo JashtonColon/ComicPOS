@@ -229,15 +229,80 @@
         Saved to a Backups folder next to the database, keeping the most recent 30. "Backup Database Now" below
         always runs regardless of this setting.
     </p>
+    @* A second copy (2026-12-06): if this PC's disk dies, the Backups folder dies with it. *@
+    <div class="form-row">
+        <label>Also copy every backup to:</label>
+        <input type="text" placeholder="e.g. E:\ComicPOS Backups, or a OneDrive / Dropbox folder" value="@_backupCopyFolder" @oninput="e => _backupCopyFolder = e.Value?.ToString() ?? string.Empty" />
+    </div>
+    <p class="help-text">A flash drive, or a folder OneDrive or Dropbox keeps in the cloud. Leave it empty for none. Save Settings to keep it.</p>
     @if (_backupError != null)
     {
-        <p class="error-text">@_backupError</p>
+        <p class="error-text" role="alert">@_backupError</p>
     }
     @if (_backupMessage != null)
     {
-        <p class="help-text">@_backupMessage</p>
+        <p class="help-text" role="status">@_backupMessage</p>
     }
     <button class="btn-ghost btn-sm" @onclick="RunBackup">Backup Database Now</button>
+
+    @* Restore (2026-12-06): puts a backup back while Comic POS runs; see BackupService.Restore. *@
+    <p class="list-row-title" style="margin:16px 0 6px">Restore a backup</p>
+    @if (_backups.Count == 0)
+    {
+        <p class="help-text">No backups yet.</p>
+    }
+    else
+    {
+        <table class="pos-table">
+            <thead><tr><th>Taken</th><th>Size</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var b in _backups.Take(_showAllBackups ? int.MaxValue : 8))
+                {
+                    <tr>
+                        <td>@b.Taken.ToString("ddd MMM d, yyyy h:mm tt")@(b.Name.Contains("before_restore") ? " (from just before a restore)" : "")</td>
+                        <td>@((b.Bytes / 1048576.0).ToString("0.0")) MB</td>
+                        <td><button class="btn-ghost btn-sm" @onclick="@(() => _restoreChoice = b)">Restore...</button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        @if (_backups.Count > 8 && !_showAllBackups)
+        {
+            <button class="btn-ghost btn-sm" @onclick="@(() => _showAllBackups = true)">Show all @_backups.Count</button>
+        }
+    }
+</div>
+
+@if (_restoreChoice != null)
+{
+    <Modal Show="true" Title="Restore this backup?" OnBackdropClick="@(() => _restoreChoice = null)">
+        <p>Everything in Comic POS goes back to how it was on <b>@_restoreChoice.Taken.ToString("dddd MMM d, yyyy 'at' h:mm tt")</b>:
+           sales, customers, store credit, stock and the catalog. Anything done since then is replaced.</p>
+        <p>A backup of right now is made first, so you can undo this by restoring that one.</p>
+        <p>Other open Comic POS windows should be reloaded afterwards.</p>
+        <div class="form-actions">
+            <button class="btn-ghost" @onclick="@(() => _restoreChoice = null)">Cancel</button>
+            <button class="btn-primary" @onclick="RestoreChosen">Restore</button>
+        </div>
+    </Modal>
+}
+
+@* Checkout's buttons for items with no barcode (2026-12-06). *@
+<div class="panel" style="margin-top:16px">
+    <p class="list-row-title" style="margin-bottom:10px">Checkout quick items</p>
+    <p class="help-text">The buttons at Checkout for things with no barcode. One per line: a name, a | and its usual price. The price can still be changed at the register every time.</p>
+    <textarea rows="9" style="width:100%;font-family:monospace" aria-label="Checkout quick items" value="@_miscItems" @oninput="e => _miscItems = e.Value?.ToString() ?? string.Empty"></textarea>
+    <p class="help-text">Save Settings to keep changes. <button class="btn-ghost btn-sm" @onclick="@(() => _miscItems = ComicPos.Core.MiscItemPresets.Default)">Put back the starting list</button></p>
+</div>
+
+<div class="panel" style="margin-top:16px">
+    <p class="list-row-title" style="margin-bottom:10px">Debug mode</p>
+    <div class="form-row">
+        <label style="display:flex;align-items:center;gap:8px;font-weight:400">
+            <input type="checkbox" @bind="_debugMode" /> Show the fix-it fields
+        </label>
+    </div>
+    <p class="help-text">Adds the per-cover picture upload, artist and description boxes to Inventory's cover list. Leave it off for everyday use. Save Settings to keep the change.</p>
 </div>
 
 @* Catalog flash drive (2026-12-05): fill a new register's catalog without hours of
@@ -321,10 +386,35 @@
     private string _locgImportFolder = "";
     private string _metronApiToken = "";
     private bool _autoBackup = true;
+    private bool _debugMode;
 
     private string? _error;
     private string? _status;
     private string? _backupError;
+    private string _backupCopyFolder = "";
+    private string _miscItems = "";
+    private List<ComicPos.Core.Services.BackupFile> _backups = new();
+    private ComicPos.Core.Services.BackupFile? _restoreChoice;
+    private bool _showAllBackups;
+
+    private void RestoreChosen()
+    {
+        var choice = _restoreChoice!;
+        _restoreChoice = null;
+        _backupError = null;
+        _backupMessage = null;
+        try
+        {
+            var before = Backup.Restore(choice.Name);
+            _backupMessage = $"Restored the backup from {choice.Taken:MMM d, yyyy h:mm tt}. What was there before is saved as {System.IO.Path.GetFileName(before)}.";
+            LoadSettings();
+        }
+        catch (Exception ex)
+        {
+            _backupError = $"Restore failed: {ex.Message}";
+        }
+        _backups = Backup.ListBackups();
+    }
     private string? _backupMessage;
 
     private List<Worker> _workers = new();
@@ -384,6 +474,10 @@
         _locgImportFolder = store.LocgImportFolder ?? "";
         _metronApiToken = store.MetronApiToken ?? "";
         _autoBackup = store.AutoBackupEnabled;
+        _debugMode = store.DebugMode;
+        _backupCopyFolder = store.BackupCopyFolder ?? "";
+        _miscItems = store.MiscItems ?? ComicPos.Core.MiscItemPresets.Default;
+        _backups = Backup.ListBackups();
         _workers = WorkerService.GetAllWorkers();
 
         var email = EmailSettingsService.Load();
@@ -477,6 +571,10 @@
         currentStore.ArchiveFolder = string.IsNullOrWhiteSpace(_archiveFolder) ? null : _archiveFolder.Trim();
         currentStore.MetronApiToken = string.IsNullOrWhiteSpace(_metronApiToken) ? null : _metronApiToken.Trim();
         currentStore.AutoBackupEnabled = _autoBackup;
+        currentStore.DebugMode = _debugMode;
+        currentStore.BackupCopyFolder = string.IsNullOrWhiteSpace(_backupCopyFolder) ? null : _backupCopyFolder.Trim();
+        // Stored only when changed, so a store that never edits it gets later improvements to the list.
+        currentStore.MiscItems = _miscItems.Trim() == ComicPos.Core.MiscItemPresets.Default.Trim() ? null : _miscItems;
         currentStore.LocgImportFolder = string.IsNullOrWhiteSpace(_locgImportFolder) ? null : _locgImportFolder.Trim();
         StoreSettingsService.Save(currentStore);
 
@@ -613,10 +711,12 @@
         {
             var path = Backup.BackupNow();
             _backupMessage = $"Backup saved to: {path}";
+            _backupError = Backup.CopyProblem;
         }
         catch (Exception ex)
         {
             _backupError = $"Backup failed: {ex.Message}";
         }
+        _backups = Backup.ListBackups();
     }
 }

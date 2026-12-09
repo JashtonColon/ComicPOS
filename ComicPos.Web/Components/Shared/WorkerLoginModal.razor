@@ -106,7 +106,10 @@
         var worker = WorkerService.TryLogin(_selectedWorker.Id, _pin);
         if (worker == null)
         {
-            _error = "Wrong PIN - try again.";
+            // After too many wrong PINs, WorkerService makes this worker wait.
+            _error = WorkerService.PinLockedFor(_selectedWorker.Id) is { } wait
+                ? $"Too many wrong PINs. Try again in {Math.Ceiling(wait.TotalSeconds)} seconds."
+                : "Wrong PIN - try again.";
             return;
         }
 

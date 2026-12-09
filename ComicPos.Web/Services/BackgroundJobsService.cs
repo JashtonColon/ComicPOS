@@ -205,6 +205,7 @@ public class BackgroundJobsService : BackgroundService
         try
         {
             backupService.BackupNow();
+            if (backupService.CopyProblem != null) _logger.LogWarning("Auto backup: {Problem}", backupService.CopyProblem);
             settings.LastAutoBackupAt = DateTime.Now;
             storeSettings.Save(settings);
         }

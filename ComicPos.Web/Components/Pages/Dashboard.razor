@@ -68,14 +68,22 @@
 
 @if (!_sales)
 {
+    @* One row each (2026-12-08), so both fit on one screen without scrolling down;
+       the rest of the row slides sideways (swipe, Shift+wheel or the arrows). *@
     <div class="section-head">
         <h2>Out this week <span class="panel-sub">@_weekStart.ToString("MMM d", CultureInfo.InvariantCulture) – @_weekStart.AddDays(6).ToString("MMM d", CultureInfo.InvariantCulture)</span></h2>
-        <a class="section-link" href="new-books">All new books →</a>
+        <div class="shelf-tools">
+            <button type="button" class="section-link" @onclick="@(() => Nav.NavigateTo("new-books"))">All new books →</button>
+            @ShelfArrows("shelf-week", _thisWeek.Count)
+        </div>
     </div>
-    @BookGrid(_thisWeek, "Nothing street-dated this week.")
+    @BookGrid(_thisWeek, "Nothing street-dated this week.", "shelf-week")
 
-    <div class="section-head"><h2>Coming up <span class="panel-sub">next 4 weeks</span></h2></div>
-    @BookGrid(_comingUp, "Nothing solicited for the next four weeks yet.")
+    <div class="section-head">
+        <h2>Coming up <span class="panel-sub">next 4 weeks</span></h2>
+        <div class="shelf-tools">@ShelfArrows("shelf-next", _comingUp.Count)</div>
+    </div>
+    @BookGrid(_comingUp, "Nothing solicited for the next four weeks yet.", "shelf-next")
 }
 else
 {
@@ -236,14 +244,22 @@ else
         _recentSales = DashboardService.GetRecentSales(10);
     }
 
-    private RenderFragment BookGrid(List<UpcomingReleaseEntry> books, string empty) => __builder =>
+    // Plain onclick: sliding a row is browser-only work, no need to ask the server.
+    private RenderFragment ShelfArrows(string id, int count) => __builder =>
+    {
+        if (count == 0) return;
+        <button type="button" class="shelf-arrow" aria-label="Back" title="Back" onclick="@($"var s=document.getElementById('{id}');s.scrollBy({{left:-s.clientWidth*0.9,behavior:'smooth'}})")"><Icon Name="arrow-left" /></button>
+        <button type="button" class="shelf-arrow" aria-label="More" title="More" onclick="@($"var s=document.getElementById('{id}');s.scrollBy({{left:s.clientWidth*0.9,behavior:'smooth'}})")"><Icon Name="arrow-right" /></button>
+    };
+
+    private RenderFragment BookGrid(List<UpcomingReleaseEntry> books, string empty, string id) => __builder =>
     {
         if (books.Count == 0)
         {
             <div class="empty-state"><Icon Name="calendar" /><span>@empty</span></div>
             return;
         }
-        <div class="book-grid is-dense">
+        <div class="book-shelf" id="@id">
             @foreach (var b in books)
             {
                 <button class="book-card" @onclick="@(() => Nav.NavigateTo($"series-browse?series={b.SeriesId}"))" title="Open @ComicPos.Core.TradeTitle.Plain(b.SeriesName)">

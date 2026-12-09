@@ -5,6 +5,7 @@
 @using System.Globalization
 @using ComicPos.Core.Services
 @inject IDashboardService DashboardService
+@inject NavigationManager Nav
 
     <div class="section-head"><h2>Catalog health</h2><span class="help-text">From the database and the distributor archive</span></div>
 <div class="kpi-grid">
@@ -18,11 +19,11 @@
         <span class="kpi-value">@ImagePercent%</span>
         <span class="kpi-sub">@_health.CoversWithoutImage.ToString("N0") covers have no picture</span>
     </div>
-    <a class="kpi @(_health.IssuesWithoutCoverA > 0 ? "is-warn" : "is-good")" href="repair-catalog">
+    <button type="button" class="kpi @(_health.IssuesWithoutCoverA > 0 ? "is-warn" : "is-good")" @onclick="@(() => Nav.NavigateTo("repair-catalog"))">
         <span class="kpi-label"><Icon Name="alert" />Missing Cover A</span>
         <span class="kpi-value">@_health.IssuesWithoutCoverA.ToString("N0")</span>
         <span class="kpi-sub">@_health.IssuesWithoutCovers.ToString("N0") issues have no covers at all</span>
-    </a>
+    </button>
     <div class="kpi">
         <span class="kpi-label"><Icon Name="check-circle" />Unverified covers</span>
         <span class="kpi-value">@_health.UnverifiedCovers.ToString("N0")</span>
@@ -44,11 +45,11 @@
     private RenderFragment ImportKpi(string label, ImportInfo? info) => __builder =>
     {
         var stale = info == null || info.At < DateTime.Now.AddDays(-10);
-        <a class="kpi" href="repair-catalog?tools=open" title="Open Lunar & PRH Sync">
+        <button type="button" class="kpi" title="Open Lunar & PRH Sync" @onclick="@(() => Nav.NavigateTo("repair-catalog?tools=open"))">
             <span class="kpi-label"><span class="status-dot @(info?.Error != null ? "bad" : stale ? "warn" : "ok")"></span>@label</span>
             <span class="kpi-value" style="font-size:18px">@(info == null ? "Never" : info.At.ToString("MMM d, h:mm tt", CultureInfo.InvariantCulture))</span>
             <span class="kpi-sub">@(info == null ? "No file imported yet" : info.Error ?? $"{info.Period} · {(info.Rows is int r ? $"{r:N0} rows" : info.Kind)}")</span>
-        </a>
+        </button>
     };
 
 }

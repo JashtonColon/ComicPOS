@@ -5,6 +5,7 @@ namespace ComicPos.Core.Services;
 public interface IInventoryService
 {
     Cover? FindByBarcode(string barcode);
+    // "Batman 12" or "batman" - see InventoryService.SearchIssues (the hold picker).
     List<Issue> SearchIssues(string text);
     List<string> GetAllSeriesNames();
     List<Issue> GetIssuesForSeries(string seriesName, IssueType type);

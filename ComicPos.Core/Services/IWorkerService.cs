@@ -19,6 +19,10 @@ public interface IWorkerService
     // Returns the worker if workerId is active and pin matches, otherwise null.
     Worker? TryLogin(int workerId, string pin);
 
+    // How long until this worker may try a PIN again after too many wrong
+    // ones; null when they can try now.
+    TimeSpan? PinLockedFor(int workerId);
+
     // Added 2026-11-27 after the store's full database reset (see
     // full-reset-2026-11-27.md) wiped the Workers table along with
     // everything else, and immediately hit the exact edge case

@@ -238,14 +238,15 @@ public class CheckoutControl : UserControl
         }
     }
 
-    private decimal GetSubtotal() => _sale.Lines.Sum(l => l.PriceEach * l.Quantity * (1 - l.DiscountPercent / 100));
+    // Rounded to the cent like the web register (ComicPos.Core.SaleMath, 2026-12-06).
+    private decimal GetSubtotal() => ComicPos.Core.SaleMath.Subtotal(_sale.Lines);
 
     private decimal GetTaxRate() => _storeSettings.Load().TaxRatePercent;
 
     private void UpdateChangeDue()
     {
         var subtotal = GetSubtotal();
-        var tax = subtotal * (GetTaxRate() / 100);
+        var tax = ComicPos.Core.SaleMath.Tax(subtotal, GetTaxRate());
         var total = subtotal + tax;
 
         if (decimal.TryParse(txtCashTendered.Text, out var tendered))
@@ -277,7 +278,7 @@ public class CheckoutControl : UserControl
         }
 
         var subtotal = GetSubtotal();
-        var tax = subtotal * (GetTaxRate() / 100);
+        var tax = ComicPos.Core.SaleMath.Tax(subtotal, GetTaxRate());
         var total = subtotal + tax;
         decimal.TryParse(txtCashTendered.Text, out var tendered);
         var change = tendered - total;
@@ -316,7 +317,7 @@ public class CheckoutControl : UserControl
             // A figure (scanned through the shared CheckoutService) has no cover.
             sb.AppendLine(line.Cover is { } c ? $"{c.Issue.Series.Name} #{c.Issue.IssueNumber:0.##} [{c.CoverLetter}]" : line.Figure?.Name ?? "");
             var qtyPrice = $"  {line.Quantity} x {line.PriceEach:C}";
-            var lineTotal = (line.PriceEach * line.Quantity * (1 - line.DiscountPercent / 100)).ToString("C");
+            var lineTotal = ComicPos.Core.SaleMath.LineTotal(line).ToString("C");
             sb.AppendLine(PadLine(qtyPrice, lineTotal));
         }
 
@@ -359,13 +360,13 @@ public class CheckoutControl : UserControl
             row.Cells["Quantity"].Value = line.Quantity;
             row.Cells["PriceEach"].Value = line.PriceEach.ToString("0.00");
             row.Cells["Discount"].Value = line.DiscountPercent.ToString("0.00");
-            row.Cells["Total"].Value = (line.PriceEach * line.Quantity * (1 - line.DiscountPercent / 100)).ToString("C");
+            row.Cells["Total"].Value = ComicPos.Core.SaleMath.LineTotal(line).ToString("C");
 
             row.Tag = line;
         }
 
         var subtotal = GetSubtotal();
-        var tax = subtotal * (GetTaxRate() / 100);
+        var tax = ComicPos.Core.SaleMath.Tax(subtotal, GetTaxRate());
         var total = subtotal + tax;
 
         lblSubtotal.Text = subtotal.ToString("C");

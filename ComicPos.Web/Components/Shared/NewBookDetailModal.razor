@@ -7,6 +7,7 @@
 @using ComicPos.Core.Services
 @inject ICustomerService Customers
 @inject IPullListService PullLists
+@inject IIssueHoldService IssueHolds
 @inject IInventoryService Inventory
 @inject NavigationManager Nav
 
@@ -19,10 +20,6 @@
                 <span class="badge badge-muted">@fact</span>
             }
         </div>
-        @if (_pullListMessage != null)
-        {
-            <div class="status-banner is-success" role="status"><Icon Name="check-circle" /><span>@_pullListMessage</span></div>
-        }
         @* Every cover usually carries the same solicitation blurb (stamped on
            every Cover row of the issue) - shown once here, not per cover. *@
         <p class="detail-desc">@IssueDescription</p>
@@ -62,8 +59,16 @@
             }
         </div>
     }
+    @* Next to the buttons (2026-12-08): the popup is usually scrolled down here, so a
+       message at the top went unseen. *@
+    @if (_pullListMessage != null)
+    {
+        <div class="status-banner is-success" role="status" style="margin-top:12px"><Icon Name="check-circle" /><span>@_pullListMessage</span></div>
+    }
     <div class="form-actions">
         <button class="btn-primary" @onclick="OpenAddToPullList" disabled="@(Issue == null)">Add to a Subscriber's Pull List</button>
+        @* Just this one book for one customer (2026-12-08) - it used to be on the Inventory page only. *@
+        <button class="btn-ghost" @onclick="OpenHold" disabled="@(Issue == null)">Hold a copy</button>
         @if (ShowSeriesLink && Issue != null)
         {
             <button class="btn-ghost" @onclick="@(() => Nav.NavigateTo($"series-browse?series={Issue.SeriesId}"))"><Icon Name="library" />Go to Series</button>
@@ -82,6 +87,11 @@
                      OnSave="OnPullListSave"
                      OnClose="@(() => _showAddToPullList = false)" />
 
+<HoldCopyModal Show="_showHold" IssueLabel="@Title"
+               KnownCoverLetters="@(Issue?.Covers.Select(c => c.CoverLetter).Distinct().OrderBy(x => x).ToList() ?? new())"
+               DefaultCoverLetter="@(Issue != null && Issue.Covers.Count > 0 ? Issue.Covers.OrderBy(c => c.CoverLetter).First().CoverLetter : "A")"
+               OnSave="OnHoldSave" OnClose="@(() => _showHold = false)" />
+
 @code {
     [Parameter] public bool Show { get; set; }
     [Parameter] public Issue? Issue { get; set; }
@@ -92,7 +102,16 @@
     private string? _zoomSrc;
     private string _zoomTitle = "";
     private bool _showAddToPullList;
+    private bool _showHold;
     private string? _pullListMessage;
+    private bool _wasShown;
+
+    // Each opening starts without the last book's "Holding..." / "Added..." message.
+    protected override void OnParametersSet()
+    {
+        if (Show && !_wasShown) _pullListMessage = null;
+        _wasShown = Show;
+    }
 
     private string Title => Issue == null ? "" : $"{ComicPos.Core.TradeTitle.Plain(Issue.Series.Name)} #{Issue.IssueNumber:0.##}";
 
@@ -143,6 +162,21 @@
     {
         _pullListMessage = null;
         _showAddToPullList = true;
+    }
+
+    private void OpenHold()
+    {
+        _pullListMessage = null;
+        _showHold = true;
+    }
+
+    private void OnHoldSave((int CustomerId, string CoverLetter, int Quantity, string? Notes) result)
+    {
+        if (Issue == null) return;
+        IssueHolds.CreateHold(result.CustomerId, Issue.Id, result.CoverLetter, result.Quantity, result.Notes);
+        var customerName = Customers.FindById(result.CustomerId)?.Name ?? "that customer";
+        _pullListMessage = $"Holding {result.Quantity} of cover {result.CoverLetter} for {customerName}. It's on their customer page under Holds.";
+        _showHold = false;
     }
 
     private void OnPullListSave((int CustomerId, string CoverLetter, int Quantity, string? Notes) result)

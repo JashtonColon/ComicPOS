@@ -161,7 +161,7 @@
 
 @code {
     [Parameter] public bool Show { get; set; }
-    [Parameter] public EventCallback OnSaved { get; set; }
+    [Parameter] public EventCallback<Cover> OnSaved { get; set; }
 
     [Parameter] public EventCallback OnClose { get; set; }
 
@@ -320,8 +320,8 @@
     // closing the modal after every single scan.
     private void Save()
     {
-        if (TrySaveItem())
-            OnSaved.InvokeAsync();
+        if (TrySaveItem() is { } saved)
+            OnSaved.InvokeAsync(saved);
     }
 
     // All the real validation + save logic, shared by the manual Save
@@ -329,23 +329,24 @@
     // always closing the modal, since a failed auto-add should leave
     // everything filled in for the worker to fix, not silently do
     // nothing.
-    private bool TrySaveItem()
+    private Cover? TrySaveItem()
     {
         _error = null;
 
-        if (string.IsNullOrWhiteSpace(_seriesName)) { _error = "Series Name is required."; return false; }
-        if (!int.TryParse(_startYear, out var startYear) || startYear < 1900) { _error = "Series Start Year must be a valid year."; return false; }
-        if (!float.TryParse(_issueNumber, out var issueNumber)) { _error = "Issue Number must be a number (e.g. 1 or 1.5)."; return false; }
-        if (string.IsNullOrWhiteSpace(_barcode)) { _error = "Barcode / UPC is required - scan or type one at the top."; return false; }
-        if (!decimal.TryParse(_price, out var price) || price < 0) { _error = "Price must be a non-negative number."; return false; }
-        if (!int.TryParse(_stock, out var stock) || stock < 0) { _error = "Starting Stock Qty must be a non-negative whole number."; return false; }
+        if (string.IsNullOrWhiteSpace(_seriesName)) { _error = "Series Name is required."; return null; }
+        if (!int.TryParse(_startYear, out var startYear) || startYear < 1900) { _error = "Series Start Year must be a valid year."; return null; }
+        if (!float.TryParse(_issueNumber, out var issueNumber)) { _error = "Issue Number must be a number (e.g. 1 or 1.5)."; return null; }
+        if (string.IsNullOrWhiteSpace(_barcode)) { _error = "Barcode / UPC is required - scan or type one at the top."; return null; }
+        if (!decimal.TryParse(_price, out var price) || price < 0) { _error = "Price must be a non-negative number."; return null; }
+        if (!int.TryParse(_stock, out var stock) || stock < 0) { _error = "Starting Stock Qty must be a non-negative whole number."; return null; }
 
         DateOnly? focDate = _hasFoc && DateOnly.TryParse(_focDate, out var fd) ? fd : null;
         DateOnly? releaseDate = _hasRelease && DateOnly.TryParse(_releaseDate, out var rd) ? rd : null;
 
+        Cover cover;
         try
         {
-            var cover = Inventory.AddOrUpdateItem(_seriesName.Trim(), startYear, issueNumber, _type, _publisher.Trim(),
+            cover = Inventory.AddOrUpdateItem(_seriesName.Trim(), startYear, issueNumber, _type, _publisher.Trim(),
                 focDate, releaseDate, string.IsNullOrWhiteSpace(_coverLetter) ? "A" : _coverLetter.Trim(),
                 _barcode.Trim(), price, stock, string.IsNullOrWhiteSpace(_description) ? null : _description.Trim(),
                 _author.Trim(), _penciler.Trim(), _inker.Trim(), _colorist.Trim(), _letterer.Trim());
@@ -363,10 +364,10 @@
         catch (Exception ex)
         {
             _error = ex.Message;
-            return false;
+            return null;
         }
 
-        return true;
+        return cover;
     }
 
     private async Task Close() => await OnClose.InvokeAsync();

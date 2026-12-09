@@ -18,13 +18,13 @@ public class SalesReportService
 
     public class Summary
     {
-        public int Sales, Items, Singles, Trades, Figures, Voided;
-        public decimal Revenue, Tax, StoreCredit, Cash, Card, NotRecorded, VoidedRevenue;
+        public int Sales, Items, Singles, Trades, Figures, Other, Voided, Returns;
+        public decimal Revenue, Tax, StoreCredit, Cash, Card, NotRecorded, VoidedRevenue, Refunded;
         public decimal Collected => Cash + Card + NotRecorded;  // money taken in, store credit excluded
         public List<Row> ByPeriod = new(), ByPublisher = new(), TopSeries = new();
     }
 
-    private static decimal LineTotal(SaleLine l) => l.PriceEach * l.Quantity * (1 - l.DiscountPercent / 100);
+    private static decimal LineTotal(SaleLine l) => ComicPos.Core.SaleMath.LineTotal(l);
 
     // Monday, like the Dashboard's and New Books' weeks.
     public static DateTime WeekStart(DateTime d) => d.Date.AddDays(-(((int)d.DayOfWeek + 6) % 7));
@@ -42,20 +42,27 @@ public class SalesReportService
 
         var kept = sales.Where(s => !s.IsVoided).ToList();
         var lines = kept.SelectMany(s => s.Lines).ToList();
-        r.Sales = kept.Count;
+        // Returns are their own (negative) sales: they take their items and
+        // money back out of the totals, but aren't counted as sales.
+        r.Sales = kept.Count(s => s.RefundOfSaleId == null);
+        r.Returns = kept.Count(s => s.RefundOfSaleId != null);
+        // An exchange where the customer paid the difference gave nothing back.
+        r.Refunded = -kept.Where(s => s.RefundOfSaleId != null).Sum(s => Math.Min(0, s.Lines.Sum(LineTotal) + (s.Tax ?? 0)));
         r.Items = lines.Sum(l => l.Quantity);
         r.Singles = lines.Where(l => l.Cover?.Issue.Type == IssueType.SingleIssue).Sum(l => l.Quantity);
         r.Figures = lines.Where(l => l.Figure != null).Sum(l => l.Quantity);
-        r.Trades = r.Items - r.Singles - r.Figures;
+        r.Other = lines.Where(l => l.Cover == null && l.Figure == null).Sum(l => l.Quantity);
+        r.Trades = r.Items - r.Singles - r.Figures - r.Other;
         r.Revenue = lines.Sum(LineTotal);
         foreach (var s in kept)
         {
             var due = s.Lines.Sum(LineTotal) + (s.Tax ?? 0) - s.StoreCreditUsed;
             r.Tax += s.Tax ?? 0;
-            r.StoreCredit += s.StoreCreditUsed;
+            r.StoreCredit += Math.Max(0, s.StoreCreditUsed);   // credit given back on a return is not credit used
             if (s.PaymentMethod == null) { r.NotRecorded += due; continue; }
             r.Cash += s.CashAmount;
-            r.Card += Math.Max(0, due - s.CashAmount);
+            // A card refund is money back out (negative); a sale never goes below 0.
+            r.Card += s.RefundOfSaleId != null ? due - s.CashAmount : Math.Max(0, due - s.CashAmount);
         }
 
         r.ByPeriod = kept.GroupBy(s => grouping switch
@@ -69,8 +76,9 @@ public class SalesReportService
                 }, g.Count(), g.Sum(s => s.Lines.Sum(l => l.Quantity)), g.Sum(s => s.Lines.Sum(LineTotal))))
             .ToList();
         // A figure counts under its brand and its own name.
-        r.ByPublisher = Rows(lines, l => l.Cover != null ? DistributorArchive.PublisherFolderName(l.Cover.Issue.Publisher) : l.Figure?.Brand ?? "Figures");
-        r.TopSeries = Rows(lines, l => l.Cover?.Issue.Series.Name ?? l.Figure?.Name ?? "").Take(15).ToList();
+        r.ByPublisher = Rows(lines, l => l.Cover != null ? DistributorArchive.PublisherFolderName(l.Cover.Issue.Publisher)
+            : l.Figure != null ? l.Figure.Brand ?? "Figures" : "Other items");
+        r.TopSeries = Rows(lines, l => l.Cover?.Issue.Series.Name ?? l.Figure?.Name ?? l.Description ?? "").Take(15).ToList();
         return r;
     }
 
@@ -87,15 +95,17 @@ public class SalesReportService
         public decimal? OverShort => Close == null ? null : Close.Total - Expected;
     }
 
-    // The day's latest opening and closing counts, and the cash its sales
-    // left in the drawer (voided sales excluded: their cash went back).
+    // The drawer is only counted at closing (2026-12-08): the opening is the
+    // last closing count of an earlier day, since that cash stays in the drawer
+    // overnight. Old opening counts (IsClose = false) are ignored. Cash = what
+    // the day's sales left in the drawer (voided sales excluded: their cash went back).
     public DrawerDay GetDrawerDay(DateOnly day)
     {
         var from = day.ToDateTime(TimeOnly.MinValue);
         var to = from.AddDays(1);
-        var counts = _db.DrawerCounts.AsNoTracking().Where(c => c.CountedAt >= from && c.CountedAt < to).OrderBy(c => c.CountedAt).ToList();
+        var closes = _db.DrawerCounts.AsNoTracking().Where(c => c.IsClose && c.CountedAt < to).OrderBy(c => c.CountedAt).ToList();
         var cash = _db.Sales.Where(s => s.SoldAt >= from && s.SoldAt < to && !s.IsVoided).Select(s => s.CashAmount).ToList().Sum();
-        return new DrawerDay(counts.LastOrDefault(c => !c.IsClose), counts.LastOrDefault(c => c.IsClose), cash);
+        return new DrawerDay(closes.LastOrDefault(c => c.CountedAt < from), closes.LastOrDefault(c => c.CountedAt >= from), cash);
     }
 
     public void SaveDrawerCount(DrawerCount count)

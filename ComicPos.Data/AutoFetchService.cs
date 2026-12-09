@@ -87,7 +87,10 @@ public partial class AutoFetchService : IAutoFetchService
         result.Added.AddRange(sub.Added);
         result.Errors.AddRange(sub.Errors);
         trace.AppendLine(sub.Trace);
-        if (sub.Errors.Count == 0)
+        // Done for the week once both distributors were reached. Errors that
+        // will come back every run (a barcode needing a manual look) used to
+        // keep it "due", so the whole sync re-ran every hour, forever.
+        if (!sub.Errors.Any(e => e.Contains(" sync stopped:")))
         {
             var settings = _storeSettings.Load();
             settings.LastAutoFetchRun = DateTime.Now;

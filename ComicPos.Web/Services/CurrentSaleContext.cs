@@ -35,6 +35,13 @@ public class CurrentSaleContext
     public string CashTendered { get; set; } = "";
     public string StoreCreditToApplyInput { get; set; } = "";
 
+    // Exchange (2026-12-06): Receipts hands over what's coming back (receipt
+    // and quantities); Checkout puts those items in the cart as negative lines
+    // and keeps the tax they give back here, since it was charged at the old
+    // sale's rate rather than today's.
+    public (int SaleId, Dictionary<int, int> Quantities)? PendingExchange { get; set; }
+    public decimal ExchangeTax { get; set; }
+
     public void SetSale(Sale sale, string? selectedCustomerName)
     {
         Sale = sale;
@@ -52,5 +59,7 @@ public class CurrentSaleContext
         SelectedCustomerName = null;
         CashTendered = "";
         StoreCreditToApplyInput = "";
+        PendingExchange = null;
+        ExchangeTax = 0;
     }
 }
