@@ -1,3 +1,5 @@
+using ComicPos.Core;
+using ComicPos.Core.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace ComicPos.Data;
@@ -41,42 +43,95 @@ public partial class AutoFetchService
         return path;
     }
 
-    // Books are solicited with early art - often no title or credits yet - and
-    // the publisher swaps in the final cover later under the same barcode
-    // (Sentry: Lost in the Void #1, 2026-12-05). Pixels can't say "has text";
-    // the publisher's picture changing can. Only PRH: Lunar never sends a
-    // second picture (one of 16,573 books in its 2026 files), and PRH has
-    // none for Lunar-only books. Upcoming books only - the window when final
-    // art arrives. The old file is kept; the cover points at the new one.
-    private int RefreshUpcomingPrhCovers(System.Text.StringBuilder trace, Action<string>? onProgress)
+    // Every future cover CoverCheck calls missing (no picture, a stock
+    // "coming soon" picture, or a main cover with no title text yet) is
+    // asked for again at Lunar and PRH - publishers swap in the final,
+    // lettered art later under the same code/barcode (Sentry: Lost in the
+    // Void #1, 2026-12-05). Covers that aren't missing are left alone, so
+    // finished covers cost no downloads. Main covers not read for text yet
+    // are read first (once per picture: CoverCheck remembers the result).
+    // The old file is kept; the cover points at the new one.
+    private int RecheckMissingFutureCovers(System.Text.StringBuilder trace, Action<string>? onProgress)
     {
         var today = DateOnly.FromDateTime(DateTime.Today);
-        DateOnly from = today.AddDays(-14), to = today.AddDays(90);
         var covers = _db.Covers.Include(c => c.Issue).ThenInclude(i => i.Series)
-            .Where(c => c.Distributor == DistributorArchive.Prh && c.CoverImagePath != null && c.Issue.ReleaseDate >= from && c.Issue.ReleaseDate <= to)
-            .ToList()
-            .Select(c => (Cover: c, Barcode: c.Barcode.Split('#')[0]))
-            .Where(x => x.Barcode.Length is 13 or 17 && x.Barcode.All(char.IsDigit) && File.Exists(x.Cover.CoverImagePath))
-            .ToList();
+            .Where(c => c.Issue.ReleaseDate >= today).ToList()
+            .Select(c => (Cover: c, Urls: CoverUrls(c)))
+            .Where(x => x.Urls != null).Select(x => (x.Cover, Urls: x.Urls!.Value)).ToList();
         if (covers.Count == 0) return 0;
-        onProgress?.Invoke($"PRH: checking {covers.Count} upcoming cover(s) for a final picture...");
         FetchPrhPlaceholderHashIfUnknown();
-        static string Hash(byte[] b) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(b));
-        var downloads = new ReadAhead<byte[]?>(covers.Count, PrhWebsiteFetcher.CoverImagesInFlight, k => PrhWebsiteFetcher.DownloadCoverBytesAsync(covers[k].Barcode));
-        var updated = 0;
-        for (var k = 0; k < covers.Count; k++)
+
+        // 1. Main covers whose picture hasn't been read for title text yet.
+        var unread = covers.Where(x => x.Cover.CoverLetter == "A" && NeedsTextCheck(x.Cover)).ToList();
+        if (CoverCheck.ReadWords != null && unread.Count > 0)
         {
-            var (cover, barcode) = covers[k];
+            onProgress?.Invoke($"Reading {unread.Count} upcoming main cover(s) for title text...");
+            var hiRes = new ReadAhead<byte[]?>(unread.Count, 4, k => Task.Run(() => HiResBytes(unread[k].Cover, unread[k].Urls.HiUrl)));
+            for (var k = 0; k < unread.Count; k++)
+            {
+                byte[]? bytes;
+                try { bytes = hiRes.Get(k); } catch { continue; } // network hiccup: read next sync
+                if (bytes != null) CheckTitleText(unread[k].Cover, bytes);
+            }
+        }
+
+        // 2. Ask again for every future cover that's still missing.
+        var missing = covers.Select(x => (x.Cover, x.Urls, Why: CoverCheck.WhyMissing(x.Cover))).Where(x => x.Why != null).ToList();
+        trace.AppendLine($"  {missing.Count} future cover(s) missing"
+            + (missing.Count == 0 ? "." : $": {string.Join(", ", missing.GroupBy(m => m.Why).Select(g => $"{g.Count()} {g.Key}"))}."));
+        if (missing.Count == 0) return 0;
+        onProgress?.Invoke($"Asking Lunar and PRH again for {missing.Count} missing future cover(s)...");
+        var thumbs = new ReadAhead<byte[]?>(missing.Count, 4, k => Task.Run(() => GetImage(missing[k].Urls.ThumbUrl)));
+        var updated = 0;
+        for (var k = 0; k < missing.Count; k++)
+        {
+            var (cover, urls, why) = missing[k];
             byte[]? bytes;
-            try { bytes = downloads.Get(k); } catch { continue; } // network hiccup: checked again next sync
+            try { bytes = thumbs.Get(k); } catch { continue; } // network hiccup: asked again next sync
             if (bytes == null) continue;
-            var hash = Hash(bytes);
-            if (PlaceholderImageRegistry.IsKnownPlaceholder(hash) || hash == Hash(File.ReadAllBytes(cover.CoverImagePath!))) continue;
-            cover.CoverImagePath = SaveCoverImageBytes(bytes, $"{cover.Issue.Series.Name}_{cover.Issue.IssueNumber}_{cover.CoverLetter}_prh-isbn");
+            var hash = CoverCheck.Hash(bytes);
+            if (PlaceholderImageRegistry.IsKnownPlaceholder(hash)) continue;
+            if (cover.CoverImagePath != null && File.Exists(cover.CoverImagePath))
+            {
+                if (hash == CoverCheck.Hash(File.ReadAllBytes(cover.CoverImagePath))) continue;
+                // Never a smaller picture: Lunar's 180px thumbnail of the same
+                // art would otherwise replace a 300px one (seen in the test sync).
+                using var ms = new MemoryStream(bytes);
+                if ((ImageDimensionReader.TryReadDimensions(ms)?.Width ?? 0) < (ImageDimensionReader.TryReadDimensions(cover.CoverImagePath)?.Width ?? 0)) continue;
+            }
+            cover.CoverImagePath = SaveCoverImageBytes(bytes, $"{cover.Issue.Series.Name}_{cover.Issue.IssueNumber}_{cover.CoverLetter}_{urls.Dist.ToLowerInvariant()}");
+            cover.HiResImagePath = null; // belonged to the old picture; the popup fetches the new one
+            cover.HiResWidth = null;
+            if (cover.CoverLetter == "A" && CoverCheck.ReadWords != null)
+                try { if (HiResBytes(cover, urls.HiUrl) is { } hi) CheckTitleText(cover, hi); } catch { /* download failed: read next sync */ }
             updated++;
-            trace.AppendLine($"  {cover.Issue.Series.Name} #{cover.Issue.IssueNumber:0.##} ({cover.CoverLetter}): PRH has a newer picture ({barcode})");
+            trace.AppendLine($"  {cover.Issue.Series.Name} #{cover.Issue.IssueNumber:0.##} ({cover.CoverLetter}): new picture from {urls.Dist} (was: {why})");
         }
         if (updated > 0) TrySaveChanges();
         return updated;
+    }
+
+    private static bool NeedsTextCheck(Cover c) =>
+        !string.IsNullOrWhiteSpace(c.CoverImagePath) && File.Exists(c.CoverImagePath)
+        && CoverCheck.TextCheck(CoverCheck.Hash(File.ReadAllBytes(c.CoverImagePath))) == null;
+
+    // OCR needs the big picture: on the 180px thumbnails it reads nothing,
+    // even on covers with a large title (tested on 40 real covers).
+    private byte[]? HiResBytes(Cover c, string hiUrl) =>
+        c.HiResImagePath != null && File.Exists(Archive.FullPath(c.HiResImagePath))
+            ? File.ReadAllBytes(Archive.FullPath(c.HiResImagePath))
+            : GetImage(hiUrl);
+
+    // Remembered against the thumbnail's hash, since that's what the cover
+    // points at. Pictures that aren't comic-shaped (pins, shirts) count as
+    // fine. An OCR failure remembers nothing, so it's tried again.
+    private static void CheckTitleText(Cover c, byte[] hiRes)
+    {
+        using var ms = new MemoryStream(hiRes);
+        var size = ImageDimensionReader.TryReadDimensions(ms);
+        bool hasText;
+        try { hasText = size is not { } d || !CoverCheck.IsComicShaped(d.Width, d.Height) || CoverCheck.HasTitleText(CoverCheck.ReadWords!(hiRes)); }
+        catch { return; }
+        CoverCheck.RememberTextCheck(CoverCheck.Hash(File.ReadAllBytes(c.CoverImagePath!)), hasText);
     }
 }

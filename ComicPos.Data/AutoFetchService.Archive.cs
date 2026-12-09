@@ -145,9 +145,9 @@ public partial class AutoFetchService
         // Before FileCoverImagesIntoSeries below, which files the new pictures.
         try
         {
-            trace.AppendLine("-- PRH: final covers for upcoming books --");
-            var refreshed = RefreshUpcomingPrhCovers(trace, onProgress);
-            if (refreshed > 0) result.Added.Add($"{refreshed} upcoming cover(s) updated to PRH's newer picture");
+            trace.AppendLine("-- Future covers still missing: asked again --");
+            var refreshed = RecheckMissingFutureCovers(trace, onProgress);
+            if (refreshed > 0) result.Added.Add($"{refreshed} future cover(s) got a new picture");
         }
         catch (Exception ex)
         {
