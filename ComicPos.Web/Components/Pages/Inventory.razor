@@ -16,6 +16,9 @@
 <div class="toolbar">
     <ClearableSearchBox Value="@_search" Placeholder="Search series name..." OnInput="OnSearchInput" />
     <button class="btn-primary" @onclick="OpenAddItem">+ Add New Item</button>
+    <label class="check-row" title="Checking in a whole shipment: after each Save Item, show who pulls that book, then open the next scan">
+        <input type="checkbox" @bind="_newBooksDay" /> New books day
+    </label>
 </div>
 
 <div class="breadcrumb">
@@ -178,7 +181,8 @@ else if (_level == 3)
 <HoldCopyModal Show="_showHold" IssueLabel="@HoldIssueLabel" KnownCoverLetters="_knownCoverLetters"
                DefaultCoverLetter="@_holdDefaultCover" OnSave="OnHoldSave" OnClose="@(() => _showHold = false)" />
 
-<SubscribersModal Show="_showSubscribers" Entries="_subscriberEntries" OnClose="@(() => _showSubscribers = false)" />
+<SubscribersModal Show="_showSubscribers" Entries="_subscriberEntries" Holds="_subscriberHolds" Title="@_subscribersTitle"
+                  NextLabel="@(_checkInMode ? "Next book" : null)" OnNext="NextCheckIn" OnClose="CloseSubscribers" />
 
 <ImageZoomOverlay Src="@_zoomSrc" Title="Cover" OnClose="@(() => _zoomSrc = null)" />
 
@@ -206,6 +210,13 @@ else if (_level == 3)
     private List<string> _knownCoverLetters = new();
     private string _holdDefaultCover = "A";
     private List<PullListEntry> _subscriberEntries = new();
+    private List<IssueHold> _subscriberHolds = new();
+    private string? _subscribersTitle;
+
+    // New books day: the shipment is checked in one scan after another, and
+    // each saved book shows who it goes to before the next scan opens.
+    private bool _newBooksDay;
+    private bool _checkInMode;
 
     private class CoverRow
     {
@@ -346,11 +357,29 @@ else if (_level == 3)
 
     private void OpenAddItem() => _showAddItem = true;
 
-    private void OnAddItemSaved()
+    private void OnAddItemSaved(Cover saved)
     {
         _showAddItem = false;
         _search = "";
         LoadSeriesList();
+        if (!_newBooksDay) return;
+        _subscriberEntries = PullLists.GetForSeries(saved.Issue.SeriesId);
+        _subscriberHolds = IssueHolds.GetOutstandingForIssue(saved.IssueId);
+        _subscribersTitle = $"Who's pulling {saved.Issue.Series.Name} #{saved.Issue.IssueNumber:0.##}?";
+        _checkInMode = true;
+        _showSubscribers = true;
+    }
+
+    private void NextCheckIn()
+    {
+        CloseSubscribers();
+        _showAddItem = true;
+    }
+
+    private void CloseSubscribers()
+    {
+        _showSubscribers = false;
+        _checkInMode = false;
     }
 
     private void OpenSubscribers()
@@ -359,6 +388,8 @@ else if (_level == 3)
         var series = InventoryService.GetSeriesByName(_seriesName);
         if (series == null) return;
         _subscriberEntries = PullLists.GetForSeries(series.Id);
+        _subscriberHolds = new();
+        _subscribersTitle = null;
         _showSubscribers = true;
     }
 
