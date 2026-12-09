@@ -32,7 +32,7 @@ public class DashboardService : IDashboardService
             .Include(l => l.Figure)
             .Where(l => l.Sale.SoldAt >= since && !l.Sale.IsVoided)
             .ToList()
-            .GroupBy(l => l.Cover?.Issue.Series.Name ?? l.Figure?.Name ?? "")
+            .GroupBy(l => l.Cover?.Issue.Series.Name ?? l.Figure?.Name ?? l.Description ?? "")
             .Select(g => new TopSellerEntry { SeriesName = g.Key, QuantitySold = g.Sum(l => l.Quantity) })
             .OrderByDescending(e => e.QuantitySold)
             .Take(topN)

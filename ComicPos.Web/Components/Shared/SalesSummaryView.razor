@@ -6,7 +6,7 @@
     <div class="stat-card"><div class="stat-label">Revenue</div><div class="stat-value">@S.Revenue.ToString("C")</div></div>
     <div class="stat-card"><div class="stat-label">Sales</div><div class="stat-value">@S.Sales</div></div>
     <div class="stat-card"><div class="stat-label">Items</div><div class="stat-value">@S.Items</div>
-        <div class="panel-sub" style="margin:0">@S.Singles single issues · @S.Trades trades@(S.Figures > 0 ? $" · {S.Figures} figures" : "")</div></div>
+        <div class="panel-sub" style="margin:0">@S.Singles single issues · @S.Trades trades@(S.Figures > 0 ? $" · {S.Figures} figures" : "")@(S.Other > 0 ? $" · {S.Other} other" : "")</div></div>
     <div class="stat-card"><div class="stat-label">Avg sale</div><div class="stat-value">@((S.Sales == 0 ? 0 : S.Revenue / S.Sales).ToString("C"))</div></div>
 </div>
 
@@ -25,6 +25,10 @@
                 <tr><td>Store credit used</td><td class="num">@S.StoreCredit.ToString("C")</td></tr>
                 <tr><td>Tax charged</td><td class="num">@S.Tax.ToString("C")</td></tr>
                 <tr><td>Voided sales</td><td class="num">@S.Voided (@S.VoidedRevenue.ToString("C"))</td></tr>
+                @if (S.Returns > 0)
+                {
+                    <tr><td>Returns <span class="panel-sub">already taken out of the totals above</span></td><td class="num">@S.Returns (@S.Refunded.ToString("C"))</td></tr>
+                }
             </tbody>
         </table>
     </section>

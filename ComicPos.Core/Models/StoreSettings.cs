@@ -69,6 +69,9 @@ public class StoreSettings
     // a person clicking "Backup Database Now" in Settings, which always
     // runs regardless of this timestamp.
     public DateTime? LastAutoBackupAt { get; set; }
+    // Checkout's quick buttons for items with no barcode, "Name | price" per
+    // line (see MiscItemPresets). Null = the built-in list.
+    public string? MiscItems { get; set; }
 
     // One-time data repair, applied automatically on the first startup
     // after this fix shipped (see Program.cs) - never surfaced in

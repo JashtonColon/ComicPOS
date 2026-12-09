@@ -240,6 +240,14 @@
     <button class="btn-ghost btn-sm" @onclick="RunBackup">Backup Database Now</button>
 </div>
 
+@* Checkout's buttons for items with no barcode (2026-12-06). *@
+<div class="panel" style="margin-top:16px">
+    <p class="list-row-title" style="margin-bottom:10px">Checkout quick items</p>
+    <p class="help-text">The buttons at Checkout for things with no barcode. One per line: a name, a | and its usual price. The price can still be changed at the register every time.</p>
+    <textarea rows="9" style="width:100%;font-family:monospace" aria-label="Checkout quick items" value="@_miscItems" @oninput="e => _miscItems = e.Value?.ToString() ?? string.Empty"></textarea>
+    <p class="help-text">Save Settings to keep changes. <button class="btn-ghost btn-sm" @onclick="@(() => _miscItems = ComicPos.Core.MiscItemPresets.Default)">Put back the starting list</button></p>
+</div>
+
 @* Catalog flash drive (2026-12-05): fill a new register's catalog without hours of
    downloading - see CatalogDriveService. *@
 <div class="panel" style="margin-top:16px">
@@ -325,6 +333,7 @@
     private string? _error;
     private string? _status;
     private string? _backupError;
+    private string _miscItems = "";
     private string? _backupMessage;
 
     private List<Worker> _workers = new();
@@ -384,6 +393,7 @@
         _locgImportFolder = store.LocgImportFolder ?? "";
         _metronApiToken = store.MetronApiToken ?? "";
         _autoBackup = store.AutoBackupEnabled;
+        _miscItems = store.MiscItems ?? ComicPos.Core.MiscItemPresets.Default;
         _workers = WorkerService.GetAllWorkers();
 
         var email = EmailSettingsService.Load();
@@ -477,6 +487,8 @@
         currentStore.ArchiveFolder = string.IsNullOrWhiteSpace(_archiveFolder) ? null : _archiveFolder.Trim();
         currentStore.MetronApiToken = string.IsNullOrWhiteSpace(_metronApiToken) ? null : _metronApiToken.Trim();
         currentStore.AutoBackupEnabled = _autoBackup;
+        // Stored only when changed, so a store that never edits it gets later improvements to the list.
+        currentStore.MiscItems = _miscItems.Trim() == ComicPos.Core.MiscItemPresets.Default.Trim() ? null : _miscItems;
         currentStore.LocgImportFolder = string.IsNullOrWhiteSpace(_locgImportFolder) ? null : _locgImportFolder.Trim();
         StoreSettingsService.Save(currentStore);
 

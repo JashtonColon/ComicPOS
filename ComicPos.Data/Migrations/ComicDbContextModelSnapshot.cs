@@ -357,6 +357,9 @@ namespace ComicPos.Data.Migrations
                     b.Property<string>("PaymentMethod")
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("RefundOfSaleId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTime>("SoldAt")
                         .HasColumnType("TEXT");
 
@@ -382,6 +385,9 @@ namespace ComicPos.Data.Migrations
                     b.Property<int?>("CoverId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("Description")
+                        .HasColumnType("TEXT");
+
                     b.Property<decimal>("DiscountPercent")
                         .HasColumnType("TEXT");
 
@@ -392,6 +398,9 @@ namespace ComicPos.Data.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<int>("Quantity")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("ReturnedFromLineId")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("SaleId")

@@ -31,5 +31,11 @@ public class Sale
     // Null on sales from before it was saved.
     public decimal? Tax { get; set; }
 
+    // A return (2026-12-06) is its own sale pointing back at the original:
+    // negative quantities, so stock, revenue, tax and cash all go back by
+    // themselves. PaymentMethod is how the money went back; a refund to
+    // store credit has a negative StoreCreditUsed (credit given).
+    public int? RefundOfSaleId { get; set; }
+
     public List<SaleLine> Lines { get; set; } = new();
 }

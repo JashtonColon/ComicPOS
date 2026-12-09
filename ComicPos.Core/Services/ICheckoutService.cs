@@ -41,6 +41,14 @@ public interface ICheckoutService
 
     List<string> GetLowStockWarnings(Sale sale);
 
+    // An item with no barcode, at any price (see CheckoutService).
+    void AddMiscItem(Sale sale, string description, decimal price, int quantity = 1);
+
+    // Returns: see CheckoutService. Quantities are by the original sale's line Id.
+    Dictionary<int, int> GetReturnable(int saleId);
+    Sale BuildReturn(int saleId, IReadOnlyDictionary<int, int> quantities, string method, decimal currentTaxRatePercent);
+    Sale ReturnItems(int saleId, IReadOnlyDictionary<int, int> quantities, string method, decimal currentTaxRatePercent);
+
     // Restores stock for every line and marks the sale voided. Throws if
     // the sale is already voided, so it can't be "un-voided" by accident
     // or double-restock the same stock twice.

@@ -1708,3 +1708,15 @@ input[type="file"]::file-selector-button:hover { border-color: var(--accent); ba
 #components-reconnect-modal.components-reconnect-resume-failed .reconnect-gone { display: block; margin: 0 auto 12px; }
 #components-reconnect-modal.components-reconnect-failed button.reconnect-gone,
 #components-reconnect-modal.components-reconnect-resume-failed button.reconnect-gone { display: inline-block; margin: 0; }
+
+/* --- Checkout: items with no barcode, no-tax tick (2026-12-06) ---------- */
+.misc-items { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.misc-form { flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.check-row { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 0.9em; }
+/* Checkout's quick-items popup (2026-12-06): big tap targets, name over price. */
+.quick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.quick-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 64px; padding: 10px 12px;
+              border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); color: inherit; cursor: pointer; text-align: left; }
+.quick-tile:hover, .quick-tile:focus-visible { border-color: var(--accent); background: var(--accent-soft); }
+.quick-tile b { color: var(--accent); }
+.quick-any { border-style: dashed; justify-content: center; }

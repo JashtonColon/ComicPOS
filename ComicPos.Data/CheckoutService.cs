@@ -1,3 +1,4 @@
+using ComicPos.Core;
 using ComicPos.Core.Models;
 using ComicPos.Core.Services;
 using Microsoft.EntityFrameworkCore;
@@ -42,7 +43,7 @@ public class CheckoutService : ICheckoutService
         if (cover == null)
             return ScanFigure(sale, barcode, quantity);
 
-        var existingLine = sale.Lines.FirstOrDefault(l => l.CoverId == cover.Id);
+        var existingLine = sale.Lines.FirstOrDefault(l => l.CoverId == cover.Id && l.ReturnedFromLineId == null);
         if (existingLine != null)
         {
             existingLine.Quantity += quantity;
@@ -68,10 +69,25 @@ public class CheckoutService : ICheckoutService
         var code = barcode.Trim();
         var figure = _db.Figures.FirstOrDefault(f => f.Barcode == code);
         if (figure == null) return false;
-        var line = sale.Lines.FirstOrDefault(l => l.FigureId == figure.Id);
+        var line = sale.Lines.FirstOrDefault(l => l.FigureId == figure.Id && l.ReturnedFromLineId == null);
         if (line != null) line.Quantity += quantity;
         else sale.Lines.Add(new SaleLine { Figure = figure, FigureId = figure.Id, Quantity = quantity, PriceEach = figure.Price, DiscountPercent = DiscountFor(sale.CustomerId) });
         return true;
+    }
+
+    // Something with no barcode (2026-12-06): a back issue, bags & boards, a
+    // snack. Rung up by name at whatever price; no stock to take. The same name
+    // and price again just adds to that line.
+    public void AddMiscItem(Sale sale, string description, decimal price, int quantity = 1)
+    {
+        var name = description.Trim();
+        if (name.Length == 0) throw new InvalidOperationException("Give the item a name.");
+        if (price < 0) throw new InvalidOperationException("The price can't be negative.");
+        if (quantity < 1) throw new InvalidOperationException("The quantity has to be at least 1.");
+        price = SaleMath.Cents(price);
+        var line = sale.Lines.FirstOrDefault(l => l.CoverId == null && l.FigureId == null && l.ReturnedFromLineId == null && l.Description == name && l.PriceEach == price);
+        if (line != null) line.Quantity += quantity;
+        else sale.Lines.Add(new SaleLine { Description = name, Quantity = quantity, PriceEach = price, DiscountPercent = DiscountFor(sale.CustomerId) });
     }
 
     // Moves the sale to another customer (or walk-in, null). Lines still at the old
@@ -81,7 +97,7 @@ public class CheckoutService : ICheckoutService
         var oldPct = DiscountFor(sale.CustomerId);
         var newPct = DiscountFor(customerId);
         sale.CustomerId = customerId;
-        foreach (var line in sale.Lines.Where(l => l.DiscountPercent == oldPct))
+        foreach (var line in sale.Lines.Where(l => l.DiscountPercent == oldPct && l.ReturnedFromLineId == null))
             line.DiscountPercent = newPct;
     }
 
@@ -140,9 +156,10 @@ public class CheckoutService : ICheckoutService
         // there's no further opportunity for it to have changed in this
         // single-checkout-screen app, so this just writes what was
         // already validated.
-        if (sale.StoreCreditUsed > 0 && sale.CustomerId.HasValue)
+        if (sale.StoreCreditUsed != 0 && sale.CustomerId.HasValue)
         {
-            _customers.AdjustStoreCredit(sale.CustomerId.Value, -sale.StoreCreditUsed, "Used on sale", sale.Id);
+            _customers.AdjustStoreCredit(sale.CustomerId.Value, -sale.StoreCreditUsed,
+                sale.StoreCreditUsed > 0 ? "Used on sale" : $"Return from sale #{sale.RefundOfSaleId}", sale.Id);
         }
 
         if (sale.CustomerId.HasValue)
@@ -210,6 +227,10 @@ public class CheckoutService : ICheckoutService
 
         if (sale.IsVoided)
             throw new InvalidOperationException("This sale is already voided.");
+        // Its returns already put some stock and money back; voiding the whole
+        // sale on top would put it back twice.
+        if (_db.Sales.Any(r => r.RefundOfSaleId == saleId && !r.IsVoided))
+            throw new InvalidOperationException("This sale has returns. Void those first, then the sale.");
 
         foreach (var line in sale.Lines)
         {
@@ -232,9 +253,124 @@ public class CheckoutService : ICheckoutService
         // Symmetric with CompleteSale's debit above - any store credit
         // this sale used comes back to the customer the same way stock
         // comes back to inventory, rather than being quietly lost.
-        if (sale.StoreCreditUsed > 0 && sale.CustomerId.HasValue)
+        // A voided return takes back the credit it gave (StoreCreditUsed < 0).
+        if (sale.StoreCreditUsed != 0 && sale.CustomerId.HasValue)
         {
-            _customers.AdjustStoreCredit(sale.CustomerId.Value, sale.StoreCreditUsed, "Refunded from voided sale", sale.Id);
+            _customers.AdjustStoreCredit(sale.CustomerId.Value, sale.StoreCreditUsed,
+                sale.StoreCreditUsed > 0 ? "Refunded from voided sale" : "Voided return", sale.Id);
         }
+    }
+
+    // --- Returns (2026-12-06) -------------------------------------------
+    // A return is a new sale linked to the original (RefundOfSaleId) whose
+    // lines have negative quantities. CompleteSale then does the rest the
+    // same way it does for a sale: "stock -= quantity" puts the books back,
+    // and the reports add the negative lines and tax, so revenue, tax and the
+    // drawer's cash all go down by exactly the refund.
+
+    // How many of each line of a sale can still be returned (line Id -> count).
+    public Dictionary<int, int> GetReturnable(int saleId)
+    {
+        var sale = _db.Sales.Include(s => s.Lines).FirstOrDefault(s => s.Id == saleId);
+        if (sale == null || sale.IsVoided) return new();
+        var returned = ReturnedSoFar(saleId);
+        // Only what was bought: an exchange's own returned (negative) lines aren't returnable.
+        return sale.Lines.Where(l => l.Quantity > 0).ToDictionary(l => l.Id, l => l.Quantity - returned.GetValueOrDefault(l.Id));
+    }
+
+    private Dictionary<int, int> ReturnedSoFar(int saleId) =>
+        _db.SaleLines.Where(l => l.Sale.RefundOfSaleId == saleId && !l.Sale.IsVoided && l.ReturnedFromLineId != null)
+            .AsEnumerable()
+            .GroupBy(l => l.ReturnedFromLineId!.Value)
+            .ToDictionary(g => g.Key, g => -g.Sum(l => l.Quantity));
+
+    // The return, worked out but not saved: shows the refund before it's done.
+    // method is how the money goes back: "As paid" (the store-credit part back
+    // as credit, the rest the way the sale was paid), "Cash", "Card",
+    // "Store credit", or "Exchange" (nothing goes back: Checkout puts the
+    // lines in the cart against the new items, see CurrentSaleContext).
+    public Sale BuildReturn(int saleId, IReadOnlyDictionary<int, int> quantities, string method, decimal currentTaxRatePercent)
+    {
+        var original = _db.Sales
+            .Include(s => s.Lines).ThenInclude(l => l.Cover).ThenInclude(c => c!.Issue).ThenInclude(i => i.Series)
+            .Include(s => s.Lines).ThenInclude(l => l.Figure)
+            .FirstOrDefault(s => s.Id == saleId)
+            ?? throw new InvalidOperationException($"Sale {saleId} not found.");
+        if (original.IsVoided) throw new InvalidOperationException("This sale was voided; there's nothing to return.");
+        if (method is not ("As paid" or "Cash" or "Card" or "Store credit" or "Exchange")) throw new InvalidOperationException("Pick how the money goes back: cash, card or store credit.");
+        if (method == "Store credit" && original.CustomerId == null)
+            throw new InvalidOperationException("Store credit needs a customer, and this was a walk-in sale.");
+
+        var returned = ReturnedSoFar(saleId);
+        var refund = new Sale { CustomerId = original.CustomerId, RefundOfSaleId = original.Id, PaymentMethod = method };
+        var bought = original.Lines.Where(l => l.Quantity > 0).ToList();
+        foreach (var line in bought)
+        {
+            var qty = quantities.GetValueOrDefault(line.Id);
+            if (qty == 0) continue;
+            var left = line.Quantity - returned.GetValueOrDefault(line.Id);
+            if (qty < 0 || qty > left)
+                throw new InvalidOperationException($"Only {left} of that item can still be returned.");
+            refund.Lines.Add(new SaleLine
+            {
+                CoverId = line.CoverId, Cover = line.Cover, FigureId = line.FigureId, Figure = line.Figure,
+                Description = line.Description, PriceEach = line.PriceEach, DiscountPercent = line.DiscountPercent,
+                Quantity = -qty, ReturnedFromLineId = line.Id
+            });
+        }
+        if (refund.Lines.Count == 0) throw new InvalidOperationException("Pick at least one item to return.");
+
+        // Tax goes back at the rate the sale was charged. The last return of a
+        // sale gives back whatever tax is left, so rounding never loses a cent.
+        var originalSubtotal = SaleMath.Subtotal(bought);
+        // shortcut: an exchange saved its tax net of what it took back, so its new items' own tax isn't known;
+        // they get tax back at today's rate. Upgrade: save the tax on each line.
+        var originalTax = bought.Count != original.Lines.Count ? SaleMath.Tax(originalSubtotal, currentTaxRatePercent)
+            : original.Tax ?? SaleMath.Tax(originalSubtotal, currentTaxRatePercent);
+        var taxBackSoFar = -_db.Sales.Where(r => r.RefundOfSaleId == saleId && !r.IsVoided).Select(r => r.Tax ?? 0).ToList().Sum();
+        var returningEverythingLeft = bought.All(l => l.Quantity - returned.GetValueOrDefault(l.Id) == quantities.GetValueOrDefault(l.Id));
+        var subtotal = SaleMath.Subtotal(refund.Lines);   // negative
+        refund.Tax = returningEverythingLeft ? -(originalTax - taxBackSoFar)
+            : originalSubtotal == 0 ? 0 : SaleMath.Cents(subtotal * originalTax / originalSubtotal);
+
+        var total = subtotal + refund.Tax.Value;          // negative: money going back
+        if (method == "As paid") BackAsPaid(original, refund, -total);
+        if (method == "Cash") refund.CashAmount = total;
+        if (method == "Store credit") refund.StoreCreditUsed = total;
+        return refund;
+    }
+
+    // Store credit that paid for the sale goes back as credit first (so a
+    // credit purchase can't be turned into cash); the rest goes back the way
+    // the sale was paid - a split gives cash back up to its cash part, then card.
+    // Earlier returns of the same sale have used up their share already.
+    private void BackAsPaid(Sale original, Sale refund, decimal back)
+    {
+        if (original.PaymentMethod == null)
+            throw new InvalidOperationException("This sale is from before payments were recorded: pick cash, card or store credit.");
+        var earlier = _db.Sales.Where(r => r.RefundOfSaleId == original.Id && !r.IsVoided && !r.Lines.Any(l => l.Quantity > 0))
+            .Select(r => new { r.StoreCreditUsed, r.CashAmount }).ToList();
+        var credit = Math.Min(back, Math.Max(0, original.StoreCreditUsed + earlier.Sum(r => r.StoreCreditUsed)));
+        var rest = back - credit;
+        if (original.PaymentMethod == "Store credit") { credit += rest; rest = 0; }
+        var cash = original.PaymentMethod switch
+        {
+            "Cash" => rest,
+            "Split" => Math.Min(rest, Math.Max(0, original.CashAmount + earlier.Sum(r => r.CashAmount))),
+            _ => 0
+        };
+        var card = rest - cash;
+        refund.StoreCreditUsed = -credit;
+        refund.CashAmount = -cash;
+        refund.PaymentMethod = new[] { credit, cash, card }.Count(x => x > 0) > 1 ? "Split"
+            : credit > 0 ? "Store credit" : cash > 0 ? "Cash" : "Card";
+    }
+
+    public Sale ReturnItems(int saleId, IReadOnlyDictionary<int, int> quantities, string method, decimal currentTaxRatePercent)
+    {
+        if (method == "Exchange") throw new InvalidOperationException("An exchange is finished at Checkout.");
+        var refund = BuildReturn(saleId, quantities, method, currentTaxRatePercent);
+        CompleteSale(refund);
+        return refund;
     }
 }
