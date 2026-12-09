@@ -20,7 +20,13 @@
             root.setAttribute('data-theme-pref', pref);
         })();
     </script>
-    <link rel="icon" href="/api/tab-icon" />
+    @* Several sizes (2026-12-08): with one small icon, Edge's app window stretched it
+       for the taskbar and it came out blurry. Each picks the right one. v= is the
+       icon's version: Edge keeps an icon until its address changes, so bump it
+       whenever make-icons.py draws a new one. *@
+    <link rel="icon" type="image/png" sizes="32x32" href="/api/tab-icon?size=32&v=3" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/api/tab-icon?size=48&v=3" />
+    <link rel="icon" type="image/png" sizes="256x256" href="/api/tab-icon?size=256&v=3" />
     <link rel="stylesheet" href="css/app.css" />
     <HeadOutlet @rendermode="InteractiveServer" />
 </head>
