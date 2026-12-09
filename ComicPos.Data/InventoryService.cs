@@ -22,12 +22,22 @@ public class InventoryService : IInventoryService
             .FirstOrDefault(c => c.Barcode == barcode);
     }
 
+    // "Batman 12" / "batman #12" = issue 12 of every series matching "batman";
+    // "batman" alone = its issues. Newest first, capped: a hold picker, not a browser.
     public List<Issue> SearchIssues(string text)
     {
+        var m = System.Text.RegularExpressions.Regex.Match(text ?? "", @"^(.*?)\s*#?\s*(\d+(?:\.\d+)?)\s*$");
+        var name = m.Success && m.Groups[1].Value.Trim().Length > 0 ? m.Groups[1].Value : text ?? "";
+        float? number = m.Success && m.Groups[1].Value.Trim().Length > 0
+            ? float.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) : null;
+        if (string.IsNullOrWhiteSpace(name)) return new();
+        var ids = NameMatches(_db.AllSeries, name).Select(s => s.Id).ToList();
         return _db.Issues
             .Include(i => i.Series)
             .Include(i => i.Covers)
-            .Where(i => EF.Functions.Like(i.Series.Name, $"%{text}%"))
+            .Where(i => ids.Contains(i.SeriesId) && (number == null || i.IssueNumber == number))
+            .OrderByDescending(i => i.ReleaseDate)
+            .Take(40)
             .ToList();
     }
 
