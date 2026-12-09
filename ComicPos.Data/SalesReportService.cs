@@ -24,7 +24,7 @@ public class SalesReportService
         public List<Row> ByPeriod = new(), ByPublisher = new(), TopSeries = new();
     }
 
-    private static decimal LineTotal(SaleLine l) => l.PriceEach * l.Quantity * (1 - l.DiscountPercent / 100);
+    private static decimal LineTotal(SaleLine l) => ComicPos.Core.SaleMath.LineTotal(l);
 
     // Monday, like the Dashboard's and New Books' weeks.
     public static DateTime WeekStart(DateTime d) => d.Date.AddDays(-(((int)d.DayOfWeek + 6) % 7));

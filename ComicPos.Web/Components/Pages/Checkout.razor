@@ -265,13 +265,13 @@
             Quantity = l.Quantity.ToString(),
             PriceEach = l.PriceEach.ToString("0.00"),
             Discount = l.DiscountPercent.ToString("0.00"),
-            LineTotal = l.PriceEach * l.Quantity * (1 - l.DiscountPercent / 100)
+            LineTotal = ComicPos.Core.SaleMath.LineTotal(l)
         }).ToList();
 
         RecalculateTotals();
     }
 
-    private decimal GetSubtotal() => _sale.Lines.Sum(l => l.PriceEach * l.Quantity * (1 - l.DiscountPercent / 100));
+    private decimal GetSubtotal() => ComicPos.Core.SaleMath.Subtotal(_sale.Lines);
     private decimal GetTaxRate() => StoreSettingsService.Load().TaxRatePercent;
 
     private void RecalculateTotals()

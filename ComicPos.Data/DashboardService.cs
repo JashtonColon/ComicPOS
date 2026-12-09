@@ -19,7 +19,7 @@ public class DashboardService : IDashboardService
             .Where(l => l.Sale.SoldAt >= from && l.Sale.SoldAt <= to && !l.Sale.IsVoided)
             .ToList();
 
-        return lines.Sum(l => l.PriceEach * l.Quantity * (1 - l.DiscountPercent / 100));
+        return ComicPos.Core.SaleMath.Subtotal(lines);
     }
 
     public List<TopSellerEntry> GetTopSellingSeries(int days, int topN)
@@ -93,7 +93,7 @@ public class DashboardService : IDashboardService
                 SoldAt = s.SoldAt,
                 CustomerName = s.Customer?.Name,
                 ItemCount = s.Lines.Sum(l => l.Quantity),
-                Total = s.Lines.Sum(l => l.PriceEach * l.Quantity * (1 - l.DiscountPercent / 100))
+                Total = ComicPos.Core.SaleMath.Subtotal(s.Lines)
             })
             .ToList();
     }
