@@ -1395,6 +1395,34 @@ button.kpi:hover { border-color: var(--accent); background: var(--surface-2); }
     gap: 16px 14px;
 }
 .book-grid.is-dense { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); }
+/* Dashboard rows (2026-12-08): one line of covers that slides sideways. Card width
+   comes from the screen height, so two rows plus the header fit without scrolling
+   down: (100vh - header and titles) / 2 rows is the cover height, 2/3 of it the width. */
+.book-shelf {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: clamp(96px, calc((100vh - 440px) / 3), 170px);
+    gap: 14px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    padding: 4px 2px 4px; /* room for the hover lift */
+    scrollbar-width: none; /* the arrows slide it; a bar under each row was just clutter (2026-12-08) */
+}
+.book-shelf::-webkit-scrollbar { display: none; }
+.book-shelf > .book-card { scroll-snap-align: start; }
+.book-shelf .book-sub { display: none; } /* publisher: on the series page; the room goes to the covers */
+.book-shelf + .section-head { margin-top: 14px; }
+.shelf-tools { display: flex; align-items: center; gap: 6px; }
+.shelf-tools .section-link { margin-right: 8px; }
+.shelf-arrow {
+    display: inline-grid; place-items: center;
+    width: 32px; height: 32px; padding: 0;
+    border-radius: 999px; border: 1px solid var(--border);
+    background: var(--panel-bg); color: var(--text); cursor: pointer;
+    transition: background var(--ease), border-color var(--ease);
+}
+.shelf-arrow:hover { background: var(--surface-2); border-color: var(--accent); }
 .book-card {
     display: flex;
     flex-direction: column;
