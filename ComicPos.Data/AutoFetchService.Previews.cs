@@ -111,6 +111,11 @@ public partial class AutoFetchService
                     if (isNew) added++;
                     have.Add(url);
                 }
+                catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+                {
+                    // PRH still lists some PDFs it has taken down: nothing to fetch, not a failure.
+                    trace.AppendLine($"PRH {publisher} PDF {period}: listed but gone (404) - skipped.");
+                }
                 catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidDataException or IOException)
                 {
                     result.Errors.Add($"PRH {publisher} PDF {period}: {ex.Message}");
