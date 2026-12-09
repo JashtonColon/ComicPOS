@@ -295,6 +295,16 @@
     <p class="help-text">Save Settings to keep changes. <button class="btn-ghost btn-sm" @onclick="@(() => _miscItems = ComicPos.Core.MiscItemPresets.Default)">Put back the starting list</button></p>
 </div>
 
+<div class="panel" style="margin-top:16px">
+    <p class="list-row-title" style="margin-bottom:10px">Debug mode</p>
+    <div class="form-row">
+        <label style="display:flex;align-items:center;gap:8px;font-weight:400">
+            <input type="checkbox" @bind="_debugMode" /> Show the fix-it fields
+        </label>
+    </div>
+    <p class="help-text">Adds the per-cover picture upload, artist and description boxes to Inventory's cover list. Leave it off for everyday use. Save Settings to keep the change.</p>
+</div>
+
 @* Catalog flash drive (2026-12-05): fill a new register's catalog without hours of
    downloading - see CatalogDriveService. *@
 <div class="panel" style="margin-top:16px">
@@ -376,6 +386,7 @@
     private string _locgImportFolder = "";
     private string _metronApiToken = "";
     private bool _autoBackup = true;
+    private bool _debugMode;
 
     private string? _error;
     private string? _status;
@@ -463,6 +474,7 @@
         _locgImportFolder = store.LocgImportFolder ?? "";
         _metronApiToken = store.MetronApiToken ?? "";
         _autoBackup = store.AutoBackupEnabled;
+        _debugMode = store.DebugMode;
         _backupCopyFolder = store.BackupCopyFolder ?? "";
         _miscItems = store.MiscItems ?? ComicPos.Core.MiscItemPresets.Default;
         _backups = Backup.ListBackups();
@@ -559,6 +571,7 @@
         currentStore.ArchiveFolder = string.IsNullOrWhiteSpace(_archiveFolder) ? null : _archiveFolder.Trim();
         currentStore.MetronApiToken = string.IsNullOrWhiteSpace(_metronApiToken) ? null : _metronApiToken.Trim();
         currentStore.AutoBackupEnabled = _autoBackup;
+        currentStore.DebugMode = _debugMode;
         currentStore.BackupCopyFolder = string.IsNullOrWhiteSpace(_backupCopyFolder) ? null : _backupCopyFolder.Trim();
         // Stored only when changed, so a store that never edits it gets later improvements to the list.
         currentStore.MiscItems = _miscItems.Trim() == ComicPos.Core.MiscItemPresets.Default.Trim() ? null : _miscItems;

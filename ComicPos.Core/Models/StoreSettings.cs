@@ -76,6 +76,9 @@ public class StoreSettings
     // Checkout's quick buttons for items with no barcode, "Name | price" per
     // line (see MiscItemPresets). Null = the built-in list.
     public string? MiscItems { get; set; }
+    // Shows the fix-it fields staff don't need every day (2026-12-08): Inventory's
+    // per-cover file upload, artist and description boxes.
+    public bool DebugMode { get; set; }
 
     // One-time data repair, applied automatically on the first startup
     // after this fix shipped (see Program.cs) - never surfaced in
