@@ -786,6 +786,24 @@ public partial class AutoFetchService
         return c;
     }
 
+    // Where a cover's pictures live at its distributor, or null if it has no
+    // Lunar code or PRH-shaped barcode to ask with.
+    private static (string Dist, string ThumbUrl, string HiUrl)? CoverUrls(Cover c, SourceRow? row = null)
+    {
+        var lunarKey = row?.Dist == DistributorArchive.Lunar && row.Key != null ? row.Key
+            : c.Distributor == DistributorArchive.Lunar ? c.SourceRowKey : null;
+        if (lunarKey != null)
+        {
+            var key = Uri.EscapeDataString(lunarKey);
+            return (DistributorArchive.Lunar, $"https://media.lunardistribution.com/images/covers/{key}.jpg",
+                $"https://media.lunardistribution.com/images/covers/hires/{key}.jpg");
+        }
+        if (!IsPrhShapedBarcode(c.Barcode)) return null;
+        var code = Uri.EscapeDataString(BarcodeDigits(c.Barcode));
+        return (DistributorArchive.Prh, $"https://images.penguinrandomhouse.com/cover/{code}",
+            $"https://images.penguinrandomhouse.com/cover/700jpg/{code}");
+    }
+
     // Downloads a cover's thumbnail (if it has none) and hi-res image into its
     // series folder. Never replaces an image with a smaller one. True when
     // the distributor had a real picture. Lunar: covers/{code}.jpg and
@@ -799,28 +817,8 @@ public partial class AutoFetchService
         var folder = Archive.IssueFolder(series, parent, issue);
         var stem = DistributorArchive.SafeName($"{c.CoverLetter} {(row?.Key ?? BarcodeDigits(c.Barcode))}");
 
-        string? thumbUrl, hiUrl;
-        string dist;
-        if (row?.Dist == DistributorArchive.Lunar && row.Key != null)
-        {
-            dist = DistributorArchive.Lunar;
-            thumbUrl = $"https://media.lunardistribution.com/images/covers/{Uri.EscapeDataString(row.Key)}.jpg";
-            hiUrl = $"https://media.lunardistribution.com/images/covers/hires/{Uri.EscapeDataString(row.Key)}.jpg";
-        }
-        else if (c.Distributor == DistributorArchive.Lunar && c.SourceRowKey != null)
-        {
-            dist = DistributorArchive.Lunar;
-            thumbUrl = $"https://media.lunardistribution.com/images/covers/{Uri.EscapeDataString(c.SourceRowKey)}.jpg";
-            hiUrl = $"https://media.lunardistribution.com/images/covers/hires/{Uri.EscapeDataString(c.SourceRowKey)}.jpg";
-        }
-        else if (IsPrhShapedBarcode(c.Barcode))
-        {
-            dist = DistributorArchive.Prh;
-            var code = Uri.EscapeDataString(BarcodeDigits(c.Barcode));
-            thumbUrl = $"https://images.penguinrandomhouse.com/cover/{code}";
-            hiUrl = $"https://images.penguinrandomhouse.com/cover/700jpg/{code}";
-        }
-        else return false;
+        if (CoverUrls(c, row) is not { } urls) return false;
+        var (dist, thumbUrl, hiUrl) = urls;
 
         var hasThumb = !string.IsNullOrWhiteSpace(c.CoverImagePath) && File.Exists(c.CoverImagePath);
         var thumbPath = Path.Combine(folder, $"{stem}.jpg");
