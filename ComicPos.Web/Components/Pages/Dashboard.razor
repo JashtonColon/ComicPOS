@@ -248,8 +248,8 @@ else
     private RenderFragment ShelfArrows(string id, int count) => __builder =>
     {
         if (count == 0) return;
-        <button type="button" class="shelf-arrow" aria-label="Back" title="Back" onclick="@($"var s=document.getElementById('{id}');s.scrollBy({{left:-s.clientWidth*0.9,behavior:'smooth'}})")"><Icon Name="arrow-left" /></button>
-        <button type="button" class="shelf-arrow" aria-label="More" title="More" onclick="@($"var s=document.getElementById('{id}');s.scrollBy({{left:s.clientWidth*0.9,behavior:'smooth'}})")"><Icon Name="arrow-right" /></button>
+        <button type="button" class="shelf-arrow" data-shelf="@id" data-dir="back" aria-label="Back" title="Back" onclick="@($"var s=document.getElementById('{id}');s.scrollBy({{left:-s.clientWidth*0.9,behavior:'smooth'}})")"><Icon Name="arrow-left" /></button>
+        <button type="button" class="shelf-arrow" data-shelf="@id" data-dir="more" aria-label="More" title="More" onclick="@($"var s=document.getElementById('{id}');s.scrollBy({{left:s.clientWidth*0.9,behavior:'smooth'}})")"><Icon Name="arrow-right" /></button>
     };
 
     private RenderFragment BookGrid(List<UpcomingReleaseEntry> books, string empty, string id) => __builder =>
