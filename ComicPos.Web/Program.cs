@@ -121,6 +121,9 @@ builder.Services.AddSingleton<UpdateService>();
 builder.Services.AddSingleton<FullCheckService>(); // 'Check everything' on Repair Catalog
 builder.Services.AddHostedService(sp => sp.GetRequiredService<UpdateService>());
 
+// The sync's "does this cover have its title yet?" check (ComicPos.Data.CoverCheck).
+ComicPos.Data.CoverCheck.ReadWords = ComicPos.Web.Services.WindowsCoverOcr.ReadWords;
+
 var app = builder.Build();
 
 // Same auto-migrate-on-startup behavior as the WinForms app - a shop
