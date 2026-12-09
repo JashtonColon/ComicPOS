@@ -253,3 +253,24 @@ window.comicPosUpdate = {
         }
     }).observe(document.body, { childList: true, subtree: true });
 })();
+
+// Dashboard shelf arrows: hide the one that can't move the row any further.
+// The scroll position only exists in the browser, so this is done here
+// rather than in Dashboard.razor. visibility (not display) keeps the other
+// arrow in the same spot.
+(function () {
+    function update(shelf) {
+        const max = shelf.scrollWidth - shelf.clientWidth - 1; // -1: fractional pixels at the very end
+        document.querySelectorAll('.shelf-arrow[data-shelf="' + shelf.id + '"]').forEach(a => {
+            const can = a.dataset.dir === 'back' ? shelf.scrollLeft > 1 : shelf.scrollLeft < max;
+            a.style.visibility = can ? '' : 'hidden';
+        });
+    }
+    const all = () => document.querySelectorAll('.book-shelf[id]').forEach(update);
+    document.addEventListener('scroll', e => { if (e.target instanceof Element && e.target.matches('.book-shelf')) update(e.target); }, true);
+    window.addEventListener('resize', all);
+    // Blazor draws the shelves after load and redraws them when the data changes.
+    new MutationObserver(all).observe(document.body, { childList: true, subtree: true });
+    // Covers load late and widen the row.
+    document.addEventListener('load', e => { if (e.target instanceof HTMLImageElement && e.target.closest('.book-shelf')) all(); }, true);
+})();
