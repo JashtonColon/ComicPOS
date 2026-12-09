@@ -1,0 +1,317 @@
+@namespace ComicPos.Web.Components.Shared
+@using ComicPos.Core
+@using ComicPos.Core.Models
+@using ComicPos.Core.Services
+@inject ISalesHistoryService SalesHistory
+@inject ICheckoutService Checkout
+@inject IStoreSettingsService StoreSettingsService
+@inject ComicPos.Web.Services.CurrentSaleContext SaleContext
+@inject ComicPos.Web.Services.CurrentWorkerContext CurrentWorker
+@inject NavigationManager Nav
+
+@* Every receipt of a day (2026-12-06), walk-ins included: reprint it, return
+   some of its items, or void it. Before this, voiding meant finding the sale
+   under a customer's purchase history, and a walk-in sale couldn't be found.
+   2026-12-08: no longer its own page - the Receipts tab of Sales History. *@
+
+<div class="toolbar" style="justify-content:flex-start">
+    <button class="btn-ghost btn-sm" @onclick="@(() => SetDay(_day.AddDays(-1)))" aria-label="Day before">&larr;</button>
+    <input type="date" aria-label="Day" value="@_day.ToString("yyyy-MM-dd")" @onchange="OnDayPicked" />
+    <button class="btn-ghost btn-sm" @onclick="@(() => SetDay(_day.AddDays(1)))" aria-label="Next day">&rarr;</button>
+    @if (_day != Today)
+    {
+        <button class="btn-ghost btn-sm" @onclick="@(() => SetDay(Today))">Today</button>
+    }
+</div>
+
+@if (_error != null)
+{
+    <p class="error-text" role="alert">@_error</p>
+}
+@if (_message != null)
+{
+    <p class="help-text" role="status">@_message</p>
+}
+
+@if (_sales.Count == 0)
+{
+    <p class="empty-state">No sales on @_day.ToString("dddd, MMM d").</p>
+}
+else
+{
+    <table class="pos-table">
+        <thead>
+            <tr><th>#</th><th>Time</th><th>Customer</th><th>Items</th><th class="num">Total</th><th>Paid</th><th></th></tr>
+        </thead>
+        <tbody>
+            @foreach (var s in _sales)
+            {
+                var hasReturns = _sales.Any(r => r.RefundOfSaleId == s.Id && !r.IsVoided) || _returnedEarlier.Contains(s.Id);
+                <tr style="@(s.IsVoided ? "opacity:.55" : "")">
+                    <td>#@s.Id</td>
+                    <td>@s.SoldAt.ToString("h:mm tt")</td>
+                    <td>@(s.Customer?.Name ?? "Walk-in")</td>
+                    <td>@Items(s)</td>
+                    <td class="num">@Total(s).ToString("C")</td>
+                    <td>
+                        @(s.RefundOfSaleId != null ? $"{(s.Lines.Any(l => l.Quantity > 0) ? "Exchange" : "Return")} of #{s.RefundOfSaleId}: {Method(s.PaymentMethod)}" : Method(s.PaymentMethod))
+                        @if (s.IsVoided) { <b> · Voided</b> }
+                        else if (hasReturns) { <span class="panel-sub"> · has returns</span> }
+                    </td>
+                    <td><div style="display:flex;gap:6px;justify-content:flex-end">
+                        <button class="btn-ghost btn-sm" @onclick="@(() => Reprint(s))">Reprint</button>
+                        @if (!s.IsVoided && s.Lines.Any(l => l.Quantity > 0) && !_nothingLeft.Contains(s.Id))
+                        {
+                            <button class="btn-ghost btn-sm" @onclick="@(() => OpenReturn(s))">Return / exchange...</button>
+                        }
+                        @if (!s.IsVoided && !hasReturns)
+                        {
+                            <button class="btn-ghost btn-sm btn-remove" @onclick="@(() => _voidChoice = s)">Void...</button>
+                        }
+                    </div></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@if (_voidChoice != null)
+{
+    <Modal Show="true" Title="@($"Void receipt #{_voidChoice.Id}?")" OnBackdropClick="@(() => _voidChoice = null)">
+        @if (_voidChoice.RefundOfSaleId != null)
+        {
+            <p>This cancels the return: its items come off the shelf count again, and any store credit it gave is taken back.</p>
+        }
+        else
+        {
+            <p>The whole sale is cancelled: every item goes back in stock and any store credit used goes back to the customer.
+               Give back the money it took (@Total(_voidChoice).ToString("C")) yourself.</p>
+        }
+        <div class="form-actions">
+            <button class="btn-ghost" @onclick="@(() => _voidChoice = null)">Cancel</button>
+            <button class="btn-primary" @onclick="ConfirmVoid">Void</button>
+        </div>
+    </Modal>
+}
+
+@if (_returnSale != null)
+{
+    <Modal Show="true" Title="@($"Return items from receipt #{_returnSale.Id}")" OnBackdropClick="CloseReturn">
+        <p class="help-text">
+            Paid @(_returnSale.PaymentMethod?.ToLowerInvariant() ?? "(not recorded)")@(_returnSale.StoreCreditUsed > 0 ? $", {_returnSale.StoreCreditUsed:C} of it with store credit" : "").
+            Type how many of each come back.
+        </p>
+        <table class="pos-table">
+            <thead><tr><th>Item</th><th class="num">Bought</th><th class="num">Can return</th><th>Returning</th></tr></thead>
+            <tbody>
+                @* Only what was bought: an exchange's own returned lines can't come back again. *@
+                @foreach (var line in _returnSale.Lines.Where(l => l.Quantity > 0))
+                {
+                    var left = _returnable.GetValueOrDefault(line.Id);
+                    <tr>
+                        <td>@ReceiptHtmlName(line)</td>
+                        <td class="num">@line.Quantity</td>
+                        <td class="num">@left</td>
+                        <td>
+                            @if (left > 0)
+                            {
+                                <input type="number" min="0" max="@left" style="width:70px" aria-label="@($"How many {ReceiptHtmlName(line)} to return")"
+                                       value="@_returnQty.GetValueOrDefault(line.Id)" @oninput="e => SetReturnQty(line.Id, e.Value?.ToString())" />
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        <div class="segmented" role="group" aria-label="Money goes back as" style="margin-top:10px">
+            @foreach (var m in ReturnMethods)
+            {
+                <button type="button" class="@(_returnMethod == m ? "active" : "")" @onclick="@(() => { _returnMethod = m; Preview(); })">@m</button>
+            }
+        </div>
+        @if (_returnError != null)
+        {
+            <p class="error-text" role="alert">@_returnError</p>
+        }
+        else if (_refundPreview != null)
+        {
+            <p class="totals-row grand" style="margin-top:10px">
+                <span>Give back</span>
+                <span>@((-Total(_refundPreview)).ToString("C"))</span>
+            </p>
+            <p class="help-text">@BackParts(_refundPreview)</p>
+            <p class="help-text">@((-SaleMath.Subtotal(_refundPreview.Lines)).ToString("C")) for the items + @((-(_refundPreview.Tax ?? 0)).ToString("C")) tax.@(_refundPreview.Lines.Any(l => l.CoverId != null || l.FigureId != null) ? " The items go back in stock." : "")</p>
+        }
+        <div class="form-actions">
+            <button class="btn-ghost" @onclick="CloseReturn">Cancel</button>
+            <button class="btn-ghost" disabled="@(_refundPreview == null)" @onclick="StartExchange"
+                    title="Take these back and pick what they're swapped for at Checkout">Exchange at Checkout</button>
+            <button class="btn-primary" disabled="@(_refundPreview == null)" @onclick="ConfirmReturn">Do the return</button>
+        </div>
+    </Modal>
+}
+
+<ReceiptModal Show="_receiptBody != null" Body="@(_receiptBody ?? "")" StoreName="@_store.StoreName"
+              Address="@_store.Address" Phone="@_store.Phone" HasLogo="_hasLogo" OnClose="@(() => _receiptBody = null)" />
+
+@code {
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
+    private DateOnly _day = Today;
+    private List<Sale> _sales = new();
+    private HashSet<int> _returnedEarlier = new();   // sales of this day with a return on a later day
+    private HashSet<int> _nothingLeft = new();       // sales with every item already returned
+    private string? _error, _message;
+    private Sale? _voidChoice;
+
+    private StoreSettings _store = new();
+    private bool _hasLogo;
+    private string? _receiptBody;
+
+    private Sale? _returnSale;
+    private Dictionary<int, int> _returnable = new();
+    private Dictionary<int, int> _returnQty = new();
+    private string? _returnMethod;
+    private Sale? _refundPreview;
+    private string? _returnError;
+
+    protected override void OnInitialized() => Load();
+
+    private void Load()
+    {
+        _store = StoreSettingsService.Load();
+        _hasLogo = !string.IsNullOrWhiteSpace(_store.LogoPath) && File.Exists(_store.LogoPath);
+        _sales = SalesHistory.GetSalesOn(_day);
+        // A sale with returns (even ones done on a later day) offers no Void (it
+        // would be refused), and one with everything returned offers no Return.
+        var left = _sales.Where(s => !s.IsVoided)
+            .ToDictionary(s => s.Id, s => Checkout.GetReturnable(s.Id));
+        _returnedEarlier = _sales.Where(s => left.ContainsKey(s.Id)
+                && left[s.Id].Any(kv => kv.Value < s.Lines.First(l => l.Id == kv.Key).Quantity))
+            .Select(s => s.Id).ToHashSet();
+        _nothingLeft = left.Where(kv => kv.Value.Values.All(q => q == 0)).Select(kv => kv.Key).ToHashSet();
+    }
+
+    private void SetDay(DateOnly day)
+    {
+        _day = day;
+        _error = _message = null;
+        Load();
+    }
+
+    private void OnDayPicked(ChangeEventArgs e)
+    {
+        if (DateOnly.TryParse(e.Value?.ToString(), out var d)) SetDay(d);
+    }
+
+    private static decimal Total(Sale s) => SaleMath.Subtotal(s.Lines) + (s.Tax ?? 0);
+
+    private static string ReceiptHtmlName(SaleLine l) => ComicPos.Web.Services.ReceiptHtml.ItemName(l);
+
+    private static string Items(Sale s)
+    {
+        var names = s.Lines.Select(l => (Math.Abs(l.Quantity) > 1 ? $"{Math.Abs(l.Quantity)} x " : "") + ReceiptHtmlName(l)).ToList();
+        return names.Count <= 2 ? string.Join(", ", names) : $"{names[0]}, {names[1]} and {names.Count - 2} more";
+    }
+
+    private void Reprint(Sale s)
+    {
+        // Sales from before tax was saved: work it out at today's rate, as their receipt did.
+        s.Tax ??= SaleMath.Tax(SaleMath.Subtotal(s.Lines), _store.TaxRatePercent);
+        _receiptBody = ComicPos.Web.Services.ReceiptHtml.Build(s, s.Customer?.Name, null, reprint: true);
+    }
+
+    private void ConfirmVoid()
+    {
+        var sale = _voidChoice!;
+        _voidChoice = null;
+        _error = _message = null;
+        try
+        {
+            Checkout.VoidSale(sale.Id);
+            _message = $"Receipt #{sale.Id} voided.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            _error = ex.Message;
+        }
+        Load();
+    }
+
+    // --- Returns ---
+    // "As paid" (the default): store credit back as credit, the rest as the sale was paid.
+    private IEnumerable<string> ReturnMethods => _returnSale?.CustomerId != null
+        ? new[] { "As paid", "Cash", "Card", "Store credit" } : new[] { "As paid", "Cash", "Card" };
+
+    private static string Method(string? m) => m == "Split" ? "Mix" : m ?? "-";
+
+    private static string BackParts(Sale r)
+    {
+        var card = Total(r) - r.StoreCreditUsed - r.CashAmount;
+        var parts = new List<string>();
+        if (r.StoreCreditUsed < 0) parts.Add($"{-r.StoreCreditUsed:C} as store credit");
+        if (r.CashAmount < 0) parts.Add($"{-r.CashAmount:C} in cash");
+        if (card < 0) parts.Add($"{-card:C} to the card");
+        return string.Join(", ", parts) + ".";
+    }
+
+    // The return's items go to Checkout's cart as "coming back"; the new items
+    // are scanned there and only the difference is paid or given back.
+    private void StartExchange()
+    {
+        if (_returnSale == null) return;
+        SaleContext.PendingExchange = (_returnSale.Id, new Dictionary<int, int>(_returnQty));
+        Nav.NavigateTo("/checkout");
+    }
+
+    private void OpenReturn(Sale s)
+    {
+        _error = _message = null;
+        _returnSale = s;
+        _returnable = Checkout.GetReturnable(s.Id);
+        _returnQty = new();
+        // Back the way it came in, as a starting point; it can be changed.
+        _returnMethod = s.PaymentMethod == null ? "Cash" : "As paid";
+        if (_returnable.Values.All(v => v <= 0)) { _returnError = "Everything on this receipt has already been returned."; _refundPreview = null; }
+        else Preview();
+    }
+
+    private void SetReturnQty(int lineId, string? value)
+    {
+        _returnQty[lineId] = int.TryParse(value, out var q) ? q : 0;
+        Preview();
+    }
+
+    private void Preview()
+    {
+        _returnError = null;
+        _refundPreview = null;
+        if (_returnSale == null || _returnQty.Values.All(q => q == 0)) return;
+        try { _refundPreview = Checkout.BuildReturn(_returnSale.Id, _returnQty, _returnMethod ?? "", _store.TaxRatePercent); }
+        catch (InvalidOperationException ex) { _returnError = ex.Message; }
+    }
+
+    private void ConfirmReturn()
+    {
+        if (_returnSale == null) return;
+        try
+        {
+            var refund = Checkout.ReturnItems(_returnSale.Id, _returnQty, _returnMethod ?? "", _store.TaxRatePercent, CurrentWorker.Current?.Name);
+            _message = $"Return done: receipt #{refund.Id}.";
+            var customer = _returnSale.Customer?.Name;
+            CloseReturn();
+            Load();
+            _receiptBody = ComicPos.Web.Services.ReceiptHtml.Build(refund, customer, null);
+        }
+        catch (InvalidOperationException ex)
+        {
+            _returnError = ex.Message;
+        }
+    }
+
+    private void CloseReturn()
+    {
+        _returnSale = null;
+        _refundPreview = null;
+        _returnError = null;
+    }
+}

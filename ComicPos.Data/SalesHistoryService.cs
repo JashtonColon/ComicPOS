@@ -69,4 +69,20 @@ public class SalesHistoryService : ISalesHistoryService
         return lines.Where(l => l.Quantity > 0).ToList();
     }
 
+    // One day's receipts, newest first, voided ones and returns included
+    // (the Receipts page, 2026-12-06). Read fresh, untracked: this page's
+    // DbContext lives as long as the browser tab, and a tracked copy would
+    // keep showing a sale as it was before a void or a return.
+    public List<Sale> GetSalesOn(DateOnly day)
+    {
+        var from = day.ToDateTime(TimeOnly.MinValue);
+        var to = from.AddDays(1);
+        return _db.Sales.AsNoTracking()
+            .Include(s => s.Customer)
+            .Include(s => s.Lines).ThenInclude(l => l.Cover).ThenInclude(c => c!.Issue).ThenInclude(i => i.Series)
+            .Include(s => s.Lines).ThenInclude(l => l.Figure)
+            .Where(s => s.SoldAt >= from && s.SoldAt < to)
+            .OrderByDescending(s => s.SoldAt)
+            .ToList();
+    }
 }

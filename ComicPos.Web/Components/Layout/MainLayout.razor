@@ -147,7 +147,7 @@
     // before it can even be looked at.
     private static readonly HashSet<string> GatedRoutes = new(StringComparer.OrdinalIgnoreCase)
     {
-        "checkout", "history", "sales-reports", "end-of-day", "customers", "inventory", "foc-report", "settings"
+        "checkout", "receipts", "history", "sales-reports", "end-of-day", "customers", "inventory", "foc-report", "settings"
     };
 
     private bool ShowGate => GatedRoutes.Contains(CurrentRelativePath())

@@ -9,4 +9,5 @@ public interface ISalesHistoryService
     List<Issue> GetIssuesWithSales(string seriesName);
     List<SaleLine> GetSalesForIssue(int issueId);
     List<SaleLine> GetHistoryForCustomer(int customerId);
+    List<Sale> GetSalesOn(DateOnly day);
 }
