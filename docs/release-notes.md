@@ -1,4 +1,12 @@
 ## What's new
+- **Dashboard arrows only when they do something:** on the "Out this week"
+  and "Coming up" rows, the back arrow is hidden at the start of the row and
+  the more arrow at the end.
+- **Settings says it saved, where you clicked:** the "saved" (or error)
+  message now also shows next to the **Save Settings** button at the bottom
+  of the page, not only at the top.
+
+From v1.0.16, in case you skipped it:
 - **Receipts** (a tab in **Sales History**): every receipt of a day, walk-ins
   included. Pick the day,
   then **reprint**, **return** some items, start an **exchange**, or **void**
