@@ -84,8 +84,36 @@ public class WorkerService : IWorkerService
     {
         var worker = _db.Workers.Find(workerId);
         if (worker == null || !worker.IsActive) return null;
+        if (PinLockedFor(workerId) != null) return null;
 
-        return worker.Pin == pin.Trim() ? worker : null;
+        var key = PinKey(workerId);
+        lock (WrongPins)
+        {
+            if (worker.Pin == pin.Trim()) { WrongPins.Remove(key); return worker; }
+            var fails = WrongPins.GetValueOrDefault(key).Fails + 1;
+            var wait = fails < MaxWrongPins ? TimeSpan.Zero
+                : TimeSpan.FromSeconds(Math.Min(300, 30 * Math.Pow(2, fails - MaxWrongPins)));
+            WrongPins[key] = (fails, DateTime.UtcNow + wait);
+            return null;
+        }
+    }
+
+    // A 4-digit PIN is 10,000 guesses (2026-12-06): after 5 wrong in a row a
+    // worker waits 30 s before the next try, doubling each time after, up to
+    // 5 minutes. Kept for the whole app (static), so reloading the page or
+    // opening another tab doesn't reset it; a right PIN does. Keyed by data
+    // folder too, so two stores (or tests) never share a count.
+    private const int MaxWrongPins = 5;
+    private static readonly Dictionary<string, (int Fails, DateTime Until)> WrongPins = new();
+    private static string PinKey(int workerId) => $"{ComicPos.Core.ComicPosPaths.DataFolder}|{workerId}";
+
+    public TimeSpan? PinLockedFor(int workerId)
+    {
+        lock (WrongPins)
+        {
+            var left = WrongPins.GetValueOrDefault(PinKey(workerId)).Until - DateTime.UtcNow;
+            return left > TimeSpan.Zero ? left : null;
+        }
     }
 
     // The Admin/9876 worker older installs were seeded with.
