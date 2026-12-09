@@ -40,14 +40,12 @@
     else
     {
         <table class="pos-table">
-            <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th></th></tr></thead>
+            <thead><tr><th>Name</th><th></th></tr></thead>
             <tbody>
                 @foreach (var c in _listRows)
                 {
                     <tr style="cursor:pointer" @onclick="@(() => SelectCustomer(c))">
                         <td>@c.Name</td>
-                        <td>@(c.Email ?? "")</td>
-                        <td>@(c.Phone ?? "")</td>
                         <td>@(c.IsActive ? "" : "Inactive")</td>
                     </tr>
                 }
