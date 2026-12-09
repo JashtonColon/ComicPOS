@@ -1266,6 +1266,11 @@ html[data-theme-pref="system"] .theme-switch [data-theme-opt="system"] {
 
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes pop-in { from { opacity: 0; transform: translateY(6px) scale(0.985); } to { opacity: 1; transform: none; } }
+/* Closing (2026-12-08): site.js puts a copy of the closed popup back with .is-closing to play these. */
+@keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes pop-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(6px) scale(0.985); } }
+.modal-backdrop.is-closing, .zoom-overlay.is-closing { animation: fade-out var(--ease) forwards; pointer-events: none; }
+.modal-backdrop.is-closing .modal-box, .zoom-overlay.is-closing img { animation: pop-out var(--ease) forwards; }
 
 /* ---- Section heading row ---- */
 .section-head {

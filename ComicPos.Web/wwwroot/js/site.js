@@ -222,3 +222,34 @@ window.comicPosUpdate = {
         if (e.detail && (e.detail.state === 'rejected' || e.detail.state === 'resume-failed')) location.reload();
     });
 })();
+
+// Close animation for popups and the cover zoom (2026-12-08). Blazor removes a
+// closed popup from the page in one step, so CSS has nothing left to fade out.
+// When one goes, a lifeless copy is put back on top, fades out (app.css
+// .is-closing) and is deleted. Done here, not in Modal.razor: a popup kept alive
+// by Blazor would redraw with the data its page already cleared (e.g. Receipts'
+// _returnSale = null) and throw.
+(function () {
+    const scrolled = new WeakMap(); // a copy starts at the top; put scrolled boxes back where they were
+    document.addEventListener('scroll', e => { if (e.target instanceof Element) scrolled.set(e.target, e.target.scrollTop); }, true);
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+    new MutationObserver(mutations => {
+        if (reduce.matches) return;
+        for (const m of mutations) {
+            for (const node of m.removedNodes) {
+                // :not(.is-closing): deleting a faded copy is a removal too - don't copy the copy.
+                if (!(node instanceof Element) || !node.matches('.modal-backdrop:not(.is-closing), .zoom-overlay:not(.is-closing)')) continue;
+                const ghost = node.cloneNode(true);
+                ghost.classList.add('is-closing');
+                ghost.setAttribute('aria-hidden', 'true');
+                ghost.inert = true;
+                document.body.appendChild(ghost);
+                const from = [node, ...node.querySelectorAll('*')], to = [ghost, ...ghost.querySelectorAll('*')];
+                from.forEach((el, i) => { if (scrolled.has(el) && to[i]) to[i].scrollTop = scrolled.get(el); });
+                const done = () => ghost.remove();
+                ghost.addEventListener('animationend', e => { if (e.target === ghost) done(); });
+                setTimeout(done, 400); // in case the animation never runs
+            }
+        }
+    }).observe(document.body, { childList: true, subtree: true });
+})();
