@@ -1,10 +1,60 @@
 ## What's new
+- **Receipts** (a tab in **Sales History**): every receipt of a day, walk-ins
+  included. Pick the day,
+  then **reprint**, **return** some items, start an **exchange**, or **void**
+  it. Receipts now say which worker rang the sale up.
+- **Returns and exchanges:** a return puts the items back in stock and gives
+  the money back the way it was paid, or as cash, card, or store credit (store
+  credit only if the sale had a customer). An item can't be returned
+  twice. An exchange puts the returned items in the cart, so you ring up the
+  new ones and only the difference is paid.
+- **Items with no barcode:** Checkout has quick buttons for back issues, the
+  dollar bin, bags & boards, snacks and the like. You can change the price
+  each time. Edit the list in **Settings** (one `Name | price` per line).
+- **Backups:** **Settings** can also copy every backup to a second folder (a
+  flash drive, OneDrive or Dropbox). **Restore a backup** puts an older one
+  back; what was there before is saved first.
+- **Hold a book from anywhere:** open any book in **New Books**, **Series
+  Browse** or **Collected Editions** and press **Hold a copy**. Or open a
+  customer and press **Hold a book...**, type the series and number (e.g.
+  `Batman 12`) and pick it. Their holds are listed on their page, with
+  **Picked up** and **Cancel hold**.
+- **Popups close smoothly:** book details, the big cover view and every other
+  popup now fade out when closed instead of vanishing.
+- **Tidier Inventory:** no FOC date column, and a cover's list shows just the
+  cover, barcode, price and stock. The picture upload, artist and description
+  boxes are still there when **Settings > Debug mode** is on.
+- **Shorter customer list:** the list of all customers shows just names. Email
+  and phone are on each customer's own page.
+- **Dashboard on one screen:** "Out this week" and "Coming up" are one row of
+  covers each, sized to fit the screen. Swipe, or use the arrows, to see more.
+- **Sharper taskbar icon:** the yellow POS bubble was redrawn with bolder
+  letters so it reads clearly on the taskbar instead of a blur.
+- **Count the drawer only at closing:** End of Day no longer asks for an
+  opening count. The cash stays in the drawer overnight, so last night's
+  closing count is today's opening.
+- **No more address box in the corner:** pointing at the side menu, or at
+  any link on a page, no longer pops up a little `localhost:5080/...` box in
+  the bottom-left corner.
+- **PIN safety:** after 5 wrong PINs a worker has to wait a bit before trying
+  again, and the wait grows with each further wrong PIN (5 minutes at most).
+- **New books day:** tick **New books day** on **Inventory** when checking
+  in a shipment. After each **Save Item** you see who pulls that book and who
+  has it on hold, then **Next book** opens the next scan.
+- **Exact cash is accepted:** prices, discounts and tax are rounded to the
+  cent, so the total on screen is exactly what's charged (the register used
+  to refuse exactly $4.26 for a $4.26 sale).
+- **New solicitations sooner:** the weekly Lunar & PRH sync now also adds
+  upcoming books from PRH's publisher PDFs, and it no longer re-runs every
+  hour when a book needs a manual look.
+
+From v1.0.15:
 - **Connection box matches your theme:** when the page loses Comic POS for a
   moment (a restart, an update), the "reconnecting" box is now dark on the
   dark theme instead of a bright white box, and light on the light theme.
   It still reloads the page by itself when Comic POS is back. If Comic POS
-  stays stopped for about 4 minutes, it says so and offers a **Reload**
-  button.
+  stays stopped for about a minute (since v1.0.16), it says so and offers a
+  **Reload** button.
 
 From v1.0.14, v1.0.13 and v1.0.11, in case you skipped them:
 - **Rename workers:** **Settings → Workers** has a **Rename** button next to
