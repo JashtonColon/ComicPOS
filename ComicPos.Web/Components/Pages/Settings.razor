@@ -346,6 +346,9 @@
 
 <div class="form-actions" style="justify-content:flex-start;margin-top:16px">
     <button class="btn-primary" @onclick="SaveSettings">Save Settings</button>
+    @* repeated here so the result shows next to the button, not only at the top of a long page *@
+    @if (_error != null) { <span class="error-text" role="alert" style="align-self:center">@_error</span> }
+    @if (_status != null) { <span class="help-text" role="status" style="align-self:center;color:var(--accent-text);font-weight:600">@_status</span> }
 </div>
 
 <p class="help-text" style="margin-top:14px">
