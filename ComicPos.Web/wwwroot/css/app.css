@@ -298,6 +298,13 @@ button:disabled:hover {
     min-height: 38px;
     position: relative;
     transition: background var(--ease), color var(--ease);
+    /* It's a <button>: undo the browser's button look so it matches the old link. */
+    width: 100%;
+    background: none;
+    border: 0;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
 }
 
 .pos-nav-item svg { width: 18px; height: 18px; flex: none; opacity: 0.85; }
@@ -1273,6 +1280,7 @@ html[data-theme-pref="system"] .theme-switch [data-theme-opt="system"] {
 .section-head .help-text { margin: 0; }
 .section-link { color: var(--accent-text); font-size: var(--fs-sm); font-weight: 600; }
 .section-link:hover { text-decoration: underline; }
+button.section-link { background: none; border: 0; padding: 0; font-family: inherit; cursor: pointer; }
 
 /* ---- KPI cards (Dashboard catalog health) ---- */
 .kpi-grid {
@@ -1290,8 +1298,9 @@ html[data-theme-pref="system"] .theme-switch [data-theme-opt="system"] {
     gap: 2px;
     min-height: 96px;
 }
-a.kpi { transition: border-color var(--ease), background var(--ease); }
-a.kpi:hover { border-color: var(--accent); background: var(--surface-2); }
+/* Clickable tiles are buttons (2026-12-08), so no address box pops up on hover. */
+button.kpi { font: inherit; color: inherit; text-align: left; width: 100%; cursor: pointer; transition: border-color var(--ease), background var(--ease); }
+button.kpi:hover { border-color: var(--accent); background: var(--surface-2); }
 .kpi-label { font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); display: flex; align-items: center; gap: 6px; }
 .kpi-label svg { width: 14px; height: 14px; }
 .kpi-value { font-size: 24px; font-weight: 750; color: var(--text-strong); letter-spacing: -0.01em; }

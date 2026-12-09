@@ -5,6 +5,7 @@
 @inject IAutoFetchService AutoFetch
 @inject IInventoryService Inventory
 @inject IJSRuntime JS
+@inject NavigationManager Nav
 @inject IServiceScopeFactory ScopeFactory
 @inject ComicPos.Web.Services.NewBooksStatusContext StatusContext
 @rendermode InteractiveServer
@@ -19,7 +20,7 @@
 <div class="page-header">
     <div>
         <h1>New Books</h1>
-        <p class="page-subtitle">Releases from Lunar and PRH · syncing and catalog tools are on <a class="section-link" href="repair-catalog?tools=open">Repair Catalog</a></p>
+        <p class="page-subtitle">Releases from Lunar and PRH · syncing and catalog tools are on <button type="button" class="section-link" @onclick="@(() => Nav.NavigateTo("repair-catalog?tools=open"))">Repair Catalog</button></p>
     </div>
     <div class="segmented" role="tablist" aria-label="Layout">
         <button role="tab" aria-selected="@_grid" class="@(_grid ? "active" : "")" @onclick="@(() => _grid = true)" title="Cover grid"><Icon Name="grid" />Covers</button>
