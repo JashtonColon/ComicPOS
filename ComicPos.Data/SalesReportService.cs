@@ -95,15 +95,17 @@ public class SalesReportService
         public decimal? OverShort => Close == null ? null : Close.Total - Expected;
     }
 
-    // The day's latest opening and closing counts, and the cash its sales
-    // left in the drawer (voided sales excluded: their cash went back).
+    // The drawer is only counted at closing (2026-12-08): the opening is the
+    // last closing count of an earlier day, since that cash stays in the drawer
+    // overnight. Old opening counts (IsClose = false) are ignored. Cash = what
+    // the day's sales left in the drawer (voided sales excluded: their cash went back).
     public DrawerDay GetDrawerDay(DateOnly day)
     {
         var from = day.ToDateTime(TimeOnly.MinValue);
         var to = from.AddDays(1);
-        var counts = _db.DrawerCounts.AsNoTracking().Where(c => c.CountedAt >= from && c.CountedAt < to).OrderBy(c => c.CountedAt).ToList();
+        var closes = _db.DrawerCounts.AsNoTracking().Where(c => c.IsClose && c.CountedAt < to).OrderBy(c => c.CountedAt).ToList();
         var cash = _db.Sales.Where(s => s.SoldAt >= from && s.SoldAt < to && !s.IsVoided).Select(s => s.CashAmount).ToList().Sum();
-        return new DrawerDay(counts.LastOrDefault(c => !c.IsClose), counts.LastOrDefault(c => c.IsClose), cash);
+        return new DrawerDay(closes.LastOrDefault(c => c.CountedAt < from), closes.LastOrDefault(c => c.CountedAt >= from), cash);
     }
 
     public void SaveDrawerCount(DrawerCount count)

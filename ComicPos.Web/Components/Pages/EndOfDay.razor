@@ -7,8 +7,9 @@
 @rendermode InteractiveServer
 
 @* End of Day (2026-12-04): the day's sales and the cash drawer count, on one
-   page that prints. The drawer is counted twice: at opening (the float) and
-   at closing. Expected = opening + cash sales; over/short = counted - expected. *@
+   page that prints. The drawer is counted only at closing; the opening is the
+   last earlier closing count. Expected = opening + cash sales; over/short =
+   counted - expected. *@
 
 <PageTitle>End of Day - Comic POS</PageTitle>
 
@@ -30,7 +31,7 @@
         <h2>Cash drawer</h2>
         <table class="pos-table">
             <tbody>
-                <tr><td>Opening count @CountInfo(_drawer.Open)</td><td class="num">@(_drawer.Open?.Total.ToString("C") ?? "not counted")</td></tr>
+                <tr><td>Opening (last closing count) @CountInfo(_drawer.Open, "MMM d, h:mm tt")</td><td class="num">@(_drawer.Open?.Total.ToString("C") ?? "none yet")</td></tr>
                 <tr><td>+ Cash sales</td><td class="num">@_drawer.CashSales.ToString("C")</td></tr>
                 <tr><td><b>Expected in drawer</b></td><td class="num"><b>@_drawer.Expected.ToString("C")</b></td></tr>
                 <tr><td>Closing count @CountInfo(_drawer.Close)</td><td class="num">@(_drawer.Close?.Total.ToString("C") ?? "not counted")</td></tr>
@@ -43,7 +44,7 @@
         </table>
         @if (_drawer.Open == null && _summary.Cash > 0)
         {
-            <p class="panel-sub" style="margin:8px 0 0">No opening count: expected cash is just the cash sales.</p>
+            <p class="panel-sub" style="margin:8px 0 0">No earlier closing count: expected cash is just the cash sales.</p>
         }
     </section>
 </div>
@@ -51,11 +52,8 @@
 @if (_day == Today)
 {
     <section class="panel no-print" style="margin-top:16px">
-        <h2>Count the drawer</h2>
-        <div class="segmented" role="group" aria-label="Which count">
-            <button type="button" class="@(!_count.IsClose ? "active" : "")" @onclick="@(() => _count.IsClose = false)">Opening</button>
-            <button type="button" class="@(_count.IsClose ? "active" : "")" @onclick="@(() => _count.IsClose = true)">Closing</button>
-        </div>
+        <h2>Count the drawer at closing</h2>
+        <p class="panel-sub" style="margin:0">Leave the cash in the drawer: this count is tomorrow's opening.</p>
         <table class="pos-table drawer-count" style="margin-top:10px;max-width:420px">
             <tbody>
                 @Bill("$100", () => _count.Hundreds, v => _count.Hundreds = v, 100)
@@ -67,13 +65,13 @@
                 @Bill("$1", () => _count.Ones, v => _count.Ones = v, 1)
                 <tr>
                     <td>Coins ($)</td>
-                    <td><input type="number" min="0" step="0.01" value="@_count.Coins" @oninput="@(e => _count.Coins = decimal.TryParse(e.Value?.ToString(), out var c) && c >= 0 ? c : 0)" /></td>
+                    <td><input type="number" min="0" step="0.01" aria-label="Coins, in dollars" value="@_count.Coins" @oninput="@(e => _count.Coins = decimal.TryParse(e.Value?.ToString(), out var c) && c >= 0 ? c : 0)" /></td>
                     <td class="num">@_count.Coins.ToString("C")</td>
                 </tr>
                 <tr><td><b>Total</b></td><td></td><td class="num"><b>@_count.Total.ToString("C")</b></td></tr>
             </tbody>
         </table>
-        <button class="btn-primary" style="margin-top:10px" @onclick="SaveCount">Save @(_count.IsClose ? "closing" : "opening") count</button>
+        <button class="btn-primary" style="margin-top:10px" @onclick="SaveCount">Save closing count</button>
         @if (_saved != null) { <span class="panel-sub">@_saved</span> }
     </section>
 }
@@ -83,15 +81,10 @@
     private DateOnly _day = Today;
     private SalesReportService.Summary _summary = new();
     private SalesReportService.DrawerDay _drawer = new(null, null, 0);
-    private DrawerCount _count = new();
+    private DrawerCount _count = new() { IsClose = true };
     private string? _saved;
 
-    protected override void OnInitialized()
-    {
-        Load();
-        // After noon, the count being done is most likely the closing one.
-        _count.IsClose = DateTime.Now.Hour >= 12 && _drawer.Open != null;
-    }
+    protected override void OnInitialized() => Load();
 
     private void Load()
     {
@@ -112,12 +105,12 @@
         _count.CountedAt = DateTime.Now;
         _count.WorkerName = CurrentWorker.Current?.Name;
         Reports.SaveDrawerCount(_count);
-        _saved = $"{(_count.IsClose ? "Closing" : "Opening")} count of {_count.Total:C} saved at {DateTime.Now:h:mm tt}.";
+        _saved = $"Closing count of {_count.Total:C} saved at {DateTime.Now:h:mm tt}.";
         _count = new DrawerCount { IsClose = true };
         Load();
     }
 
-    private static string CountInfo(DrawerCount? c) => c == null ? "" : $"({c.CountedAt:h:mm tt}{(c.WorkerName != null ? ", " + c.WorkerName : "")})";
+    private static string CountInfo(DrawerCount? c, string when = "h:mm tt") => c == null ? "" : $"({c.CountedAt.ToString(when)}{(c.WorkerName != null ? ", " + c.WorkerName : "")})";
 
     private RenderFragment Bill(string label, Func<int> get, Action<int> set, int value) => __builder =>
     {

@@ -33,7 +33,8 @@ public class SalesReportTests
                     S(13, single, 1, 4m, null, 0m),               // before payments were saved
                     S(14, trade, 1, 50m, "Cash", 55m, voided: true),
                     S(33, single, 1, 99m, "Cash", 99m));          // the next day: not in this report
-                db.DrawerCounts.Add(new DrawerCount { CountedAt = day.AddHours(8), Twenties = 5 });                         // $100 float
+                db.DrawerCounts.Add(new DrawerCount { CountedAt = day.AddHours(-6), IsClose = true, Twenties = 5 });        // yesterday's close: today's $100 opening
+                db.DrawerCounts.Add(new DrawerCount { CountedAt = day.AddHours(8), Twenties = 9 });                         // an old-style opening count: ignored
                 db.DrawerCounts.Add(new DrawerCount { CountedAt = day.AddHours(18), IsClose = true, Twenties = 5, Tens = 1, Fives = 1, Coins = 0.5m }); // $115.50
                 db.SaveChanges();
             }
@@ -56,6 +57,10 @@ public class SalesReportTests
                 var drawer = reports.GetDrawerDay(DateOnly.FromDateTime(day));
                 Assert.Equal(116m, drawer.Expected);      // $100 float + $16 cash sales
                 Assert.Equal(-0.5m, drawer.OverShort);    // counted $115.50
+
+                var next = reports.GetDrawerDay(DateOnly.FromDateTime(day.AddDays(1)));
+                Assert.Equal(115.50m, next.Open?.Total);  // tonight's close opens tomorrow
+                Assert.Null(next.Close);
             }
         }
         finally
