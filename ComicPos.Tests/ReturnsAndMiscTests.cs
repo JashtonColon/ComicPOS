@@ -227,6 +227,48 @@ public class ReturnsAndMiscTests : IDisposable
     }
 
     [Fact]
+    public void RestorePutsABackupBackWhileRunningAndKeepsTheStateBeforeIt()
+    {
+        var checkout = Checkout();
+        var backups = new BackupService(_db);
+        var sale = Sell(checkout, null, "Cash", 0m, "111");
+        var name = Path.GetFileName(backups.BackupNow());
+
+        checkout.VoidSale(sale.Id);
+        Assert.Throws<InvalidOperationException>(() => backups.Restore("..\\comic_pos.db"));
+        Assert.Throws<InvalidOperationException>(() => backups.Restore("not-there.db"));
+
+        var before = backups.Restore(name);
+        Assert.False(_db.Sales.Single().IsVoided);
+        Assert.Equal(4, Stock("111"));
+        Assert.Contains("before_restore", before);
+        Assert.Contains(backups.ListBackups(), b => b.Name == Path.GetFileName(before));
+    }
+
+    [Fact]
+    public void EachBackupIsAlsoCopiedAndACopyThatFailsDoesntFailTheBackup()
+    {
+        var settings = new StoreSettingsService();
+        var copies = Path.Combine(_dir, "second copy");
+        var store = settings.Load();
+        store.BackupCopyFolder = copies;
+        settings.Save(store);
+        var backups = new BackupService(_db);
+
+        var path = backups.BackupNow();
+        Assert.Null(backups.CopyProblem);
+        Assert.True(File.Exists(Path.Combine(copies, Path.GetFileName(path))));
+
+        var blocker = Path.Combine(_dir, "a file, not a folder");
+        File.WriteAllText(blocker, "");
+        store.BackupCopyFolder = blocker;
+        settings.Save(store);
+        var second = backups.BackupNow();                 // doesn't throw
+        Assert.True(File.Exists(second));
+        Assert.NotNull(backups.CopyProblem);
+    }
+
+    [Fact]
     public void FiveWrongPinsMakeTheWorkerWaitEvenWithTheRightOne()
     {
         var workers = new WorkerService(_db);
