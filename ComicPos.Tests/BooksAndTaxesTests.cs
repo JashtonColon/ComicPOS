@@ -110,4 +110,33 @@ public class BooksAndTaxesTests : IDisposable
         Assert.Equal("\"'=SUM(A1,A2)\"", BookkeepingService.Csv("=SUM(A1,A2)"));
         Assert.Equal("\"BATMAN, VOL 2\"", BookkeepingService.Csv("BATMAN, VOL 2"));
     }
+
+    // --- 3. Profit ---
+
+    private SalesReportService.Summary Today()
+    {
+        var settings = new StoreSettingsService();
+        settings.Save(_store);
+        return new SalesReportService(_db, settings).Summarize(DateTime.Today, DateTime.Today.AddDays(1));
+    }
+
+    [Fact]
+    public void ProfitIsRevenueMinusCostAndReturnsTakeTheirCostBack()
+    {
+        var sale = Sell("LUN", "LUN", "PRH");
+        var s = Today();
+        Assert.Equal(18m, s.Revenue);
+        Assert.Equal(9.25m, s.Cost);              // 2 x $2 estimated + $5.25 typed in
+        Assert.Equal(8.75m, s.Profit);
+        Assert.Equal(48.6m, s.MarginPercent);
+        var dc = s.ByPublisher.Single(r => r.Label == "DC");
+        Assert.Equal((8m, 4m), (dc.Revenue, dc.Profit));
+
+        var prh = sale.Lines.Single(l => l.Cover!.Barcode == "PRH");
+        Checkout().ReturnItems(sale.Id, new Dictionary<int, int> { [prh.Id] = 1 }, "Card", 0);
+        s = Today();
+        Assert.Equal(8m, s.Revenue);
+        Assert.Equal(4m, s.Cost);
+        Assert.Equal(4m, s.Profit);
+    }
 }

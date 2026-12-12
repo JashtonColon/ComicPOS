@@ -8,6 +8,12 @@
     <div class="stat-card"><div class="stat-label">Items</div><div class="stat-value">@S.Items</div>
         <div class="panel-sub" style="margin:0">@S.Singles single issues · @S.Trades trades@(S.Figures > 0 ? $" · {S.Figures} figures" : "")@(S.Other > 0 ? $" · {S.Other} other" : "")</div></div>
     <div class="stat-card"><div class="stat-label">Avg sale</div><div class="stat-value">@((S.Sales == 0 ? 0 : S.Revenue / S.Sales).ToString("C"))</div></div>
+    @if (ShowProfit)
+    {
+        <div class="stat-card" title="Revenue minus what the items cost you. Costs left blank are estimated from the distributor discounts in Settings.">
+            <div class="stat-label">Gross profit</div><div class="stat-value">@S.Profit.ToString("C")</div>
+            <div class="panel-sub" style="margin:0">@S.MarginPercent% margin · cost of goods @S.Cost.ToString("C")</div></div>
+    }
 </div>
 
 <div class="panel-row">
@@ -36,7 +42,7 @@
     {
         <section class="panel">
             <h2>By @PeriodName</h2>
-            @Table(S.ByPeriod, PeriodName)
+            @Table(S.ByPeriod, PeriodName, ShowProfit)
         </section>
     }
 </div>
@@ -44,11 +50,11 @@
 <div class="panel-row" style="margin-top:16px">
     <section class="panel">
         <h2>By publisher</h2>
-        @Table(S.ByPublisher, "Publisher")
+        @Table(S.ByPublisher, "Publisher", ShowProfit)
     </section>
     <section class="panel">
         <h2>Top series <span class="panel-sub">by revenue</span></h2>
-        @Table(S.TopSeries, "Series")
+        @Table(S.TopSeries, "Series", ShowProfit)
     </section>
 </div>
 
@@ -56,19 +62,21 @@
     [Parameter, EditorRequired] public SalesReportService.Summary S { get; set; } = null!;
     [Parameter] public bool ShowPeriods { get; set; }
     [Parameter] public string PeriodName { get; set; } = "day";
+    // Profit and cost: managers only (Sales Reports passes it), never End of Day.
+    [Parameter] public bool ShowProfit { get; set; }
 
-    private static RenderFragment Table(List<SalesReportService.Row> rows, string first) => __builder =>
+    private static RenderFragment Table(List<SalesReportService.Row> rows, string first, bool profit) => __builder =>
     {
         <table class="pos-table">
-            <thead><tr><th>@(char.ToUpperInvariant(first[0]) + first[1..])</th><th class="num">Sales</th><th class="num">Items</th><th class="num">Revenue</th></tr></thead>
+            <thead><tr><th>@(char.ToUpperInvariant(first[0]) + first[1..])</th><th class="num">Sales</th><th class="num">Items</th><th class="num">Revenue</th>@if (profit) {<th class="num">Profit</th>}</tr></thead>
             <tbody>
                 @foreach (var r in rows)
                 {
-                    <tr><td>@r.Label</td><td class="num">@r.Sales</td><td class="num">@r.Items</td><td class="num">@r.Revenue.ToString("C")</td></tr>
+                    <tr><td>@r.Label</td><td class="num">@r.Sales</td><td class="num">@r.Items</td><td class="num">@r.Revenue.ToString("C")</td>@if (profit) {<td class="num">@r.Profit.ToString("C")</td>}</tr>
                 }
                 @if (rows.Count == 0)
                 {
-                    <tr><td colspan="4" class="pos-table-empty">No sales.</td></tr>
+                    <tr><td colspan="@(profit ? 5 : 4)" class="pos-table-empty">No sales.</td></tr>
                 }
             </tbody>
         </table>

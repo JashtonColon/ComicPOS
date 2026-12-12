@@ -2,7 +2,9 @@
 @using ComicPos.Data
 @inject SalesReportService Reports
 @inject IJSRuntime JS
+@inject ComicPos.Web.Services.CurrentWorkerContext CurrentWorker
 @rendermode InteractiveServer
+@implements IDisposable
 
 @* Sales for any range (2026-12-04): totals, money in, and the same sales
    broken down by day/week/month, by publisher and by series. *@
@@ -35,7 +37,7 @@
 
 <div class="report-print-root">
     <h2 class="print-only">Sales @_from.ToString("MMM d, yyyy") - @_to.ToString("MMM d, yyyy")</h2>
-    <SalesSummaryView S="_summary" ShowPeriods="true" PeriodName="@_grouping.ToString().ToLowerInvariant()" />
+    <SalesSummaryView S="_summary" ShowPeriods="true" ShowProfit="@(CurrentWorker.Current?.IsManager == true)" PeriodName="@_grouping.ToString().ToLowerInvariant()" />
 </div>
 
 @code {
@@ -45,7 +47,16 @@
     private SalesReportService.Grouping _grouping;
     private SalesReportService.Summary _summary = new();
 
-    protected override void OnInitialized() => Pick("This month");
+    protected override void OnInitialized()
+    {
+        Pick("This month");
+        // Profit shows for managers only: redraw when someone else logs in, so a clerk taking over doesn't see it.
+        CurrentWorker.Changed += OnWorkerChanged;
+    }
+
+    private void OnWorkerChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => CurrentWorker.Changed -= OnWorkerChanged;
 
     private async Task ExportCsv() =>
         await JS.InvokeVoidAsync("comicPosDownload", $"sales-{_from:yyyy-MM-dd}-to-{_to:yyyy-MM-dd}.csv", Reports.DailyCsv(_from, _to));

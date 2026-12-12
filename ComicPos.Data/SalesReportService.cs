@@ -1,4 +1,6 @@
+using ComicPos.Core;
 using ComicPos.Core.Models;
+using ComicPos.Core.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace ComicPos.Data;
@@ -10,17 +12,32 @@ namespace ComicPos.Data;
 public class SalesReportService
 {
     private readonly ComicDbContext _db;
-    public SalesReportService(ComicDbContext db) => _db = db;
+    private readonly IStoreSettingsService? _settings;
+
+    // No settings (older tests): costs are estimated at the default discounts.
+    public SalesReportService(ComicDbContext db, IStoreSettingsService? settings = null)
+    {
+        _db = db;
+        _settings = settings;
+    }
 
     public enum Grouping { Day, Week, Month }
 
-    public record Row(string Label, int Sales, int Items, decimal Revenue);
+    // Cost = what the items sold cost the store (CostMath); Profit = Revenue - Cost.
+    public record Row(string Label, int Sales, int Items, decimal Revenue, decimal Cost = 0)
+    {
+        public decimal Profit => Revenue - Cost;
+    }
 
     public class Summary
     {
         public int Sales, Items, Singles, Trades, Figures, Other, Voided, Returns;
         public decimal Revenue, Tax, StoreCredit, Cash, Card, NotRecorded, VoidedRevenue, Refunded;
         public decimal Collected => Cash + Card + NotRecorded;  // money taken in, store credit excluded
+        // Cost of goods sold (2026-12-12): returns take theirs back out.
+        public decimal Cost;
+        public decimal Profit => Revenue - Cost;
+        public decimal MarginPercent => Revenue == 0 ? 0 : Math.Round(Profit / Revenue * 100, 1);
         public List<Row> ByPeriod = new(), ByPublisher = new(), TopSeries = new();
     }
 
@@ -70,6 +87,9 @@ public class SalesReportService
         r.Other = lines.Where(l => l.Cover == null && l.Figure == null).Sum(l => l.Quantity);
         r.Trades = r.Items - r.Singles - r.Figures - r.Other;
         r.Revenue = lines.Sum(LineTotal);
+        var store = _settings?.Load() ?? new StoreSettings();
+        decimal Cost(SaleLine l) => CostMath.LineCost(l, store);
+        r.Cost = lines.Sum(Cost);
         foreach (var s in kept)
         {
             var due = s.Lines.Sum(LineTotal) + (s.Tax ?? 0) - s.StoreCreditUsed;
@@ -89,19 +109,19 @@ public class SalesReportService
                     Grouping.Month => g.Key.ToString("MMMM yyyy"),
                     Grouping.Week => $"Week of {g.Key:MMM d, yyyy}",
                     _ => g.Key.ToString("ddd MMM d, yyyy")
-                }, g.Count(s => s.Lines.Count > 0), g.Sum(s => s.Lines.Sum(l => l.Quantity)), g.Sum(s => s.Lines.Sum(LineTotal))))
+                }, g.Count(s => s.Lines.Count > 0), g.Sum(s => s.Lines.Sum(l => l.Quantity)), g.Sum(s => s.Lines.Sum(LineTotal)), g.Sum(s => s.Lines.Sum(Cost))))
             .ToList();
         // A figure counts under its brand and its own name.
-        r.ByPublisher = Rows(lines, l => l.Cover != null ? DistributorArchive.PublisherFolderName(l.Cover.Issue.Publisher)
+        r.ByPublisher = Rows(lines, Cost, l => l.Cover != null ? DistributorArchive.PublisherFolderName(l.Cover.Issue.Publisher)
             : l.Figure != null ? l.Figure.Brand ?? "Figures" : "Other items");
-        r.TopSeries = Rows(lines, l => l.Cover?.Issue.Series.Name ?? l.Figure?.Name ?? l.Description ?? "").Take(15).ToList();
+        r.TopSeries = Rows(lines, Cost, l => l.Cover?.Issue.Series.Name ?? l.Figure?.Name ?? l.Description ?? "").Take(15).ToList();
         return r;
     }
 
     // Biggest revenue first. Sales counts the receipts a group appears on.
-    private static List<Row> Rows(List<SaleLine> lines, Func<SaleLine, string> key) =>
+    private static List<Row> Rows(List<SaleLine> lines, Func<SaleLine, decimal> cost, Func<SaleLine, string> key) =>
         lines.GroupBy(key, StringComparer.OrdinalIgnoreCase)
-            .Select(g => new Row(g.Key, g.Select(l => l.SaleId).Distinct().Count(), g.Sum(l => l.Quantity), g.Sum(LineTotal)))
+            .Select(g => new Row(g.Key, g.Select(l => l.SaleId).Distinct().Count(), g.Sum(l => l.Quantity), g.Sum(LineTotal), g.Sum(cost)))
             .OrderByDescending(x => x.Revenue)
             .ToList();
 
