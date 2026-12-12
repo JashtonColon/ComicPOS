@@ -24,8 +24,8 @@
     <nav class="pos-sidebar" aria-label="Main">
         <div class="pos-brand"><span class="pos-brand-mark">CP</span>Comic<span>POS</span></div>
 
-        @* Groups fold shut by their heading (2026-12-12); which ones are shut is
-           remembered in the browser (localStorage "cp-nav-shut"). *@
+        @* Groups no longer fold (2026-12-12): with most pages moved into Settings'
+           tabs the sidebar is short enough to show everything. *@
         @NavGroup("Store", @<text>
             @NavItem("", "dashboard", "Dashboard")
             @NavItem("checkout", "cart", "Checkout")
@@ -104,24 +104,13 @@
     private string WorkerInitials => WorkerName == "Not set" ? "?"
         : string.Concat(WorkerName.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(w => char.ToUpperInvariant(w[0])));
 
-    private HashSet<string> _shutGroups = new();
-
     private RenderFragment NavGroup(string name, RenderFragment items) => __builder =>
     {
-        var shut = _shutGroups.Contains(name);
         <div class="pos-nav-group">
-            <button type="button" class="pos-nav-heading" aria-expanded="@(!shut)" @onclick="@(() => ToggleGroup(name))">
-                @name<Icon Name="chevron-down" Class="@(shut ? "pos-nav-chev shut" : "pos-nav-chev")" />
-            </button>
-            @if (!shut) { @items }
+            <div class="pos-nav-heading">@name</div>
+            @items
         </div>
     };
-
-    private async Task ToggleGroup(string name)
-    {
-        if (!_shutGroups.Remove(name)) _shutGroups.Add(name);
-        try { await JS.InvokeVoidAsync("localStorage.setItem", "cp-nav-shut", string.Join(",", _shutGroups)); } catch { }
-    }
 
     private RenderFragment NavItem(string href, string icon, string label, string extra = "") => __builder =>
     {
@@ -220,12 +209,6 @@
             _activitySelfRef = DotNetObjectReference.Create(this);
             try { await JS.InvokeVoidAsync("comicPosActivityWatch.start", _activitySelfRef); }
             catch { /* best effort - worst case the register just never auto-locks */ }
-            try
-            {
-                var shut = await JS.InvokeAsync<string?>("localStorage.getItem", "cp-nav-shut");
-                if (!string.IsNullOrEmpty(shut)) { _shutGroups = shut.Split(',').ToHashSet(); StateHasChanged(); }
-            }
-            catch { }
         }
     }
 
