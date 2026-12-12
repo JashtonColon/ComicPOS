@@ -1,4 +1,39 @@
 ## What's new
+- **Holds page** (side menu): every open hold, grouped by customer, with
+  where each one stands - in the store, spoken for, on order, or the date it
+  comes out. **Mark ordered**, take a **deposit** (kept as their store
+  credit), and click a note to read and edit it in a big box.
+- **Easier "Hold a book":** typing `batman` shows the current Batman first.
+  Something not in the catalog (a statue, a trade)? Hold it as typed.
+- **Holds speak up:** Checkout lists the customer's holds and their notes,
+  and adding stock in **Inventory** to a held cover says whose it is.
+- **Pull boxes:** **Customers → Pull boxes** shows who hasn't picked up their
+  books, how many, what they're worth and how long they've waited.
+- **Pulls turn themselves off** when a series has gone quiet (nothing coming
+  and no issue for 6 months, longer for series known for long breaks), and
+  back on when it returns. They're listed on the customer's page with
+  **Turn back on**, which keeps that pull on through breaks.
+- **FOC Report says what to order:** per cover, pulls and holds plus shelf
+  copies based on how the series sells, and what's left on the shelf.
+- **Selling:** sell gift cards / store credit, a loyalty reward (store credit
+  for every $X spent), card payments on a Square Terminal, and opening the
+  cash drawer through the receipt printer. Set them up in **Settings →
+  Selling**.
+- **Managers:** Settings, Void and changing store credit by hand now need a
+  manager. Everyone who already had a login is a manager; click **Manager ✓**
+  next to a worker in **Settings → Workers** to make them staff. The **Audit Log** shows who voided, returned or
+  changed what.
+- **Accounting CSV:** **Sales Reports → Export CSV**, one row per day.
+- **Shorter side menu:** two groups, Store and Catalog; click a heading to
+  fold it. FOC Report, Distributors, Import and the Audit Log are tabs at the
+  top of **Settings**, and Dark/Light is in **Settings → Look**.
+- **Removed:** email (the FOC email and the email settings) and the "With
+  pictures only" filter.
+- **Faster popups**, themed tick boxes, and Dynamite's "DF" cover listings no
+  longer show up as their own series (**Repair Catalog Data** removes ones
+  already imported).
+
+From v1.0.17:
 - **Dashboard arrows only when they do something:** on the "Out this week"
   and "Coming up" rows, the back arrow is hidden at the start of the row and
   the more arrow at the end.
