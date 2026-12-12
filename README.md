@@ -130,3 +130,6 @@ Everything lives locally in `%LOCALAPPDATA%\ComicPos\` on this computer:
 the database, email/store settings, and backups. None of it is committed to
 this code repository (`comic_pos.db` is in `.gitignore`), so it's safe to
 share or back up this project's code without exposing store data.
+
+Wiping it to start over? See [docs/starting-fresh.md](docs/starting-fresh.md)
+for what to delete and what to keep.
