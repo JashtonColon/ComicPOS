@@ -1,4 +1,26 @@
 ## What's new
+- **Books & Taxes** (side menu, managers only) - for year-end and your
+  accountant:
+  - **What your stock is worth**, at cost and at cover price, by publisher.
+    Export it after closing on Dec 31.
+  - **Store credit owed:** what customers can still spend, as of any date.
+  - **Write-offs:** every copy written off as damaged, stolen or lost.
+  - **Accountant's export:** one journal entry per day for QuickBooks or
+    Wave (sales, tax, cost of goods, store credit, write-offs).
+- **What things cost:** a **Cost** box on **Inventory** and **Figures**. Left
+  blank, cost is cover price minus your distributor discount - set your real
+  Lunar / PRH / other discounts in **Settings**. Each sale keeps the cost it
+  had that day.
+- **Profit on Sales Reports:** gross profit and margin, for managers only.
+- **Tax-exempt customers:** tick **Tax exempt** on a customer (certificate #
+  required). Their sales are charged no tax, the receipt says so, and
+  reports show exempt sales on their own line. (The old WinForms app still
+  charges them tax.)
+- **Write off** a damaged, stolen or lost copy from **Inventory** or
+  **Figures**: it comes out of stock with a reason.
+- **Side menu groups no longer fold:** everything fits, so it all shows.
+
+From v1.0.18:
 - **Holds page** (side menu): every open hold, grouped by customer, with
   where each one stands - in the store, spoken for, on order, or the date it
   comes out. **Mark ordered**, take a **deposit** (kept as their store
@@ -24,8 +46,7 @@
   next to a worker in **Settings → Workers** to make them staff. The **Audit Log** shows who voided, returned or
   changed what.
 - **Accounting CSV:** **Sales Reports → Export CSV**, one row per day.
-- **Shorter side menu:** two groups, Store and Catalog; click a heading to
-  fold it. FOC Report, Distributors, Import and the Audit Log are tabs at the
+- **Shorter side menu:** two groups, Store and Catalog. FOC Report, Distributors, Import and the Audit Log are tabs at the
   top of **Settings**, and Dark/Light is in **Settings → Look**.
 - **Removed:** email (the FOC email and the email settings) and the "With
   pictures only" filter.
