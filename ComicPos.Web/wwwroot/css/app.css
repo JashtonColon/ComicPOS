@@ -284,7 +284,13 @@ button:disabled:hover {
     letter-spacing: 0.08em;
     color: var(--sidebar-muted);
     padding: 8px 10px 4px;
+    /* a button (folds its group) that still looks like a label */
+    display: flex; align-items: center; width: 100%;
+    background: none; border: none; cursor: pointer; text-align: left; font-family: inherit;
 }
+.pos-nav-heading:hover { color: var(--sidebar-text-active); }
+.pos-nav-chev { width: 14px; height: 14px; margin-left: auto; transition: transform var(--ease); }
+.pos-nav-chev.shut { transform: rotate(-90deg); }
 
 .pos-nav-item {
     padding: 7px 10px;
@@ -395,43 +401,11 @@ button:disabled:hover {
     color: var(--sidebar-text-active);
 }
 
-/* Dark / Light / System switch (site.js comicPosTheme; state is on <html>). */
-.theme-switch {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 2px;
-    padding: 3px;
-    border-radius: 10px;
-    background: var(--surface-sunken);
-    border: 1px solid var(--sidebar-border);
-    margin: 0 0 8px;
-}
-
-.theme-switch button {
-    border: none;
-    background: transparent;
-    color: var(--sidebar-muted);
-    border-radius: 7px;
-    padding: 5px 0;
-    font-size: 12px;
-    font-weight: 600;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
-    min-height: 30px;
-    transition: background var(--ease), color var(--ease);
-}
-
-.theme-switch button svg { width: 14px; height: 14px; }
-.theme-switch button:hover { color: var(--sidebar-text-active); }
-
-html[data-theme-pref="dark"] .theme-switch [data-theme-opt="dark"],
-html[data-theme-pref="light"] .theme-switch [data-theme-opt="light"],
-html[data-theme-pref="system"] .theme-switch [data-theme-opt="system"] {
-    background: var(--panel-bg);
-    color: var(--sidebar-text-active);
-    box-shadow: var(--shadow-sm);
+/* Dark / Light / System choice in Settings (site.js comicPosTheme; state is on <html>). */
+html[data-theme-pref="dark"] .theme-pick [data-theme-opt="dark"],
+html[data-theme-pref="light"] .theme-pick [data-theme-opt="light"],
+html[data-theme-pref="system"] .theme-pick [data-theme-opt="system"] {
+    background: var(--panel-bg); color: var(--text-strong); box-shadow: var(--shadow-sm);
 }
 
 /* Mobile top bar (hidden on desktop). */

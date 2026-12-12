@@ -14,6 +14,7 @@
 
 <div class="page-header">
     <h1>Settings</h1>
+    <SettingsTabs />
 </div>
 
 @if (_error != null)
@@ -26,6 +27,17 @@
 }
 
 <div class="panel">
+    <p class="list-row-title" style="margin-bottom:10px">Look</p>
+    @* Moved from the sidebar 2026-12-12. Saved in this browser only, right away. *@
+    <div class="segmented theme-pick" role="group" aria-label="Theme">
+        <button type="button" data-theme-opt="dark" onclick="comicPosTheme.set('dark')"><Icon Name="moon" />Dark</button>
+        <button type="button" data-theme-opt="light" onclick="comicPosTheme.set('light')"><Icon Name="sun" />Light</button>
+        <button type="button" data-theme-opt="system" onclick="comicPosTheme.set('system')" title="Follow the computer's setting"><Icon Name="monitor" />Auto</button>
+    </div>
+    <p class="help-text">Changes right away, for this computer only.</p>
+</div>
+
+<div class="panel" style="margin-top:16px">
     <p class="list-row-title" style="margin-bottom:10px">Store</p>
     <div class="form-row">
         <label>Store Name:</label>
