@@ -73,6 +73,10 @@ else if (_screen == Screen.Detail && _selectedCustomer != null)
     <p class="help-text">Phone: @(_selectedCustomer.Phone ?? "(none)")</p>
     <p class="help-text">Store Credit: @_storeCreditBalance.ToString("C")</p>
     <p class="help-text">Discount: @(_selectedCustomer.DiscountPercent > 0 ? $"{_selectedCustomer.DiscountPercent:0.##}% off every checkout" : "(none)")</p>
+    @if (_selectedCustomer.TaxExempt)
+    {
+        <p class="help-text">Tax exempt: certificate @_selectedCustomer.TaxExemptCertificate</p>
+    }
 
     <div class="btn-row">
         <button class="btn-ghost btn-sm" @onclick="ShowEdit">Edit</button>
@@ -237,6 +241,18 @@ else if (_screen == Screen.Edit && _selectedCustomer != null)
         <input type="text" style="width:70px" value="@_editDiscount" @oninput="e => _editDiscount = e.Value?.ToString() ?? string.Empty" />
         <span class="help-text">taken off everything they buy at checkout</span>
     </div>
+    <div class="form-row">
+        <label><input type="checkbox" checked="@_editTaxExempt" @onchange="e => _editTaxExempt = e.Value is true" /> Tax exempt</label>
+        <span class="help-text">a reseller or nonprofit: no sales tax at checkout</span>
+    </div>
+    @if (_editTaxExempt)
+    {
+        <div class="form-row">
+            <label>Resale / exemption certificate #:*</label>
+            <input type="text" value="@_editCertificate" @oninput="e => _editCertificate = e.Value?.ToString() ?? string.Empty" />
+            <span class="help-text">keep a copy of the certificate: the state asks for it on untaxed sales</span>
+        </div>
+    }
     @if (_editError != null)
     {
         <p class="error-text">@_editError</p>
@@ -429,6 +445,8 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
     private string _editEmail = "";
     private string _editPhone = "";
     private string _editDiscount = "";
+    private bool _editTaxExempt;
+    private string _editCertificate = "";
     private string? _editError;
 
     private List<SaleLine> _customerHistory = new();
@@ -660,6 +678,8 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
         _editEmail = _selectedCustomer.Email ?? "";
         _editPhone = _selectedCustomer.Phone ?? "";
         _editDiscount = _selectedCustomer.DiscountPercent > 0 ? _selectedCustomer.DiscountPercent.ToString("0.##") : "";
+        _editTaxExempt = _selectedCustomer.TaxExempt;
+        _editCertificate = _selectedCustomer.TaxExemptCertificate ?? "";
         _editError = null;
     }
 
@@ -677,7 +697,18 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
             _editError = "Discount must be a number from 0 to 100.";
             return;
         }
+        if (_editTaxExempt && string.IsNullOrWhiteSpace(_editCertificate))
+        {
+            _editError = "Tax exempt needs the certificate number.";
+            return;
+        }
 
+        // Who changed tax status is worth a record: it decides whether tax is charged.
+        if (_editTaxExempt != _selectedCustomer.TaxExempt)
+            Audit.Write(CurrentWorker.Current?.Name, _editTaxExempt ? "Customer made tax exempt" : "Customer no longer tax exempt",
+                $"{_selectedCustomer.Name}{(_editTaxExempt ? $", certificate {_editCertificate.Trim()}" : "")}");
+        _selectedCustomer.TaxExempt = _editTaxExempt;
+        _selectedCustomer.TaxExemptCertificate = _editTaxExempt ? _editCertificate.Trim() : null;
         _selectedCustomer.Name = _editName;
         _selectedCustomer.DiscountPercent = discount;
         _selectedCustomer.Email = string.IsNullOrWhiteSpace(_editEmail) ? null : _editEmail;

@@ -51,6 +51,9 @@ namespace ComicPos.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<decimal?>("Cost")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("CoverArtist")
                         .HasColumnType("TEXT");
 
@@ -127,6 +130,12 @@ namespace ComicPos.Data.Migrations
                     b.Property<string>("Phone")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("TaxExempt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("TaxExemptCertificate")
+                        .HasColumnType("TEXT");
+
                     b.HasKey("Id");
 
                     b.ToTable("Customers");
@@ -195,6 +204,9 @@ namespace ComicPos.Data.Migrations
                     b.Property<string>("Brand")
                         .HasColumnType("TEXT");
 
+                    b.Property<decimal?>("Cost")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("ImagePath")
                         .HasColumnType("TEXT");
 
@@ -226,6 +238,50 @@ namespace ComicPos.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("Figures");
+                });
+
+            modelBuilder.Entity("ComicPos.Core.Models.InventoryWriteOff", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("CostEach")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("CoverId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("FigureId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Worker")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CoverId");
+
+                    b.HasIndex("FigureId");
+
+                    b.ToTable("InventoryWriteOffs");
                 });
 
             modelBuilder.Entity("ComicPos.Core.Models.Issue", b =>
@@ -414,6 +470,9 @@ namespace ComicPos.Data.Migrations
                     b.Property<decimal?>("Tax")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("TaxExempt")
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CustomerId");
@@ -426,6 +485,9 @@ namespace ComicPos.Data.Migrations
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
+
+                    b.Property<decimal?>("CostEach")
+                        .HasColumnType("TEXT");
 
                     b.Property<int?>("CoverId")
                         .HasColumnType("INTEGER");
@@ -628,6 +690,23 @@ namespace ComicPos.Data.Migrations
                     b.Navigation("Issue");
 
                     b.Navigation("SourceFile");
+                });
+
+            modelBuilder.Entity("ComicPos.Core.Models.InventoryWriteOff", b =>
+                {
+                    b.HasOne("ComicPos.Core.Models.Cover", "Cover")
+                        .WithMany()
+                        .HasForeignKey("CoverId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ComicPos.Core.Models.Figure", "Figure")
+                        .WithMany()
+                        .HasForeignKey("FigureId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Cover");
+
+                    b.Navigation("Figure");
                 });
 
             modelBuilder.Entity("ComicPos.Core.Models.Issue", b =>

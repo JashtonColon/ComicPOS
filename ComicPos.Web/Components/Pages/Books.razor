@@ -1,0 +1,190 @@
+@page "/books"
+@using ComicPos.Data
+@inject BookkeepingService Bookkeeping
+@inject IJSRuntime JS
+@rendermode InteractiveServer
+
+@* Books & Taxes (2026-12-12): the numbers the owner and the accountant need
+   that aren't about a single day's sales. Managers only (MainLayout). *@
+
+<PageTitle>Books &amp; Taxes - Comic POS</PageTitle>
+
+<div class="page-header no-print">
+    <div>
+        <h1>Books &amp; Taxes</h1>
+        <p class="page-subtitle">For your accountant. Costs left blank are estimated from the distributor discounts in Settings.</p>
+    </div>
+</div>
+
+<section class="panel" style="margin-bottom:16px">
+    <h2>Accountant's export <span class="panel-sub">one journal entry per day, ready to import into QuickBooks or Wave</span></h2>
+    <p class="help-text">Each day: money in (cash, card), sales, sales tax owed, cost of what sold, write-offs and store credit, with debits equal to credits. Your accountant matches the account names to theirs once.</p>
+    <div class="toolbar no-print" style="flex-wrap:wrap">
+        <div class="segmented" role="group" aria-label="Export range">
+            @foreach (var p in new[] { "Last month", "This month", "This year", "Last year" })
+            {
+                <button type="button" class="@(_exportPreset == p ? "active" : "")" @onclick="@(() => PickExport(p))">@p</button>
+            }
+        </div>
+        <input type="date" value="@_exportFrom.ToString("yyyy-MM-dd")" @onchange="@(e => SetExport(e, true))" aria-label="Export from" />
+        <span>to</span>
+        <input type="date" value="@_exportTo.ToString("yyyy-MM-dd")" @onchange="@(e => SetExport(e, false))" aria-label="Export to" />
+        <button class="btn-primary" @onclick="ExportJournal">Export journal CSV</button>
+    </div>
+</section>
+
+<section class="panel">
+    <h2>Inventory value <span class="panel-sub">what the stock on hand cost you, as of @_value.At.ToString("MMM d, yyyy h:mm tt")</span></h2>
+    <p class="help-text">Your tax return needs this as of the last day of the year. Export it after closing on December 31, before anything sells on January 1, and keep the file.</p>
+    <div class="stat-row">
+        <div class="stat-card"><div class="stat-label">At cost</div><div class="stat-value">@_value.Cost.ToString("C")</div></div>
+        <div class="stat-card"><div class="stat-label">At cover price</div><div class="stat-value">@_value.Retail.ToString("C")</div></div>
+        <div class="stat-card"><div class="stat-label">Copies</div><div class="stat-value">@_value.Copies.ToString("N0")</div>
+            @if (_value.EstimatedCopies > 0)
+            {
+                <div class="panel-sub" style="margin:0">@_value.EstimatedCopies.ToString("N0") with an estimated cost</div>
+            }
+        </div>
+    </div>
+    <div class="toolbar no-print">
+        <button class="btn-ghost" @onclick="LoadValue"><Icon Name="sync" />Refresh</button>
+        <button class="btn-primary" @onclick="ExportValue" title="Every item in stock with its count and cost">Export CSV</button>
+    </div>
+    <table class="pos-table">
+        <thead><tr><th>Publisher / brand</th><th class="num">Copies</th><th class="num">At cost</th><th class="num">At cover price</th></tr></thead>
+        <tbody>
+            @foreach (var r in _value.ByGroup)
+            {
+                <tr><td>@r.Label</td><td class="num">@r.Copies.ToString("N0")</td><td class="num">@r.Cost.ToString("C")</td><td class="num">@r.Retail.ToString("C")</td></tr>
+            }
+            @if (_value.Items.Count == 0)
+            {
+                <tr><td colspan="4" class="pos-table-empty">Nothing in stock.</td></tr>
+            }
+        </tbody>
+    </table>
+</section>
+
+<section class="panel" style="margin-top:16px">
+    <h2>Write-offs <span class="panel-sub">damaged, stolen or lost: written off from Inventory or Figures</span></h2>
+    <div class="toolbar no-print">
+        <div class="segmented" role="group" aria-label="Year">
+            @foreach (var y in new[] { DateTime.Today.Year, DateTime.Today.Year - 1 })
+            {
+                <button type="button" class="@(_year == y ? "active" : "")" @onclick="@(() => LoadWriteOffs(y))">@y</button>
+            }
+        </div>
+    </div>
+    <div class="stat-row">
+        <div class="stat-card"><div class="stat-label">At cost</div><div class="stat-value">@_writeOffs.Sum(w => w.CostEach * w.Quantity).ToString("C")</div></div>
+        @foreach (var g in _writeOffs.GroupBy(w => w.Reason).OrderByDescending(g => g.Sum(w => w.CostEach * w.Quantity)))
+        {
+            <div class="stat-card"><div class="stat-label">@g.Key</div><div class="stat-value">@g.Sum(w => w.CostEach * w.Quantity).ToString("C")</div>
+                <div class="panel-sub" style="margin:0">@g.Sum(w => w.Quantity) @(g.Sum(w => w.Quantity) == 1 ? "copy" : "copies")</div></div>
+        }
+    </div>
+    <table class="pos-table">
+        <thead><tr><th>Date</th><th>Item</th><th class="num">Copies</th><th class="num">At cost</th><th>Reason</th><th>By</th></tr></thead>
+        <tbody>
+            @foreach (var w in _writeOffs)
+            {
+                <tr><td>@w.At.ToString("MMM d, yyyy")</td><td>@w.Title</td><td class="num">@w.Quantity</td><td class="num">@((w.CostEach * w.Quantity).ToString("C"))</td>
+                    <td>@w.Reason@(w.Note != null ? $": {w.Note}" : "")</td><td>@w.Worker</td></tr>
+            }
+            @if (_writeOffs.Count == 0)
+            {
+                <tr><td colspan="6" class="pos-table-empty">Nothing written off in @_year.</td></tr>
+            }
+        </tbody>
+    </table>
+</section>
+
+<section class="panel" style="margin-top:16px">
+    <h2>Store credit owed <span class="panel-sub">gift cards, deposits, return credit and loyalty rewards customers can still spend</span></h2>
+    <p class="help-text">This is money you owe customers: your accountant lists it as a debt. For the year-end number, pick January 1 of the next year (the total at the end of December 31).</p>
+    <div class="toolbar no-print">
+        <label>At the start of</label>
+        <input type="date" value="@_creditBefore.ToString("yyyy-MM-dd")" @onchange="OnCreditDate" aria-label="Store credit owed at the start of" />
+    </div>
+    <div class="stat-row">
+        <div class="stat-card"><div class="stat-label">Owed</div><div class="stat-value">@_credit.Where(c => c.Balance > 0).Sum(c => c.Balance).ToString("C")</div>
+            <div class="panel-sub" style="margin:0">@_credit.Count(c => c.Balance > 0) customers</div></div>
+    </div>
+    <table class="pos-table">
+        <thead><tr><th>Customer</th><th class="num">Balance</th></tr></thead>
+        <tbody>
+            @foreach (var c in _credit)
+            {
+                <tr><td>@c.Name</td><td class="num">@c.Balance.ToString("C")</td></tr>
+            }
+            @if (_credit.Count == 0)
+            {
+                <tr><td colspan="2" class="pos-table-empty">No store credit owed.</td></tr>
+            }
+        </tbody>
+    </table>
+</section>
+
+@code {
+    private string? _exportPreset;
+    private DateOnly _exportFrom, _exportTo;
+
+    private void PickExport(string preset)
+    {
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var month = new DateOnly(today.Year, today.Month, 1);
+        (_exportFrom, _exportTo) = preset switch
+        {
+            "This month" => (month, today),
+            "This year" => (new DateOnly(today.Year, 1, 1), today),
+            "Last year" => (new DateOnly(today.Year - 1, 1, 1), new DateOnly(today.Year - 1, 12, 31)),
+            _ => (month.AddMonths(-1), month.AddDays(-1))
+        };
+        _exportPreset = preset;
+    }
+
+    private void SetExport(ChangeEventArgs e, bool isFrom)
+    {
+        if (!DateOnly.TryParse(e.Value?.ToString(), out var d)) return;
+        if (isFrom) _exportFrom = d; else _exportTo = d;
+        if (_exportTo < _exportFrom) (_exportFrom, _exportTo) = (_exportTo, _exportFrom);
+        _exportPreset = null;
+    }
+
+    private async Task ExportJournal() =>
+        await JS.InvokeVoidAsync("comicPosDownload", $"journal-{_exportFrom:yyyy-MM-dd}-to-{_exportTo:yyyy-MM-dd}.csv", Bookkeeping.JournalCsv(_exportFrom, _exportTo));
+
+    private DateTime _creditBefore = DateTime.Today.AddDays(1);
+    private List<BookkeepingService.CreditOwed> _credit = new();
+
+    private void OnCreditDate(ChangeEventArgs e)
+    {
+        if (!DateTime.TryParse(e.Value?.ToString(), out var d)) return;
+        _creditBefore = d.Date;
+        _credit = Bookkeeping.GetStoreCreditOwed(_creditBefore);
+    }
+
+    private int _year = DateTime.Today.Year;
+    private List<ComicPos.Core.Models.InventoryWriteOff> _writeOffs = new();
+
+    private void LoadWriteOffs(int year)
+    {
+        _year = year;
+        _writeOffs = Bookkeeping.GetWriteOffs(new DateTime(year, 1, 1), new DateTime(year + 1, 1, 1));
+    }
+
+    private BookkeepingService.InventoryValue _value = new();
+
+    protected override void OnInitialized()
+    {
+        PickExport("Last month");
+        LoadValue();
+        LoadWriteOffs(_year);
+        _credit = Bookkeeping.GetStoreCreditOwed(_creditBefore);
+    }
+
+    private void LoadValue() => _value = Bookkeeping.GetInventoryValue();
+
+    private async Task ExportValue() =>
+        await JS.InvokeVoidAsync("comicPosDownload", $"inventory-value-{_value.At:yyyy-MM-dd}.csv", Bookkeeping.InventoryValueCsv(_value));
+}

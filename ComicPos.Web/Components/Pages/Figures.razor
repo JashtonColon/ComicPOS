@@ -6,6 +6,7 @@
 @using ComicPos.Core.Models
 @using ComicPos.Data
 @inject FigureService FigureSvc
+@inject ComicPos.Core.Services.IStoreSettingsService StoreSettingsService
 @inject IServiceScopeFactory ScopeFactory
 @rendermode InteractiveServer
 @implements IDisposable
@@ -42,7 +43,7 @@
 else
 {
     <table class="pos-table">
-        <thead><tr><th></th><th>Name</th><th>Brand</th><th>Barcode</th><th>Price</th><th>In stock</th><th>At JBK</th></tr></thead>
+        <thead><tr><th></th><th>Name</th><th>Brand</th><th>Barcode</th><th>Price</th><th title="What the store paid. Blank = estimated from the 'other' discount in Settings.">Cost</th><th>In stock</th><th>At JBK</th><th></th></tr></thead>
         <tbody>
             @foreach (var f in _all.Take(_shown))
             {
@@ -52,8 +53,10 @@ else
                     <td>@f.Brand</td>
                     <td><code>@f.Barcode</code></td>
                     <td>@f.Price.ToString("C")</td>
+                    <td><input type="text" style="width:70px" value="@f.Cost?.ToString("0.00")" placeholder="@ComicPos.Core.CostMath.OfFigure(f, _store).ToString("0.00")" aria-label="Cost for @f.Name" @onchange="e => SaveCost(f, e.Value?.ToString())" /></td>
                     <td><input type="number" min="0" style="width:70px" value="@f.StockQuantity" aria-label="Stock for @f.Name" @onchange="e => SaveStock(f, e.Value?.ToString())" /></td>
                     <td>@(f.AvailableAtSource ? "Available" : "Not now")</td>
+                    <td><button class="btn-ghost btn-sm" title="Damaged, stolen or lost" disabled="@(f.StockQuantity <= 0)" @onclick="@(() => _writeOff = f)">Write off</button></td>
                 </tr>
             }
         </tbody>
@@ -64,7 +67,11 @@ else
     }
 }
 
+<WriteOffModal ItemName="@_writeOff?.Name" FigureId="@_writeOff?.Id" InStock="@(_writeOff?.StockQuantity ?? 0)"
+               OnClose="@(() => _writeOff = null)" OnDone="@(() => { _writeOff = null; Load(); })" />
+
 @code {
+    private Figure? _writeOff;
     private List<Figure> _all = new();
     private string _search = "";
     private int _shown = 200;
@@ -77,7 +84,28 @@ else
         if (FigureService.JbkRunning) StartPolling();
     }
 
-    private void Load() => _all = FigureSvc.Search(_search);
+    private StoreSettings _store = new();
+
+    private void Load()
+    {
+        _store = StoreSettingsService.Load();
+        _all = FigureSvc.Search(_search);
+    }
+
+    // Blank = back to the estimate.
+    private void SaveCost(Figure f, string? value)
+    {
+        _error = null;
+        var text = (value ?? "").Trim().TrimStart('$');
+        decimal? cost = null;
+        if (text.Length > 0)
+        {
+            if (!decimal.TryParse(text, out var c) || c < 0) { _error = "Cost must be a number, 0 or more."; return; }
+            cost = c;
+        }
+        try { FigureSvc.SetCost(f.Id, cost); f.Cost = cost is decimal x ? ComicPos.Core.SaleMath.Cents(x) : null; }
+        catch (Exception ex) { _error = ex.Message; }
+    }
 
     private void OnSearch(ChangeEventArgs e)
     {

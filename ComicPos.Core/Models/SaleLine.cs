@@ -24,5 +24,9 @@ public class SaleLine
 
     public int Quantity { get; set; } = 1;
     public decimal PriceEach { get; set; }
+    // What one copy cost the store, saved when sold (CheckoutService.CompleteSale),
+    // so a later cost change never rewrites last year's profit. Null = no cost
+    // was typed in then: reports estimate it (CostMath).
+    public decimal? CostEach { get; set; }
     public decimal DiscountPercent { get; set; }
 }

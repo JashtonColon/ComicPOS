@@ -12,6 +12,7 @@ public class Figure
     public string? Kind { get; set; }          // JBK's product type: "Figure", "Plush"...
     public string Barcode { get; set; } = string.Empty;
     public decimal Price { get; set; }
+    public decimal? Cost { get; set; }          // what the store paid; null = estimated (CostMath)
     public int StockQuantity { get; set; }
     public string? ImagePath { get; set; }
 

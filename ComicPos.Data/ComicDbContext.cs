@@ -19,6 +19,7 @@ public class ComicDbContext : DbContext
     public DbSet<SourceFile> SourceFiles { get; set; } = null!;
     public DbSet<Figure> Figures { get; set; } = null!;
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
+    public DbSet<InventoryWriteOff> InventoryWriteOffs => Set<InventoryWriteOff>();
 
     protected override void OnConfiguring(DbContextOptionsBuilder options)
     {
@@ -44,6 +45,9 @@ public class ComicDbContext : DbContext
         modelBuilder.Entity<SourceFile>().HasIndex(f => new { f.Distributor, f.Period, f.Sha256 }).IsUnique();
         modelBuilder.Entity<SourceFile>().HasIndex(f => f.Sha256);
         modelBuilder.Entity<Figure>().HasIndex(f => f.Barcode).IsUnique();
+        // A catalog merge may delete a cover: its write-offs stay, by their own Title.
+        modelBuilder.Entity<InventoryWriteOff>().HasOne(w => w.Cover).WithMany().HasForeignKey(w => w.CoverId).OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<InventoryWriteOff>().HasOne(w => w.Figure).WithMany().HasForeignKey(w => w.FigureId).OnDelete(DeleteBehavior.SetNull);
     }
 
     // Any saved change to the catalog invalidates CatalogCache's snapshots.

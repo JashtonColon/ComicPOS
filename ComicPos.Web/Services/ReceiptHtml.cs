@@ -62,7 +62,7 @@ public static class ReceiptHtml
 
         sb.Append("<div class=\"receipt-totals\">");
         Row(sb, "Subtotal", subtotal);
-        Row(sb, "Tax", tax);
+        Row(sb, sale.TaxExempt ? "Tax (tax-exempt sale)" : "Tax", tax);
         Row(sb, "Total", total, grand: true);
 
         if (total < 0)

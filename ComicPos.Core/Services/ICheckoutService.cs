@@ -38,6 +38,9 @@ public interface ICheckoutService
     // actually exist.
     void ApplyStoreCredit(Sale sale, decimal amount);
 
+    // The customer has a tax-exempt certificate on file: charge no sales tax.
+    bool IsTaxExempt(int? customerId);
+
 
     List<string> GetLowStockWarnings(Sale sale);
 
