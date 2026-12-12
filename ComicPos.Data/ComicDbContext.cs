@@ -18,6 +18,7 @@ public class ComicDbContext : DbContext
     public DbSet<StoreCreditTransaction> StoreCreditTransactions { get; set; } = null!;
     public DbSet<SourceFile> SourceFiles { get; set; } = null!;
     public DbSet<Figure> Figures { get; set; } = null!;
+    public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
     protected override void OnConfiguring(DbContextOptionsBuilder options)
     {

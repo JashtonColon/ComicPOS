@@ -86,6 +86,7 @@ builder.Services.AddScoped<ISalesHistoryService, SalesHistoryService>();
 builder.Services.AddScoped<ICustomerService, CustomerService>();
 builder.Services.AddScoped<IPullListService, PullListService>();
 builder.Services.AddScoped<IIssueHoldService, IssueHoldService>();
+builder.Services.AddScoped<IAuditLog, AuditLog>();
 builder.Services.AddScoped<IImportService, ImportService>();
 builder.Services.AddScoped<LocgPullImportService>();
 builder.Services.AddScoped<SalesReportService>();

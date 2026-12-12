@@ -77,6 +77,13 @@
         {
             <WorkerGateOverlay />
         }
+        else if (ManagerRoutes.Contains(CurrentRelativePath()) && CurrentWorker.Current?.IsManager != true)
+        {
+            <div class="empty-state" role="alert" style="margin-top:40px">
+                <p><b>Managers only.</b> @CurrentWorker.Current?.Name isn't a manager, so this page is closed.</p>
+                <button class="btn-primary" @onclick="@(() => _showWorkerLogin = true)">Switch worker</button>
+            </div>
+        }
         else
         {
             @* Re-keyed by a click on the page you're already on: Blazor throws the
@@ -155,6 +162,9 @@
     {
         "checkout", "receipts", "history", "sales-reports", "end-of-day", "customers", "holds", "inventory", "foc-report", "settings", "audit"
     };
+
+    // Roles (2026-12-11): these also need the worker to be a manager.
+    private static readonly HashSet<string> ManagerRoutes = new(StringComparer.OrdinalIgnoreCase) { "settings", "audit" };
 
     private bool ShowGate => GatedRoutes.Contains(CurrentRelativePath())
         && (CurrentWorker.Current == null || CurrentWorker.IsLocked);
