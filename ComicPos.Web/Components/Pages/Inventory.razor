@@ -16,6 +16,7 @@
 <div class="toolbar">
     <ClearableSearchBox Value="@_search" Placeholder="Search series name..." OnInput="OnSearchInput" />
     <button class="btn-primary" @onclick="OpenAddItem">+ Add New Item</button>
+    <button class="btn-ghost" title="Scan books as you bag them for the discount bin" @onclick="@(() => _showBin = true)">Move to bin</button>
     <label class="check-row" title="Checking in a whole shipment: after each Save Item, show who pulls that book, then open the next scan">
         <input type="checkbox" @bind="_newBooksDay" /> New books day
     </label>
@@ -156,7 +157,7 @@ else if (_level == 3)
                                 <InputFile OnChange="@(e => OnCoverImageSelected(row, e))" accept="image/*" class="cover-upload-input" />
                             }
                         </td>
-                        <td>@ComicPos.Core.CoverLabel.Of(row.Cover)</td>
+                        <td>@ComicPos.Core.CoverLabel.Of(row.Cover)@if (row.Cover.InBin) {<span class="badge" style="margin-left:6px" title="Rings up at the bin discount">In bin</span>}</td>
                         @if (_debug)
                         {
                             <td><input type="text" aria-label="Artist / variant" value="@row.CoverArtist" @onchange="e => SaveCoverArtist(row, e.Value?.ToString() ?? string.Empty)" /></td>
@@ -170,7 +171,8 @@ else if (_level == 3)
                             <td><input type="text" aria-label="Description" value="@row.Description" @onchange="e => SaveDescription(row, e.Value?.ToString() ?? string.Empty)" /></td>
                         }
                         <td style="white-space:nowrap"><button class="btn-primary btn-sm" @onclick="@(() => OpenHoldCopy(row.Cover.CoverLetter))">Hold</button>
-                            <button class="btn-ghost btn-sm" title="Damaged, stolen or lost" @onclick="@(() => _writeOff = row.Cover)">Write off</button></td>
+                            <button class="btn-ghost btn-sm" title="Damaged, stolen or lost" @onclick="@(() => _writeOff = row.Cover)">Write off</button>
+                            <button class="btn-ghost btn-sm" title="@(row.Cover.InBin ? "Full price again" : "Bagged for the discount bin")" @onclick="@(() => ToggleBin(row))">@(row.Cover.InBin ? "Back to shelf" : "To bin")</button></td>
                     </tr>
                 }
             </tbody>
@@ -188,6 +190,8 @@ else if (_level == 3)
 
 <WriteOffModal ItemName="@(_writeOff == null ? null : $"{HoldIssueLabel} {ComicPos.Core.CoverLabel.Of(_writeOff)}")" CoverId="@_writeOff?.Id" InStock="@(_writeOff?.StockQuantity ?? 0)"
                OnClose="@(() => _writeOff = null)" OnDone="@(() => { _writeOff = null; LoadCoverDetail(); })" />
+
+<BinScanModal Show="_showBin" OnClose="@(() => { _showBin = false; if (_level == 3) LoadCoverDetail(); })" />
 
 <ImageZoomOverlay Src="@_zoomSrc" Title="Cover" OnClose="@(() => _zoomSrc = null)" />
 
@@ -456,6 +460,15 @@ else if (_level == 3)
         var text = newValue.Trim().TrimStart('$');
         if (text.Length == 0) row.Cover.Cost = null;
         else if (decimal.TryParse(text, out var cost) && cost >= 0) row.Cover.Cost = ComicPos.Core.SaleMath.Cents(cost);
+        SaveCover(row.Cover, false, row.Cover.Barcode);
+    }
+
+    private bool _showBin;
+
+    private void ToggleBin(CoverRow row)
+    {
+        _saveError = null;
+        row.Cover.InBin = !row.Cover.InBin;
         SaveCover(row.Cover, false, row.Cover.Barcode);
     }
 

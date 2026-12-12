@@ -1,0 +1,90 @@
+@using ComicPos.Core
+@using ComicPos.Core.Models
+@using ComicPos.Core.Services
+@inject IInventoryService InventoryService
+@inject IStoreSettingsService StoreSettings
+
+@* Move to bin (2026-12-12): books that sat on the new-release wall too long
+   get bagged and go to the discount bin. Scan each one as it's bagged; from
+   then on it rings up at the bin discount (Settings → Selling). Marking while
+   bagging keeps the computer matching what's really in the bin. *@
+
+<Modal Show="Show" Title="Move to bin" OnBackdropClick="Close">
+    @if (Show)
+    {
+        <div class="btn-row" role="group" aria-label="Scanning direction" style="margin-bottom:10px">
+            <button class="@(_toBin ? "btn-primary" : "btn-ghost") btn-sm" aria-pressed="@_toBin" @onclick="@(() => _toBin = true)">Into the bin</button>
+            <button class="@(!_toBin ? "btn-primary" : "btn-ghost") btn-sm" aria-pressed="@(!_toBin)" @onclick="@(() => _toBin = false)">Back to the shelf</button>
+        </div>
+        <p class="help-text">@(_toBin ? $"Scan each book as you bag it. It rings up at {_binPct:0.##}% off from now on." : "Scan a book going back on the shelf. It rings up at full price again.")</p>
+        <div class="form-row">
+            <input type="text" data-autofocus aria-label="Scan barcode" placeholder="Scan barcode..." autocomplete="off"
+                   value="@_barcode" @oninput="e => _barcode = e.Value?.ToString() ?? string.Empty" @onkeydown="OnKey" />
+        </div>
+        @if (_error != null) { <p class="error-text" role="alert">@_error</p> }
+        @if (_done.Count > 0)
+        {
+            <p class="help-text" role="status">@_done.Count(d => d.Cover.InBin) in the bin, @_done.Count(d => !d.Cover.InBin) back on the shelf this time.</p>
+            <div class="list-rows" style="max-height:300px;overflow:auto">
+                @foreach (var d in _done)
+                {
+                    <div class="list-row">
+                        <div class="list-row-main">
+                            <span class="list-row-title">@d.Label</span>
+                            <span class="help-text" style="margin-left:8px">@(d.Cover.InBin ? $"in the bin, {_binPct:0.##}% off" : "on the shelf, full price")</span>
+                        </div>
+                        <button class="btn-ghost btn-sm" @onclick="@(() => Undo(d))">Undo</button>
+                    </div>
+                }
+            </div>
+        }
+        <div class="form-actions">
+            <button class="btn-primary" @onclick="Close">Done</button>
+        </div>
+    }
+</Modal>
+
+@code {
+    [Parameter] public bool Show { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private bool _toBin = true;
+    private string _barcode = "";
+    private string? _error;
+    private decimal _binPct;
+    private record Done(Cover Cover, string Label);
+    private List<Done> _done = new();
+
+    protected override void OnParametersSet()
+    {
+        if (Show) _binPct = StoreSettings.Load().BinDiscountPercent;
+    }
+
+    private void OnKey(KeyboardEventArgs e)
+    {
+        if (e.Key != "Enter") return;
+        var code = _barcode.Trim();
+        _barcode = "";
+        if (code.Length == 0) return;
+        var cover = InventoryService.SetInBin(code, _toBin);
+        if (cover == null) { _error = $"No comic with barcode {code}."; return; }
+        _error = null;
+        _done.RemoveAll(d => d.Cover.Id == cover.Id);
+        _done.Insert(0, new Done(cover, $"{cover.Issue.Series.Name} #{cover.Issue.IssueNumber:0.##} {CoverLabel.Of(cover)}"));
+    }
+
+    private void Undo(Done d)
+    {
+        InventoryService.SetInBin(d.Cover.Barcode, !d.Cover.InBin);
+        _done.Remove(d);
+    }
+
+    private async Task Close()
+    {
+        _done.Clear();
+        _error = null;
+        _barcode = "";
+        _toBin = true;
+        await OnClose.InvokeAsync();
+    }
+}
