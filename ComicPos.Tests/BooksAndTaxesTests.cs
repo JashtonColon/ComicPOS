@@ -36,6 +36,13 @@ public class BooksAndTaxesTests : IDisposable
         try { Directory.Delete(_dir, true); } catch (IOException) { }
     }
 
+    private BookkeepingService Books()
+    {
+        var settings = new StoreSettingsService();
+        settings.Save(_store);
+        return new BookkeepingService(_db, settings);
+    }
+
     private CheckoutService Checkout() => new(_db, new InventoryService(_db), new CustomerService(_db));
     private Cover Cover(string barcode) => _db.Covers.Single(c => c.Barcode == barcode);
 
@@ -76,5 +83,31 @@ public class BooksAndTaxesTests : IDisposable
         var refund = Checkout().ReturnItems(sale.Id, new Dictionary<int, int> { [line.Id] = 1 }, "Card", 0);
         Assert.Equal(5.25m, refund.Lines.Single().CostEach);
         Assert.Equal(-5.25m, CostMath.LineCost(refund.Lines.Single(), _store));
+    }
+
+    // --- 2. Inventory value ---
+
+    [Fact]
+    public void InventoryValueIsCopiesTimesCostAndSkipsOversoldItems()
+    {
+        _db.Covers.Add(new Cover { Barcode = "OVER", CoverLetter = "A", Price = 5m, StockQuantity = -2, Issue = new Issue { IssueNumber = 9, Series = new Series { Name = "OVERSOLD" } } });
+        _db.SaveChanges();
+        var books = Books();
+        var v = books.GetInventoryValue();
+        Assert.Equal(15, v.Copies);
+        Assert.Equal(20m + 15.75m + 24m, v.Cost);      // 10 x $2 Lunar estimate, 3 x $5.25 typed, 2 x $12 figure
+        Assert.Equal(40m + 30m + 40m, v.Retail);
+        Assert.Equal(12, v.EstimatedCopies);
+        Assert.Equal(new[] { "Figures", "DC", "Marvel" }, v.ByGroup.Select(r => r.Label));   // highest cost first: $24, $20, $15.75
+        var csv = books.InventoryValueCsv(v);
+        Assert.Contains("Total,,,,15,,,59.75,,110.00", csv);
+    }
+
+    [Fact]
+    public void CsvFieldsCantRunAsSpreadsheetFormulas()
+    {
+        Assert.Equal("'=HYPERLINK(1)", BookkeepingService.Csv("=HYPERLINK(1)"));
+        Assert.Equal("\"'=SUM(A1,A2)\"", BookkeepingService.Csv("=SUM(A1,A2)"));
+        Assert.Equal("\"BATMAN, VOL 2\"", BookkeepingService.Csv("BATMAN, VOL 2"));
     }
 }

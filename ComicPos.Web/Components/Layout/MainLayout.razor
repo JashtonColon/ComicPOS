@@ -35,6 +35,7 @@
             @NavItem("history", "receipt", "Sales History")
             @NavItem("sales-reports", "chart", "Sales Reports")
             @NavItem("end-of-day", "clock", "End of Day")
+            @NavItem("books", "database", "Books & Taxes")
         </text>)
 
         @NavGroup("Catalog", @<text>
@@ -162,7 +163,8 @@
     // Roles (2026-12-11): these also need the worker to be a manager.
     // Every Settings tab (2026-12-12 security review): Import and Repair change
     // the catalog, so they're behind the same manager gate as Settings itself.
-    private static readonly HashSet<string> ManagerRoutes = SettingsTabs.Tabs.Select(t => t.Href.Split('?')[0]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    // Books & Taxes too (2026-12-12): profit and what the stock cost are the owner's business.
+    private static readonly HashSet<string> ManagerRoutes = SettingsTabs.Tabs.Select(t => t.Href.Split('?')[0]).Append("books").ToHashSet(StringComparer.OrdinalIgnoreCase);
     // Declared above GatedRoutes: static fields initialise in order, and that one reads this.
     private static readonly HashSet<string> GatedRoutes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {

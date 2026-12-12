@@ -90,6 +90,7 @@ builder.Services.AddScoped<IAuditLog, AuditLog>();
 builder.Services.AddScoped<IImportService, ImportService>();
 builder.Services.AddScoped<LocgPullImportService>();
 builder.Services.AddScoped<SalesReportService>();
+builder.Services.AddScoped<BookkeepingService>();
 builder.Services.AddScoped<IFocReportService, FocReportService>();
 builder.Services.AddScoped<IDashboardService, DashboardService>();
 builder.Services.AddScoped<IBackupService, BackupService>();
