@@ -275,6 +275,9 @@ namespace ComicPos.Data.Migrations
                     b.Property<int>("CustomerId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<decimal>("DepositAmount")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime?>("FulfilledAt")
                         .HasColumnType("TEXT");
 
@@ -287,10 +290,16 @@ namespace ComicPos.Data.Migrations
                     b.Property<bool>("IsFulfilled")
                         .HasColumnType("INTEGER");
 
-                    b.Property<int>("IssueId")
+                    b.Property<int?>("IssueId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("Item")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Notes")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("OrderedAt")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("Quantity")
@@ -606,9 +615,7 @@ namespace ComicPos.Data.Migrations
 
                     b.HasOne("ComicPos.Core.Models.Issue", "Issue")
                         .WithMany()
-                        .HasForeignKey("IssueId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .HasForeignKey("IssueId");
 
                     b.Navigation("Customer");
 
