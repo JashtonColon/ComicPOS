@@ -54,6 +54,17 @@ public class SellingTests
                 checkout.CompleteSale(ret);
                 Assert.Equal(0m, Buy(100));
                 Assert.Equal(15m, customers.GetStoreCreditBalance(patId));
+
+                // Voiding a rewarded sale takes the reward back; ringing it again earns it once.
+                new StoreSettingsService().Save(new StoreSettings { LoyaltyEveryDollars = 100, LoyaltyRewardDollars = 5 });
+                var rewarded = checkout.StartSale(patId);
+                checkout.AddMiscItem(rewarded, "Book", 100);
+                checkout.CompleteSale(rewarded);
+                Assert.Equal(5m, checkout.AwardLoyalty(rewarded, 100, 5, start));
+                checkout.VoidSale(rewarded.Id);
+                Assert.Equal(15m, customers.GetStoreCreditBalance(patId));
+                Assert.Equal(5m, Buy(100));
+                Assert.Equal(20m, customers.GetStoreCreditBalance(patId));
             }
         }
         finally

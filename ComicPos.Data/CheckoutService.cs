@@ -298,6 +298,25 @@ public class CheckoutService : ICheckoutService
             _customers.AdjustStoreCredit(sale.CustomerId.Value, sale.StoreCreditUsed,
                 sale.StoreCreditUsed > 0 ? "Refunded from voided sale" : sale.RefundOfSaleId != null ? "Voided return" : "Voided store credit purchase", sale.Id);
         }
+
+        // A loyalty reward this sale earned goes too (2026-12-12 security review):
+        // otherwise ring up, earn, void, repeat is free credit. Its steps are
+        // un-paid so re-ringing the same books earns the reward once, not never.
+        var reward = sale.CustomerId is int cid
+            ? _db.StoreCreditTransactions.Where(t => t.SaleId == sale.Id && t.Reason.StartsWith("Loyalty reward")).Sum(t => t.Amount)
+            : 0m;
+        if (reward > 0)
+        {
+            _customers.AdjustStoreCredit(sale.CustomerId!.Value, -reward, "Loyalty reward taken back (voided sale)", sale.Id);
+            // shortcut: steps are worked out from today's reward amount; wrong only if it changed since the sale.
+            var perStep = new StoreSettingsService().Load().LoyaltyRewardDollars;
+            var customer = _db.Customers.Find(sale.CustomerId!.Value);
+            if (customer != null && perStep > 0)
+            {
+                customer.LoyaltyStepsPaid = Math.Max(0, customer.LoyaltyStepsPaid - (int)Math.Round(reward / perStep));
+                _db.SaveChanges();
+            }
+        }
     }
 
     // --- Returns (2026-12-06) -------------------------------------------
