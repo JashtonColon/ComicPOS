@@ -158,13 +158,16 @@
     // Cool View, see Dashboard.razor) with no transactional actions
     // possible from it, so there's no reason it needs a worker logged in
     // before it can even be looked at.
-    private static readonly HashSet<string> GatedRoutes = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "checkout", "receipts", "history", "sales-reports", "end-of-day", "customers", "holds", "inventory", "foc-report", "settings", "audit"
-    };
-
+    //
     // Roles (2026-12-11): these also need the worker to be a manager.
-    private static readonly HashSet<string> ManagerRoutes = new(StringComparer.OrdinalIgnoreCase) { "settings", "audit" };
+    // Every Settings tab (2026-12-12 security review): Import and Repair change
+    // the catalog, so they're behind the same manager gate as Settings itself.
+    private static readonly HashSet<string> ManagerRoutes = SettingsTabs.Tabs.Select(t => t.Href.Split('?')[0]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    // Declared above GatedRoutes: static fields initialise in order, and that one reads this.
+    private static readonly HashSet<string> GatedRoutes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "checkout", "receipts", "history", "sales-reports", "end-of-day", "customers", "holds", "inventory"
+    }.Union(ManagerRoutes).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     private bool ShowGate => GatedRoutes.Contains(CurrentRelativePath())
         && (CurrentWorker.Current == null || CurrentWorker.IsLocked);
@@ -174,9 +177,12 @@
         var relative = Nav.Uri.StartsWith(Nav.BaseUri, StringComparison.OrdinalIgnoreCase)
             ? Nav.Uri[Nav.BaseUri.Length..]
             : Nav.Uri;
-        var qIndex = relative.IndexOf('?');
-        if (qIndex >= 0) relative = relative[..qIndex];
-        return relative.TrimEnd('/');
+        // Cut at ? or #, and decode, like the router does (2026-12-12 security
+        // review): "settings#x" or "%73ettings" open Settings, so the gate
+        // must see "settings" too or it would let them through.
+        var cut = relative.IndexOfAny(new[] { '?', '#' });
+        if (cut >= 0) relative = relative[..cut];
+        return Uri.UnescapeDataString(relative).Trim('/');
     }
 
     // First-run sign-up (FirstRunSetup) instead of every page until the store
