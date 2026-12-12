@@ -48,10 +48,57 @@
     </table>
 </section>
 
+<section class="panel" style="margin-top:16px">
+    <h2>Write-offs <span class="panel-sub">damaged, stolen or lost: written off from Inventory or Figures</span></h2>
+    <div class="toolbar no-print">
+        <div class="segmented" role="group" aria-label="Year">
+            @foreach (var y in new[] { DateTime.Today.Year, DateTime.Today.Year - 1 })
+            {
+                <button type="button" class="@(_year == y ? "active" : "")" @onclick="@(() => LoadWriteOffs(y))">@y</button>
+            }
+        </div>
+    </div>
+    <div class="stat-row">
+        <div class="stat-card"><div class="stat-label">At cost</div><div class="stat-value">@_writeOffs.Sum(w => w.CostEach * w.Quantity).ToString("C")</div></div>
+        @foreach (var g in _writeOffs.GroupBy(w => w.Reason).OrderByDescending(g => g.Sum(w => w.CostEach * w.Quantity)))
+        {
+            <div class="stat-card"><div class="stat-label">@g.Key</div><div class="stat-value">@g.Sum(w => w.CostEach * w.Quantity).ToString("C")</div>
+                <div class="panel-sub" style="margin:0">@g.Sum(w => w.Quantity) @(g.Sum(w => w.Quantity) == 1 ? "copy" : "copies")</div></div>
+        }
+    </div>
+    <table class="pos-table">
+        <thead><tr><th>Date</th><th>Item</th><th class="num">Copies</th><th class="num">At cost</th><th>Reason</th><th>By</th></tr></thead>
+        <tbody>
+            @foreach (var w in _writeOffs)
+            {
+                <tr><td>@w.At.ToString("MMM d, yyyy")</td><td>@w.Title</td><td class="num">@w.Quantity</td><td class="num">@((w.CostEach * w.Quantity).ToString("C"))</td>
+                    <td>@w.Reason@(w.Note != null ? $": {w.Note}" : "")</td><td>@w.Worker</td></tr>
+            }
+            @if (_writeOffs.Count == 0)
+            {
+                <tr><td colspan="6" class="pos-table-empty">Nothing written off in @_year.</td></tr>
+            }
+        </tbody>
+    </table>
+</section>
+
 @code {
+    private int _year = DateTime.Today.Year;
+    private List<ComicPos.Core.Models.InventoryWriteOff> _writeOffs = new();
+
+    private void LoadWriteOffs(int year)
+    {
+        _year = year;
+        _writeOffs = Bookkeeping.GetWriteOffs(new DateTime(year, 1, 1), new DateTime(year + 1, 1, 1));
+    }
+
     private BookkeepingService.InventoryValue _value = new();
 
-    protected override void OnInitialized() => LoadValue();
+    protected override void OnInitialized()
+    {
+        LoadValue();
+        LoadWriteOffs(_year);
+    }
 
     private void LoadValue() => _value = Bookkeeping.GetInventoryValue();
 

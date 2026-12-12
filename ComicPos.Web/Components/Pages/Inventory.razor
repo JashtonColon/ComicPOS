@@ -169,7 +169,8 @@ else if (_level == 3)
                         {
                             <td><input type="text" aria-label="Description" value="@row.Description" @onchange="e => SaveDescription(row, e.Value?.ToString() ?? string.Empty)" /></td>
                         }
-                        <td><button class="btn-primary btn-sm" @onclick="@(() => OpenHoldCopy(row.Cover.CoverLetter))">Hold</button></td>
+                        <td style="white-space:nowrap"><button class="btn-primary btn-sm" @onclick="@(() => OpenHoldCopy(row.Cover.CoverLetter))">Hold</button>
+                            <button class="btn-ghost btn-sm" title="Damaged, stolen or lost" @onclick="@(() => _writeOff = row.Cover)">Write off</button></td>
                     </tr>
                 }
             </tbody>
@@ -184,6 +185,9 @@ else if (_level == 3)
 
 <SubscribersModal Show="_showSubscribers" Entries="_subscriberEntries" Holds="_subscriberHolds" Title="@_subscribersTitle"
                   NextLabel="@(_checkInMode ? "Next book" : null)" OnNext="NextCheckIn" OnClose="CloseSubscribers" />
+
+<WriteOffModal ItemName="@(_writeOff == null ? null : $"{HoldIssueLabel} {ComicPos.Core.CoverLabel.Of(_writeOff)}")" CoverId="@_writeOff?.Id" InStock="@(_writeOff?.StockQuantity ?? 0)"
+               OnClose="@(() => _writeOff = null)" OnDone="@(() => { _writeOff = null; LoadCoverDetail(); })" />
 
 <ImageZoomOverlay Src="@_zoomSrc" Title="Cover" OnClose="@(() => _zoomSrc = null)" />
 
@@ -218,6 +222,8 @@ else if (_level == 3)
     // each saved book shows who it goes to before the next scan opens.
     private bool _newBooksDay;
     private bool _checkInMode;
+
+    private Cover? _writeOff;
 
     private class CoverRow
     {

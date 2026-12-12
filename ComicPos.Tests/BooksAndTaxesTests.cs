@@ -173,4 +173,25 @@ public class BooksAndTaxesTests : IDisposable
         Assert.Equal(4m, s.ExemptSales);     // $14 sold exempt, $10 of it returned
         Assert.Equal(8m, s.Revenue);
     }
+
+    // --- 5. Write-offs ---
+
+    [Fact]
+    public void WriteOffTakesStockOutAtCostAndNeedsAReason()
+    {
+        var books = Books();
+        var w = books.WriteOff(Cover("LUN").Id, null, 3, "Damaged", " water leak ", "Sam");
+        Assert.Equal(7, Cover("LUN").StockQuantity);
+        Assert.Equal((2m, "water leak", "BATMAN #1 Cover A (main)"), (w.CostEach, w.Note, w.Title));
+        books.WriteOff(null, _db.Figures.Single().Id, 1, "Stolen", null, "Sam");
+        Assert.Equal(1, _db.Figures.Single().StockQuantity);
+
+        Assert.Throws<InvalidOperationException>(() => books.WriteOff(Cover("LUN").Id, null, 1, "", null, null));
+        Assert.Throws<InvalidOperationException>(() => books.WriteOff(Cover("LUN").Id, null, 0, "Lost", null, null));
+        Assert.Throws<InvalidOperationException>(() => books.WriteOff(null, null, 1, "Lost", null, null));
+
+        var list = books.GetWriteOffs(DateTime.Today, DateTime.Today.AddDays(1));
+        Assert.Equal(2, list.Count);
+        Assert.Equal(6m + 12m, list.Sum(x => x.CostEach * x.Quantity));
+    }
 }

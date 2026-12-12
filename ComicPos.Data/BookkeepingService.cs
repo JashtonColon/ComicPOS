@@ -70,6 +70,38 @@ public class BookkeepingService
         return sb.ToString();
     }
 
+    // --- Write-offs: damaged, stolen, lost ---
+
+    // Takes the copies out of stock at today's cost. Exactly one of coverId / figureId.
+    public InventoryWriteOff WriteOff(int? coverId, int? figureId, int quantity, string reason, string? note, string? worker)
+    {
+        if (quantity < 1) throw new InvalidOperationException("Write off at least 1 copy.");
+        if (!InventoryWriteOff.Reasons.Contains(reason)) throw new InvalidOperationException("Pick a reason.");
+        var s = _settings.Load();
+        var w = new InventoryWriteOff { Quantity = quantity, Reason = reason, Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim(), Worker = worker };
+        if (coverId is int cid)
+        {
+            var c = _db.Covers.Include(c => c.Issue).ThenInclude(i => i.Series).FirstOrDefault(c => c.Id == cid)
+                ?? throw new InvalidOperationException("That cover is no longer on file.");
+            c.StockQuantity -= quantity;   // may go below 0, like an oversell: the count was already off
+            (w.CoverId, w.CostEach, w.Title) = (c.Id, CostMath.OfCover(c, s), $"{TradeTitle.Plain(c.Issue.Series.Name)} #{c.Issue.IssueNumber:0.##} {CoverLabel.Of(c)}");
+        }
+        else if (figureId is int fid)
+        {
+            var f = _db.Figures.Find(fid) ?? throw new InvalidOperationException("That figure is no longer on file.");
+            f.StockQuantity -= quantity;
+            (w.FigureId, w.CostEach, w.Title) = (f.Id, CostMath.OfFigure(f, s), f.Name);
+        }
+        else throw new InvalidOperationException("Nothing to write off.");
+        _db.InventoryWriteOffs.Add(w);
+        _db.SaveChanges();
+        return w;
+    }
+
+    // from <= At < to, newest first.
+    public List<InventoryWriteOff> GetWriteOffs(DateTime from, DateTime to) =>
+        _db.InventoryWriteOffs.AsNoTracking().Where(w => w.At >= from && w.At < to).OrderByDescending(w => w.At).ToList();
+
     // Quotes a field with a comma, quote or line break in it, as spreadsheets expect.
     // Titles come from distributor files and JBK: one starting with = + - @ would
     // run as a formula in Excel, so it gets a ' in front (shown as plain text).

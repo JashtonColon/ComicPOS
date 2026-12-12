@@ -1,0 +1,70 @@
+@using ComicPos.Core.Models
+@using ComicPos.Core.Services
+@using ComicPos.Data
+@inject BookkeepingService Bookkeeping
+@inject IAuditLog Audit
+@inject ComicPos.Web.Services.CurrentWorkerContext CurrentWorker
+
+@* Write off copies that won't sell (2026-12-12): damaged, stolen, lost. Takes
+   them out of stock and records them at cost for the accountant (Books & Taxes). *@
+
+<Modal Show="@(ItemName != null)" Title="Write off stock" OnBackdropClick="Close">
+    @if (ItemName != null)
+    {
+        <p><b>@ItemName</b> · @InStock in stock</p>
+        <div class="form-row">
+            <label>Copies</label>
+            <input type="number" min="1" data-autofocus aria-label="Copies to write off" value="@_qty" @oninput="e => _qty = e.Value?.ToString() ?? string.Empty" />
+        </div>
+        <div class="form-row">
+            <label>Reason</label>
+            <select aria-label="Reason" value="@_reason" @onchange="e => _reason = e.Value?.ToString() ?? string.Empty">
+                <option value="">Pick one...</option>
+                @foreach (var r in InventoryWriteOff.Reasons) { <option value="@r">@r</option> }
+            </select>
+        </div>
+        <div class="form-row">
+            <label>Note</label>
+            <input type="text" aria-label="Note" placeholder="optional: water leak, shoplifted..." value="@_note" @oninput="e => _note = e.Value?.ToString() ?? string.Empty" />
+        </div>
+        <p class="help-text">The copies come out of stock and are listed on Books &amp; Taxes at what they cost you.</p>
+        @if (_error != null) { <p class="error-text" role="alert">@_error</p> }
+        <div class="form-actions">
+            <button class="btn-ghost" @onclick="Close">Cancel</button>
+            <button class="btn-primary" @onclick="Save">Write off</button>
+        </div>
+    }
+</Modal>
+
+@code {
+    // Shown while ItemName is set. Exactly one of CoverId / FigureId.
+    [Parameter] public string? ItemName { get; set; }
+    [Parameter] public int? CoverId { get; set; }
+    [Parameter] public int? FigureId { get; set; }
+    [Parameter] public int InStock { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnDone { get; set; }
+
+    private string _qty = "1", _reason = "", _note = "";
+    private string? _error;
+
+    private async Task Close()
+    {
+        (_qty, _reason, _note, _error) = ("1", "", "", null);
+        await OnClose.InvokeAsync();
+    }
+
+    private async Task Save()
+    {
+        _error = null;
+        if (!int.TryParse(_qty, out var qty) || qty < 1) { _error = "Copies must be a whole number, 1 or more."; return; }
+        try
+        {
+            var w = Bookkeeping.WriteOff(CoverId, FigureId, qty, _reason, _note, CurrentWorker.Current?.Name);
+            Audit.Write(CurrentWorker.Current?.Name, "Stock written off", $"{w.Quantity} x {w.Title}: {w.Reason}{(w.Note != null ? $" ({w.Note})" : "")}");
+        }
+        catch (InvalidOperationException ex) { _error = ex.Message; return; }
+        (_qty, _reason, _note) = ("1", "", "");
+        await OnDone.InvokeAsync();
+    }
+}
