@@ -82,7 +82,43 @@
     </table>
 </section>
 
+<section class="panel" style="margin-top:16px">
+    <h2>Store credit owed <span class="panel-sub">gift cards, deposits, return credit and loyalty rewards customers can still spend</span></h2>
+    <p class="help-text">This is money you owe customers: your accountant lists it as a debt. For the year-end number, pick January 1 of the next year (the total at the end of December 31).</p>
+    <div class="toolbar no-print">
+        <label>At the start of</label>
+        <input type="date" value="@_creditBefore.ToString("yyyy-MM-dd")" @onchange="OnCreditDate" aria-label="Store credit owed at the start of" />
+    </div>
+    <div class="stat-row">
+        <div class="stat-card"><div class="stat-label">Owed</div><div class="stat-value">@_credit.Where(c => c.Balance > 0).Sum(c => c.Balance).ToString("C")</div>
+            <div class="panel-sub" style="margin:0">@_credit.Count(c => c.Balance > 0) customers</div></div>
+    </div>
+    <table class="pos-table">
+        <thead><tr><th>Customer</th><th class="num">Balance</th></tr></thead>
+        <tbody>
+            @foreach (var c in _credit)
+            {
+                <tr><td>@c.Name</td><td class="num">@c.Balance.ToString("C")</td></tr>
+            }
+            @if (_credit.Count == 0)
+            {
+                <tr><td colspan="2" class="pos-table-empty">No store credit owed.</td></tr>
+            }
+        </tbody>
+    </table>
+</section>
+
 @code {
+    private DateTime _creditBefore = DateTime.Today.AddDays(1);
+    private List<BookkeepingService.CreditOwed> _credit = new();
+
+    private void OnCreditDate(ChangeEventArgs e)
+    {
+        if (!DateTime.TryParse(e.Value?.ToString(), out var d)) return;
+        _creditBefore = d.Date;
+        _credit = Bookkeeping.GetStoreCreditOwed(_creditBefore);
+    }
+
     private int _year = DateTime.Today.Year;
     private List<ComicPos.Core.Models.InventoryWriteOff> _writeOffs = new();
 
@@ -98,6 +134,7 @@
     {
         LoadValue();
         LoadWriteOffs(_year);
+        _credit = Bookkeeping.GetStoreCreditOwed(_creditBefore);
     }
 
     private void LoadValue() => _value = Bookkeeping.GetInventoryValue();

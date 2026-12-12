@@ -194,4 +194,25 @@ public class BooksAndTaxesTests : IDisposable
         Assert.Equal(2, list.Count);
         Assert.Equal(6m + 12m, list.Sum(x => x.CostEach * x.Quantity));
     }
+
+    // --- 6. Store credit owed ---
+
+    [Fact]
+    public void StoreCreditOwedIsTheLedgerSummedUpToADate()
+    {
+        var customers = new CustomerService(_db);
+        var regular = _db.Customers.Single();
+        var other = new Customer { Name = "Spent it all" };
+        _db.Customers.Add(other);
+        _db.SaveChanges();
+        customers.AdjustStoreCredit(regular.Id, 25m, "Gift card");
+        customers.AdjustStoreCredit(other.Id, 10m, "Return");
+        customers.AdjustStoreCredit(other.Id, -10m, "Used on sale");
+        _db.StoreCreditTransactions.Add(new StoreCreditTransaction { CustomerId = regular.Id, Amount = 5m, Reason = "Loyalty", CreatedAt = DateTime.Today.AddYears(1) });
+        _db.SaveChanges();
+
+        var owed = Books().GetStoreCreditOwed(DateTime.Today.AddDays(1));
+        Assert.Equal(new[] { ("Regular", 25m) }, owed.Select(c => (c.Name, c.Balance)));   // $0 balances left out; next year's not yet
+        Assert.Equal(30m, Books().GetStoreCreditOwed().Single().Balance);
+    }
 }

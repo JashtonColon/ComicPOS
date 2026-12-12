@@ -102,6 +102,26 @@ public class BookkeepingService
     public List<InventoryWriteOff> GetWriteOffs(DateTime from, DateTime to) =>
         _db.InventoryWriteOffs.AsNoTracking().Where(w => w.At >= from && w.At < to).OrderByDescending(w => w.At).ToList();
 
+    // --- Store credit owed: money customers can still spend (a liability) ---
+    // Gift cards, deposits, return credit and loyalty rewards all land in the
+    // credit ledger. Summed up to a date, it's what the store owed then; the
+    // accountant lists it as a debt on the year-end balance sheet.
+
+    public record CreditOwed(int CustomerId, string Name, decimal Balance);
+
+    // Customers with a balance other than $0 at the start of `before` (null = now), biggest first.
+    public List<CreditOwed> GetStoreCreditOwed(DateTime? before = null)
+    {
+        var q = _db.StoreCreditTransactions.AsNoTracking();
+        if (before is DateTime b) q = q.Where(t => t.CreatedAt < b);
+        // Summed here, not in SQL: SQLite can't add up decimals.
+        var rows = q.Select(t => new { t.CustomerId, t.Customer.Name, t.Amount }).ToList();
+        return rows.GroupBy(r => (r.CustomerId, r.Name))
+            .Select(g => new CreditOwed(g.Key.CustomerId, g.Key.Name, g.Sum(r => r.Amount)))
+            .Where(c => c.Balance != 0)
+            .OrderByDescending(c => c.Balance).ToList();
+    }
+
     // Quotes a field with a comma, quote or line break in it, as spreadsheets expect.
     // Titles come from distributor files and JBK: one starting with = + - @ would
     // run as a formula in Excel, so it gets a ' in front (shown as plain text).
