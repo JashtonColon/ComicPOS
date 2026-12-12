@@ -1,4 +1,18 @@
 ## What's new
+- **Discount bin:** books that sat on the wall too long and got bagged ring
+  up at a discount by themselves - 40% off unless you change it in
+  **Settings → Selling**. On **Inventory**, press **Move to bin** and scan
+  each book as you bag it (**Back to the shelf** and **Undo** fix mistakes).
+  Each cover in Inventory shows **In bin** and has its own To bin / Back to
+  shelf button.
+- **Sale day:** in **Settings → Selling**, set a % off with from and to
+  dates (the same date twice for one day) - Black Friday, Christmas, the
+  store's anniversary. It turns itself on and off, and Checkout shows a
+  banner while it's on. Comics and trades only.
+- **Discounts don't add up:** a book gets the biggest of the bin, the sale
+  and the customer's own discount. A line changed by hand stays as it is.
+
+From v1.0.19:
 - **Books & Taxes** (side menu, managers only) - for year-end and your
   accountant:
   - **What your stock is worth**, at cost and at cover price, by publisher.
