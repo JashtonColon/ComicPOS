@@ -83,6 +83,8 @@ public interface IInventoryService
     // comes in.
     List<string> GetKnownCoverLetters(int seriesId);
     void UpdateCover(Cover cover);
+    // Into the discount bin (true) or back on the shelf (false), by barcode. Null = no such barcode.
+    Cover? SetInBin(string barcode, bool inBin);
 
     // Call after UpdateCover (or any other save through this service)
     // throws, before trying another save - EF Core's ChangeTracker does

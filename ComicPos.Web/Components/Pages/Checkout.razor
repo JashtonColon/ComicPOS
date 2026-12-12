@@ -16,6 +16,10 @@
 <div class="page-header">
     <h1>Checkout</h1>
 </div>
+@if (_saleNote != null)
+{
+    <div class="status-banner is-success" role="status">@_saleNote</div>
+}
 
 <div class="checkout-layout">
     <div class="checkout-main">
@@ -386,9 +390,14 @@
     // comment for why that was happening. A genuinely new sale (first
     // visit this circuit, or right after FinishSale cleared the context)
     // still goes through CheckoutService.StartSale() exactly as before.
+    private string? _saleNote;
+
     protected override void OnInitialized()
     {
-        _presets = ComicPos.Core.MiscItemPresets.Parse(StoreSettingsService.Load().MiscItems);
+        var settings = StoreSettingsService.Load();
+        _presets = ComicPos.Core.MiscItemPresets.Parse(settings.MiscItems);
+        if (ComicPos.Core.SaleMath.SaleOn(settings, DateTime.Now))
+            _saleNote = $"Sale day: {settings.SalePercent:0.##}% off comics and trades{(settings.SaleTo!.Value.Date > DateTime.Today ? $" until {settings.SaleTo:MMM d}" : " today")}. It's taken off as each book is scanned.";
         if (SaleContext.Sale != null)
         {
             _sale = SaleContext.Sale;

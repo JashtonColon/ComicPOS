@@ -95,6 +95,25 @@
 
 <div class="panel" style="margin-top:16px">
     <p class="list-row-title" style="margin-bottom:10px">Selling</p>
+    <div class="form-row-split">
+        <div class="form-row">
+            <label>Discount bin (% off):</label>
+            <input type="text" value="@_binDiscount" @oninput="e => _binDiscount = e.Value?.ToString() ?? string.Empty" />
+        </div>
+        <div class="form-row">
+            <label>Sale day (% off):</label>
+            <input type="text" placeholder="0 = no sale" value="@_salePercent" @oninput="e => _salePercent = e.Value?.ToString() ?? string.Empty" />
+        </div>
+        <div class="form-row">
+            <label>Sale from:</label>
+            <input type="date" aria-label="Sale from" value="@_saleFrom" @onchange="e => _saleFrom = e.Value?.ToString() ?? string.Empty" />
+        </div>
+        <div class="form-row">
+            <label>Sale to:</label>
+            <input type="date" aria-label="Sale to" value="@_saleTo" @onchange="e => _saleTo = e.Value?.ToString() ?? string.Empty" />
+        </div>
+    </div>
+    <p class="help-text">Comics and trades only. Bin books: moved with <b>Inventory → Move to bin</b>. The sale turns itself on and off on those dates (one day: the same date twice) - Black Friday, Christmas, the store's anniversary. Discounts don't add up: a book gets the biggest one (bin, sale or the customer's own).</p>
     <p class="help-text">Square Terminal: with a token and device id, card payments are sent to the reader. Get both from the Square Developer dashboard; use the sandbox token while trying it out.</p>
     <div class="form-row-split">
         <div class="form-row">
@@ -388,6 +407,7 @@
     }
     private string _taxRate = "0";
     private string _lunarDiscount = "50", _prhDiscount = "50", _otherDiscount = "40";
+    private string _binDiscount = "40", _salePercent = "0", _saleFrom = "", _saleTo = "";
     private string? _logoPath;
     private int _logoVersion;
 
@@ -490,6 +510,10 @@
         _lunarDiscount = store.LunarDiscountPercent.ToString("0.##");
         _prhDiscount = store.PrhDiscountPercent.ToString("0.##");
         _otherDiscount = store.OtherDiscountPercent.ToString("0.##");
+        _binDiscount = store.BinDiscountPercent.ToString("0.##");
+        _salePercent = store.SalePercent.ToString("0.##");
+        _saleFrom = store.SaleFrom?.ToString("yyyy-MM-dd") ?? "";
+        _saleTo = store.SaleTo?.ToString("yyyy-MM-dd") ?? "";
         _logoPath = store.LogoPath;
         _comicVineApiKey = store.ComicVineApiKey ?? "";
         _trackedPublishers = store.TrackedPublishers ?? "";
@@ -579,6 +603,23 @@
             _error = "Distributor discounts must be percents from 0 to 100.";
             return;
         }
+        if (!Pct(_binDiscount, out var binDiscount) || !Pct(_salePercent, out var salePercent))
+        {
+            _error = "The bin and sale discounts must be percents from 0 to 100.";
+            return;
+        }
+        DateTime? saleFrom = DateTime.TryParse(_saleFrom, out var sf) ? sf.Date : null;
+        DateTime? saleTo = DateTime.TryParse(_saleTo, out var st) ? st.Date : null;
+        if (salePercent > 0 && (saleFrom == null || saleTo == null))
+        {
+            _error = "Sale day: pick the from and to dates (the same date twice for one day), or set the % to 0.";
+            return;
+        }
+        if (saleFrom > saleTo)
+        {
+            _error = "Sale day: the from date is after the to date.";
+            return;
+        }
 
         var currentStore = StoreSettingsService.Load();
 
@@ -592,6 +633,10 @@
         currentStore.LunarDiscountPercent = lunarDiscount;
         currentStore.PrhDiscountPercent = prhDiscount;
         currentStore.OtherDiscountPercent = otherDiscount;
+        currentStore.BinDiscountPercent = binDiscount;
+        currentStore.SalePercent = salePercent;
+        currentStore.SaleFrom = saleFrom;
+        currentStore.SaleTo = saleTo;
         currentStore.SquareAccessToken = string.IsNullOrWhiteSpace(_squareToken) ? null : _squareToken.Trim();
         currentStore.SquareDeviceId = string.IsNullOrWhiteSpace(_squareDevice) ? null : _squareDevice.Trim();
         currentStore.SquareSandbox = _squareSandbox;

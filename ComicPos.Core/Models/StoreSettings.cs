@@ -105,6 +105,14 @@ public class StoreSettings
     public decimal PrhDiscountPercent { get; set; } = 50m;
     public decimal OtherDiscountPercent { get; set; } = 40m;
 
+    // Selling discounts (2026-12-12), off cover price, comics and trades only.
+    // Bin: books moved to the discount bin (Cover.InBin). Sale day: on from
+    // SaleFrom to SaleTo (dates, both included) by itself; 0% or no dates = off.
+    public decimal BinDiscountPercent { get; set; } = 40m;
+    public decimal SalePercent { get; set; }
+    public DateTime? SaleFrom { get; set; }
+    public DateTime? SaleTo { get; set; }
+
     // One-time data repair, applied automatically on the first startup
     // after this fix shipped (see Program.cs) - never surfaced in
     // Settings, never meant to be toggled by hand. Before this fix,

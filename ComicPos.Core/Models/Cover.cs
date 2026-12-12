@@ -16,6 +16,9 @@ public class Cover
     // Null = not typed in: CostMath estimates it from the distributor discount in Settings.
     public decimal? Cost { get; set; }
     public int StockQuantity { get; set; }
+    // Moved off the new-release wall into the bagged discount bin (2026-12-12):
+    // rings up at StoreSettings.BinDiscountPercent off. Marks every copy of this cover.
+    public bool InBin { get; set; }
     public string? CoverImagePath { get; set; }
 
     // Traceability: which distributor supplied this cover ("Lunar"/"PRH"),

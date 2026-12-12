@@ -10,13 +10,20 @@ public class CheckoutService : ICheckoutService
     private readonly ComicDbContext _db;
     private readonly IInventoryService _inventory;
     private readonly ICustomerService _customers;
+    private readonly IStoreSettingsService? _settings;
 
-    public CheckoutService(ComicDbContext db, IInventoryService inventory, ICustomerService customers)
+    // settings is optional: without it (the WinForms app, older tests) there's
+    // no bin or sale-day discount, only the customer's own.
+    public CheckoutService(ComicDbContext db, IInventoryService inventory, ICustomerService customers, IStoreSettingsService? settings = null)
     {
         _db = db;
         _inventory = inventory;
         _customers = customers;
+        _settings = settings;
     }
+
+    private decimal ItemDiscount(Cover? cover) =>
+        cover == null || _settings == null ? 0 : SaleMath.ItemDiscount(cover, _settings.Load(), DateTime.Now);
 
     public void ApplyStoreCredit(Sale sale, decimal amount)
     {
@@ -56,7 +63,7 @@ public class CheckoutService : ICheckoutService
                 CoverId = cover.Id,
                 Quantity = quantity,
                 PriceEach = cover.Price,
-                DiscountPercent = DiscountFor(sale.CustomerId)
+                DiscountPercent = Math.Max(DiscountFor(sale.CustomerId), ItemDiscount(cover))
             });
         }
 
@@ -90,15 +97,19 @@ public class CheckoutService : ICheckoutService
         else sale.Lines.Add(new SaleLine { Description = name, Quantity = quantity, PriceEach = price, DiscountPercent = DiscountFor(sale.CustomerId) });
     }
 
-    // Moves the sale to another customer (or walk-in, null). Lines still at the old
-    // customer's standing discount take the new one; a line changed by hand keeps its own.
+    // Moves the sale to another customer (or walk-in, null). Lines still at the
+    // discount they'd get automatically take the new one (the bigger of the new
+    // customer's and the item's own bin/sale discount); a line changed by hand keeps its own.
     public void SetCustomer(Sale sale, int? customerId)
     {
         var oldPct = DiscountFor(sale.CustomerId);
         var newPct = DiscountFor(customerId);
         sale.CustomerId = customerId;
-        foreach (var line in sale.Lines.Where(l => l.DiscountPercent == oldPct && l.ReturnedFromLineId == null))
-            line.DiscountPercent = newPct;
+        foreach (var line in sale.Lines.Where(l => l.ReturnedFromLineId == null))
+        {
+            var item = ItemDiscount(line.Cover);
+            if (line.DiscountPercent == Math.Max(oldPct, item)) line.DiscountPercent = Math.Max(newPct, item);
+        }
     }
 
     public bool IsTaxExempt(int? customerId) =>
