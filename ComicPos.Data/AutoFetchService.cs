@@ -1989,6 +1989,7 @@ public partial class AutoFetchService : IAutoFetchService
         trace.AppendLine(SplitTradesFromComics(dryRun, out var n3b)); // before 3: a moved trade can be a Lunar twin
         onProgress?.Invoke("3/6 Checking for Lunar trades PRH already has...");
         trace.AppendLine(RemoveLunarTradeTwins(dryRun, out var n3));
+        trace.AppendLine(RemoveDynamicForcesListings(dryRun, out var n3c));
         onProgress?.Invoke("4/6 Checking cover letters that are really variant names...");
         trace.AppendLine(RepairNamedCoverLetters(dryRun, out var n4a));
         trace.AppendLine(RestoreIncentiveLabels(dryRun, out var n4b));
@@ -2012,6 +2013,7 @@ public partial class AutoFetchService : IAutoFetchService
         if (n2b > 0) result.Added.Add($"{n2b} bundle pack(s) moved to their own series");
         if (n3b > 0) result.Added.Add($"{n3b} trade(s) moved out of a comic series");
         if (n3 > 0) result.Added.Add($"{n3} Lunar trade(s) duplicated by PRH");
+        if (n3c > 0) result.Added.Add($"{n3c} Dynamic Forces (DF) series that are covers of other books");
         if (n4a > 0) result.Added.Add($"{n4a} cover(s) with a variant name in the letter slot");
         if (n4b > 0) result.Added.Add($"{n4b} incentive cover label(s) restored");
         if (n4c > 0) result.Added.Add($"{n4c} ComicList stand-in cover(s) removed");
@@ -2871,12 +2873,61 @@ public partial class AutoFetchService : IAutoFetchService
         {
             var text = RemoveLunarTradeTwins(dryRun: false, out var removed);
             var links = LinkCollectedEditions(dryRun: false, out var relinked);
-            return (removed > 0 ? Environment.NewLine + text : "") + (relinked > 0 ? Environment.NewLine + links : "");
+            var df = RemoveDynamicForcesListings(dryRun: false, out var dfRemoved);
+            return (removed > 0 ? Environment.NewLine + text : "") + (relinked > 0 ? Environment.NewLine + links : "")
+                + (dfRemoved > 0 ? Environment.NewLine + df : "");
         }
         catch (Exception ex)
         {
             return $"{Environment.NewLine}Couldn't check for Lunar/PRH duplicate trades: {ex.Message}{Environment.NewLine}";
         }
+    }
+
+    // Dynamic Forces listings imported before the Lunar parser dropped them
+    // (see LunarDistributionParser.IsDynamicForces): fake "DF ..." Dynamite
+    // series that are really exclusive covers of other publishers' books.
+    // A series is removed only when every issue is a DF listing with no
+    // stock, sale, hold or pull - anything the store has used is kept and named.
+    private string RemoveDynamicForcesListings(bool dryRun, out int found)
+    {
+        var trace = new System.Text.StringBuilder();
+        trace.AppendLine("Dynamic Forces (\"DF\") listings - exclusive covers of other books");
+        trace.AppendLine(new string('-', 60));
+
+        var series = _db.AllSeries.Include(s => s.Issues).ThenInclude(i => i.Covers)
+            .Where(s => s.Name.StartsWith("DF ")).ToList()
+            .Where(s => s.Issues.All(i => LunarDistributionParser.IsDynamicForces(s.Name, i.Publisher))).ToList();
+
+        found = 0;
+        foreach (var s in series.OrderBy(s => s.Name))
+        {
+            var issueIds = s.Issues.Select(i => i.Id).ToList();
+            var coverIds = s.Issues.SelectMany(i => i.Covers).Select(c => c.Id).ToList();
+            if (s.Issues.SelectMany(i => i.Covers).Any(c => c.StockQuantity > 0)
+                || _db.SaleLines.Any(l => l.CoverId != null && coverIds.Contains(l.CoverId.Value))
+                || _db.IssueHolds.Any(h => h.IssueId != null && issueIds.Contains(h.IssueId.Value))
+                || _db.PullListEntries.Any(p => p.SeriesId == s.Id))
+            {
+                trace.AppendLine($"  KEPT \"{s.Name}\" - has stock, sales, holds or a pull list.");
+                continue;
+            }
+
+            found++;
+            trace.AppendLine($"  \"{s.Name}\" ({s.Issues.Count} issue(s))");
+            if (dryRun) continue;
+            foreach (var other in _db.AllSeries.Where(o => o.CollectsSeriesId == s.Id).ToList())
+                other.CollectsSeriesId = null;
+            foreach (var issue in s.Issues.ToList())
+            {
+                _db.Covers.RemoveRange(issue.Covers);
+                _db.Issues.Remove(issue);
+            }
+            _db.AllSeries.Remove(s);
+        }
+
+        if (!dryRun && found > 0) _db.SaveChanges();
+        trace.AppendLine(found == 0 ? "Nothing to repair." : $"{found} DF series {(dryRun ? "to remove" : "removed")}.");
+        return trace.ToString();
     }
 
     private static readonly string[] TradeNumberWords =

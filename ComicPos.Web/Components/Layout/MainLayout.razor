@@ -8,10 +8,9 @@
 @inject ComicPos.Core.Services.IWorkerService WorkerService
 @implements IDisposable
 
-@* Redesign 2026-12-02: icon sidebar in three groups (Store / Catalog /
-   Distributors), Repair Catalog as a marked action instead of a buried
-   button, Dark/Light/System switch at the bottom (pure JS, site.js
-   comicPosTheme), and a slide-in menu on narrow screens. Links still go
+@* Redesign 2026-12-02: icon sidebar in groups, and a slide-in menu on
+   narrow screens. 2026-12-12: trimmed to Store / Catalog; distributors,
+   FOC, audit and the theme moved to Settings' tabs (SettingsTabs). Links still go
    through GoTo - see its comment for why these are plain <a> tags. *@
 <div class="pos-shell @(_navOpen ? "nav-open" : "")">
     <header class="pos-topbar">
@@ -25,39 +24,27 @@
     <nav class="pos-sidebar" aria-label="Main">
         <div class="pos-brand"><span class="pos-brand-mark">CP</span>Comic<span>POS</span></div>
 
-        <div class="pos-nav-group">
-            <div class="pos-nav-heading">Store</div>
+        @* Groups fold shut by their heading (2026-12-12); which ones are shut is
+           remembered in the browser (localStorage "cp-nav-shut"). *@
+        @NavGroup("Store", @<text>
             @NavItem("", "dashboard", "Dashboard")
             @NavItem("checkout", "cart", "Checkout")
             @NavItem("customers", "users", "Customers & Pulls")
+            @NavItem("holds", "archive", "Holds")
             @NavItem("inventory", "package", "Inventory")
             @NavItem("history", "receipt", "Sales History")
             @NavItem("sales-reports", "chart", "Sales Reports")
             @NavItem("end-of-day", "clock", "End of Day")
-        </div>
+        </text>)
 
-        <div class="pos-nav-group">
-            <div class="pos-nav-heading">Catalog</div>
+        @NavGroup("Catalog", @<text>
             @NavItem("new-books", "book-open", "New Books")
             @NavItem("series-browse", "library", "Series Browse")
             @NavItem("series-browse?view=collected", "layers", "Collected Editions")
-            @NavItem("foc-report", "calendar", "FOC Report")
             @NavItem("figures", "package", "Figures")
-        </div>
-
-        <div class="pos-nav-group">
-            <div class="pos-nav-heading">Distributors</div>
-            @NavItem("repair-catalog?tools=open", "sync", "Lunar & PRH Sync")
-            @NavItem("import", "upload", "Import Files")
-            @NavItem("repair-catalog", "wrench", "Repair Catalog", "pos-nav-cta")
-        </div>
+        </text>)
 
         <div class="pos-nav-group pos-nav-group-bottom">
-            <div class="theme-switch" role="group" aria-label="Theme">
-                <button type="button" data-theme-opt="dark" onclick="comicPosTheme.set('dark')" title="Dark theme"><Icon Name="moon" />Dark</button>
-                <button type="button" data-theme-opt="light" onclick="comicPosTheme.set('light')" title="Light theme"><Icon Name="sun" />Light</button>
-                <button type="button" data-theme-opt="system" onclick="comicPosTheme.set('system')" title="Follow the computer's setting"><Icon Name="monitor" />Auto</button>
-            </div>
             @* Shows "Not set" while locked: Current stays set on lockout (so the
                gate knows who was working), but they are not logged in. *@
             <div class="pos-worker-chip" role="button" tabindex="0" title="Switch worker" @onclick="OpenWorkerLogin">
@@ -90,6 +77,13 @@
         {
             <WorkerGateOverlay />
         }
+        else if (ManagerRoutes.Contains(CurrentRelativePath()) && CurrentWorker.Current?.IsManager != true)
+        {
+            <div class="empty-state" role="alert" style="margin-top:40px">
+                <p><b>Managers only.</b> @CurrentWorker.Current?.Name isn't a manager, so this page is closed.</p>
+                <button class="btn-primary" @onclick="@(() => _showWorkerLogin = true)">Switch worker</button>
+            </div>
+        }
         else
         {
             @* Re-keyed by a click on the page you're already on: Blazor throws the
@@ -108,6 +102,25 @@
     private string WorkerName => CurrentWorker.Current != null && !CurrentWorker.IsLocked ? CurrentWorker.Current.Name : "Not set";
     private string WorkerInitials => WorkerName == "Not set" ? "?"
         : string.Concat(WorkerName.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(w => char.ToUpperInvariant(w[0])));
+
+    private HashSet<string> _shutGroups = new();
+
+    private RenderFragment NavGroup(string name, RenderFragment items) => __builder =>
+    {
+        var shut = _shutGroups.Contains(name);
+        <div class="pos-nav-group">
+            <button type="button" class="pos-nav-heading" aria-expanded="@(!shut)" @onclick="@(() => ToggleGroup(name))">
+                @name<Icon Name="chevron-down" Class="@(shut ? "pos-nav-chev shut" : "pos-nav-chev")" />
+            </button>
+            @if (!shut) { @items }
+        </div>
+    };
+
+    private async Task ToggleGroup(string name)
+    {
+        if (!_shutGroups.Remove(name)) _shutGroups.Add(name);
+        try { await JS.InvokeVoidAsync("localStorage.setItem", "cp-nav-shut", string.Join(",", _shutGroups)); } catch { }
+    }
 
     private RenderFragment NavItem(string href, string icon, string label, string extra = "") => __builder =>
     {
@@ -145,10 +158,16 @@
     // Cool View, see Dashboard.razor) with no transactional actions
     // possible from it, so there's no reason it needs a worker logged in
     // before it can even be looked at.
-    private static readonly HashSet<string> GatedRoutes = new(StringComparer.OrdinalIgnoreCase)
+    //
+    // Roles (2026-12-11): these also need the worker to be a manager.
+    // Every Settings tab (2026-12-12 security review): Import and Repair change
+    // the catalog, so they're behind the same manager gate as Settings itself.
+    private static readonly HashSet<string> ManagerRoutes = SettingsTabs.Tabs.Select(t => t.Href.Split('?')[0]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    // Declared above GatedRoutes: static fields initialise in order, and that one reads this.
+    private static readonly HashSet<string> GatedRoutes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "checkout", "receipts", "history", "sales-reports", "end-of-day", "customers", "inventory", "foc-report", "settings"
-    };
+        "checkout", "receipts", "history", "sales-reports", "end-of-day", "customers", "holds", "inventory"
+    }.Union(ManagerRoutes).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     private bool ShowGate => GatedRoutes.Contains(CurrentRelativePath())
         && (CurrentWorker.Current == null || CurrentWorker.IsLocked);
@@ -158,9 +177,12 @@
         var relative = Nav.Uri.StartsWith(Nav.BaseUri, StringComparison.OrdinalIgnoreCase)
             ? Nav.Uri[Nav.BaseUri.Length..]
             : Nav.Uri;
-        var qIndex = relative.IndexOf('?');
-        if (qIndex >= 0) relative = relative[..qIndex];
-        return relative.TrimEnd('/');
+        // Cut at ? or #, and decode, like the router does (2026-12-12 security
+        // review): "settings#x" or "%73ettings" open Settings, so the gate
+        // must see "settings" too or it would let them through.
+        var cut = relative.IndexOfAny(new[] { '?', '#' });
+        if (cut >= 0) relative = relative[..cut];
+        return Uri.UnescapeDataString(relative).Trim('/');
     }
 
     // First-run sign-up (FirstRunSetup) instead of every page until the store
@@ -196,6 +218,12 @@
             _activitySelfRef = DotNetObjectReference.Create(this);
             try { await JS.InvokeVoidAsync("comicPosActivityWatch.start", _activitySelfRef); }
             catch { /* best effort - worst case the register just never auto-locks */ }
+            try
+            {
+                var shut = await JS.InvokeAsync<string?>("localStorage.getItem", "cp-nav-shut");
+                if (!string.IsNullOrEmpty(shut)) { _shutGroups = shut.Split(',').ToHashSet(); StateHasChanged(); }
+            }
+            catch { }
         }
     }
 
@@ -230,7 +258,9 @@
         _activitySelfRef?.Dispose();
     }
 
-    private string ActiveClass(string relativeHref) => IsSamePage(relativeHref) ? "active" : "";
+    // Settings stays lit on its tab pages (SettingsTabs: FOC, distributors, import, audit).
+    private string ActiveClass(string relativeHref) =>
+        IsSamePage(relativeHref) || (relativeHref == "settings" && SettingsTabs.Tabs.Any(t => t.Href.Split('?')[0] == CurrentRelativePath())) ? "active" : "";
 
     private bool IsSamePage(string relativeHref)
     {

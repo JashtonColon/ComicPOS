@@ -58,6 +58,22 @@ public class StoreSettings
     // from your metron.cloud account.
     public string? MetronApiToken { get; set; }
 
+    // Selling (2026-12-11). Square Terminal: an access token from the Square
+    // Developer dashboard (sandbox tokens while testing) and the paired
+    // Terminal's device id. Blank token = card sales are typed in as before.
+    public string? SquareAccessToken { get; set; }
+    public string? SquareDeviceId { get; set; }
+    public bool SquareSandbox { get; set; } = true;
+    // Windows name of the receipt printer the cash drawer is plugged into.
+    public string? ReceiptPrinterName { get; set; }
+    public bool OpenDrawerOnCash { get; set; }
+    // Loyalty: every LoyaltyEveryDollars a customer spends earns
+    // LoyaltyRewardDollars of store credit. 0 = off.
+    public decimal LoyaltyEveryDollars { get; set; }
+    public decimal LoyaltyRewardDollars { get; set; }
+    // Set when loyalty is turned on: only spending from then counts.
+    public DateTime? LoyaltyStartedAt { get; set; }
+
     // On by default, unlike the FOC auto-email opt-in - a background
     // database backup has no outside-facing side effect to ask permission
     // for first (nothing sent anywhere, no email, no cost), so the safer

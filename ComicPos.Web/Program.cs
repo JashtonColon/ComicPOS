@@ -86,6 +86,7 @@ builder.Services.AddScoped<ISalesHistoryService, SalesHistoryService>();
 builder.Services.AddScoped<ICustomerService, CustomerService>();
 builder.Services.AddScoped<IPullListService, PullListService>();
 builder.Services.AddScoped<IIssueHoldService, IssueHoldService>();
+builder.Services.AddScoped<IAuditLog, AuditLog>();
 builder.Services.AddScoped<IImportService, ImportService>();
 builder.Services.AddScoped<LocgPullImportService>();
 builder.Services.AddScoped<SalesReportService>();
@@ -98,8 +99,6 @@ builder.Services.AddScoped<FigureService>();
 builder.Services.AddScoped<CatalogDriveService>();
 
 // No DbContext dependency - safe (and cheaper) as singletons.
-builder.Services.AddSingleton<IEmailService, EmailService>();
-builder.Services.AddSingleton<IEmailSettingsService, EmailSettingsService>();
 builder.Services.AddSingleton<IStoreSettingsService, StoreSettingsService>();
 builder.Services.AddSingleton<IGcdService, GcdService>();
 builder.Services.AddScoped<ComicPos.Web.Services.CurrentWorkerContext>();
@@ -242,20 +241,25 @@ app.MapGet("/api/figure-image/{figureId:int}", (int figureId, FigureService figu
 
 // One hi-res download per cover at a time: the popup prefetches it, then the zoom asks again.
 var hiResFetches = new System.Collections.Concurrent.ConcurrentDictionary<int, Task<string?>>();
+// GetHiResCoverPath blocks its thread for the whole download; Blazor needs those
+// same pool threads to answer clicks (2026-12-11: 21 at once took 39 threads).
+// Waiting here is async, so a queued download holds no thread.
+var hiResSlots = new SemaphoreSlim(2);
 app.MapGet("/api/cover-image/{coverId:int}/full", async (int coverId, ComicDbContext db, HttpContext http) =>
 {
     // Never keep the zoom waiting on Lunar/PRH (2026-12-04: a spinner for 10 s, or for
     // good when their server hung). A hi-res copy not on disk yet downloads in the
     // background, in its own scope since this request may be gone by then; after
     // 30 s the thumbnail is sent instead, and the next zoom gets the big one.
-    var fetch = hiResFetches.GetOrAdd(coverId, id => Task.Run(() =>
+    var fetch = hiResFetches.GetOrAdd(coverId, id => Task.Run(async () =>
     {
+        await hiResSlots.WaitAsync();
         try
         {
             using var scope = app.Services.CreateScope();
             return scope.ServiceProvider.GetRequiredService<IAutoFetchService>().GetHiResCoverPath(id);
         }
-        finally { hiResFetches.TryRemove(id, out _); }
+        finally { hiResSlots.Release(); hiResFetches.TryRemove(id, out _); }
     }));
     // ?warm: the popup starting the download ahead of a zoom. Answered at once, so
     // a popup with many covers never ties up the browser's few connections.

@@ -3,7 +3,7 @@ using ComicPos.Core.Services;
 namespace ComicPos.Web.Services;
 
 // Web equivalent of MainForm's hourly maintenance timer: the weekly New
-// Books check, the daily FOC-report auto-email, and the daily auto-backup.
+// Books check and the daily auto-backup.
 //
 // Runs on its own background timer with its own DI scope (and therefore
 // its own DbContext instance) per tick - deliberately NOT reusing a
@@ -48,9 +48,6 @@ public class BackgroundJobsService : BackgroundService
         {
             using var scope = _services.CreateScope();
             var autoFetch = scope.ServiceProvider.GetRequiredService<IAutoFetchService>();
-            var email = scope.ServiceProvider.GetRequiredService<IEmailService>();
-            var emailSettings = scope.ServiceProvider.GetRequiredService<IEmailSettingsService>();
-            var focReport = scope.ServiceProvider.GetRequiredService<IFocReportService>();
             var backupService = scope.ServiceProvider.GetRequiredService<IBackupService>();
             var storeSettings = scope.ServiceProvider.GetRequiredService<IStoreSettingsService>();
 
@@ -80,7 +77,10 @@ public class BackgroundJobsService : BackgroundService
             }
             // LOCG subscriptions to series that weren't solicited yet: added once an import brought them in.
             scope.ServiceProvider.GetRequiredService<ComicPos.Data.LocgPullImportService>().ResolveWaiting();
-            TrySendAutoFocReport(email, emailSettings, focReport);
+            // Pulls on series that went quiet turn off (and back on when the series returns); each change is in the Audit Log.
+            var audit = scope.ServiceProvider.GetRequiredService<IAuditLog>();
+            foreach (var change in scope.ServiceProvider.GetRequiredService<IPullListService>().AutoDropQuietSeries(DateTime.Now))
+                audit.Write("Comic POS", "Pull list auto-drop", change);
             TryAutoBackup(backupService, storeSettings);
         }
         catch (Exception ex)
@@ -160,40 +160,8 @@ public class BackgroundJobsService : BackgroundService
         }
     }
 
-    // Opt-in (Settings > Email > "Auto-email FOC report daily"). Sends the
-    // same compact buy report the FOC Report page's "Send Email to Admin"
-    // button sends, once a day, with no manual click needed. Skipped
-    // entirely if there's nothing to buy, to avoid pointless daily noise;
-    // skipped (and retried next hour) if sending fails, e.g. bad SMTP
-    // settings or no network, so one bad night doesn't disable it for good.
-    private void TrySendAutoFocReport(IEmailService email, IEmailSettingsService emailSettings, IFocReportService focReport)
-    {
-        var settings = emailSettings.Load();
-        if (!settings.AutoSendFocReport) return;
-        if (settings.LastFocReportSentAt.HasValue &&
-            (DateTime.Now - settings.LastFocReportSentAt.Value).TotalHours < 20)
-            return;
-
-        try
-        {
-            var daysAhead = settings.FocReportDaysAhead > 0 ? settings.FocReportDaysAhead : 14;
-            var entries = focReport.GetUpcomingFocReport(daysAhead);
-            if (entries.Count > 0)
-                email.SendFocReport(entries, settings);
-
-            settings.LastFocReportSentAt = DateTime.Now;
-            emailSettings.Save(settings);
-        }
-        catch (Exception ex)
-        {
-            // Leave LastFocReportSentAt untouched so the next tick retries.
-            _logger.LogWarning(ex, "Auto FOC report email failed");
-        }
-    }
-
-    // Opt-out (Settings > Backups > "Automatically back up daily"). Mirrors
-    // TrySendAutoFocReport's "is it time yet?" shape exactly, just against
-    // BackupService/LastAutoBackupAt instead of the email side.
+    // Opt-out (Settings > Backups > "Automatically back up daily"). Runs at most
+    // once every ~20 hours, tracked by LastAutoBackupAt.
     private void TryAutoBackup(IBackupService backupService, IStoreSettingsService storeSettings)
     {
         var settings = storeSettings.Load();

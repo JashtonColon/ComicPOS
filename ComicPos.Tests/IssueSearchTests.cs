@@ -23,6 +23,8 @@ public class IssueSearchTests
                 db.AllSeries.AddRange(
                     new Series { Name = "SPIDER-MAN", StartYear = 2024, Issues = { I(1, 1), I(12, 6), I(2, 2) } },
                     new Series { Name = "BATMAN", StartYear = 2025, Issues = { I(12, 3) } });
+                // "batman" must put the ongoing BATMAN above a newer omnibus with "batman" inside its name.
+                db.AllSeries.Add(new Series { Name = "ABSOLUTE BATMAN OMNIBUS HC", StartYear = 2027, Issues = { new Issue { IssueNumber = 1, Type = IssueType.CollectedEdition, ReleaseDate = new DateOnly(2027, 5, 1) } } });
                 db.SaveChanges();
             }
 
@@ -35,6 +37,7 @@ public class IssueSearchTests
                 Assert.Single(inv.SearchIssues("batman 12"));
                 Assert.Empty(inv.SearchIssues("batman 13"));
                 Assert.Empty(inv.SearchIssues("  "));
+                Assert.Equal("BATMAN", inv.SearchIssues("batman")[0].Series.Name);
             }
         }
         finally

@@ -1,0 +1,64 @@
+@using ComicPos.Core
+@using ComicPos.Core.Models
+@using ComicPos.Core.Services
+@inject ICheckoutService Checkout
+@inject IIssueHoldService IssueHolds
+@inject ComicPos.Web.Services.CurrentWorkerContext CurrentWorker
+
+@* Take a deposit on a hold (2026-12-11). The money becomes the customer's store
+   credit (CheckoutService.SellStoreCredit): it's in the drawer and End of Day
+   today, comes off the price at pickup, and stays theirs if the hold is cancelled. *@
+
+<Modal Show="@(Hold != null)" Title="Take a deposit" OnBackdropClick="Close">
+    @if (Hold != null)
+    {
+        <p>@HoldStatus.CoverName(Hold) of <b>@HoldStatus.BookName(Hold)</b> for @(Hold.Customer?.Name ?? "this customer").</p>
+        @if (Hold.DepositAmount > 0) { <p class="help-text">Already paid: @Hold.DepositAmount.ToString("C")</p> }
+        <div class="form-row">
+            <label>Amount</label>
+            <input type="text" data-autofocus aria-label="Deposit amount" value="@_amount" @oninput="e => _amount = e.Value?.ToString() ?? string.Empty" />
+        </div>
+        <p class="help-text">It goes onto their store credit. At pickup, ring up the book and use their store credit.</p>
+        @if (_error != null) { <p class="error-text" role="alert">@_error</p> }
+        <div class="form-actions">
+            <button class="btn-ghost" @onclick="Close">Cancel</button>
+            <button class="btn-primary" disabled="@_busy" @onclick="@(() => Take("Cash"))">Paid cash</button>
+            <button class="btn-primary" disabled="@_busy" @onclick="@(() => Take("Card"))">Paid by card</button>
+        </div>
+    }
+</Modal>
+
+@code {
+    [Parameter] public IssueHold? Hold { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnTaken { get; set; }
+
+    private string _amount = "";
+    private string? _error;
+    private bool _busy;
+    private int? _for;
+
+    protected override void OnParametersSet()
+    {
+        if (Hold?.Id != _for) { _for = Hold?.Id; _amount = ""; _error = null; }
+    }
+
+    private Task Close() => OnClose.InvokeAsync();
+
+    private async Task Take(string method)
+    {
+        _error = null;
+        if (Hold == null) return;
+        if (!decimal.TryParse(_amount.Trim().TrimStart('$'), out var amount) || amount <= 0) { _error = "Type the amount, like 10 or 10.00."; return; }
+        _busy = true;
+        try
+        {
+            var book = HoldStatus.BookName(Hold) + (Hold.Issue != null ? $" ({HoldStatus.CoverName(Hold)})" : "");
+            Checkout.SellStoreCredit(Hold.CustomerId, amount, method, $"Deposit: {book}", CurrentWorker.Current?.Name);
+            IssueHolds.RecordDeposit(Hold.Id, SaleMath.Cents(amount));
+            await OnTaken.InvokeAsync();
+        }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+}

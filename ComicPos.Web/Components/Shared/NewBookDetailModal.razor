@@ -29,14 +29,19 @@
             {
                 <div class="cover-pick">
                     @* Load-ahead (2026-12-01): prefetch the large image as soon as the
-                       popup opens, so the first zoom doesn't wait on Lunar/PRH. *@
-                    @if (HasImage(cover))
+                       popup opens, so the first zoom doesn't wait on Lunar/PRH.
+                       Main cover only (2026-12-11): every cover started a ~5 MB
+                       download holding a server thread - 21 for one popup, which
+                       slowed every click until they finished. Others load on zoom. *@
+                    @if (HasImage(cover) && cover == CoverLabel.Ordered(Issue.Covers).FirstOrDefault(HasImage))
                     {
                         <link rel="prefetch" href="@($"/api/cover-image/{cover.Id}/full?warm")" />
                     }
                     <div class="cover-frame" role="button" tabindex="0" title="View full size" @onclick="@(() => OpenZoom(cover))"
                          @onkeydown="@(e => { if (e.Key is "Enter" or " ") OpenZoom(cover); })">
-                        <img src="@(HasImage(cover) ? $"/api/cover-image/{cover.Id}" : "/img/no-cover.svg")" alt="@CoverLabel.Of(cover)"
+                        @* lazy (2026-12-11): a 33-cover book queued all 33 pictures, 6 at a
+                           time, behind the drive - the visible row took ~0.9 s. *@
+                        <img loading="lazy" decoding="async" src="@(HasImage(cover) ? $"/api/cover-image/{cover.Id}" : "/img/no-cover.svg")" alt="@CoverLabel.Of(cover)"
                              class="@(HasImage(cover) ? "" : "is-placeholder")"
                              onerror="this.onerror=null;this.classList.add('is-placeholder');this.src='/img/no-cover.svg';" />
                     </div>
@@ -89,7 +94,7 @@
 
 <HoldCopyModal Show="_showHold" IssueLabel="@Title"
                KnownCoverLetters="@(Issue?.Covers.Select(c => c.CoverLetter).Distinct().OrderBy(x => x).ToList() ?? new())"
-               DefaultCoverLetter="@(Issue != null && Issue.Covers.Count > 0 ? Issue.Covers.OrderBy(c => c.CoverLetter).First().CoverLetter : "A")"
+               DefaultCoverLetter="@_holdCover" Covers="@Issue?.Covers"
                OnSave="OnHoldSave" OnClose="@(() => _showHold = false)" />
 
 @code {
@@ -98,6 +103,8 @@
     [Parameter] public EventCallback OnClose { get; set; }
     // Off in Series Browse, which is already showing the series.
     [Parameter] public bool ShowSeriesLink { get; set; }
+    // Lets a page that lists holds (the Holds page) refresh after one is placed here.
+    [Parameter] public EventCallback OnHoldPlaced { get; set; }
 
     private string? _zoomSrc;
     private string _zoomTitle = "";
@@ -164,19 +171,25 @@
         _showAddToPullList = true;
     }
 
+    private string _holdCover = "A";
+
+    // Starts on the main cover; the hold form's dropdown picks any other.
     private void OpenHold()
     {
+        _holdCover = CoverLabel.Ordered(Issue?.Covers ?? new()).FirstOrDefault()?.CoverLetter ?? "A";
         _pullListMessage = null;
         _showHold = true;
     }
 
-    private void OnHoldSave((int CustomerId, string CoverLetter, int Quantity, string? Notes) result)
+    private async Task OnHoldSave((int CustomerId, string CoverLetter, int Quantity, string? Notes) result)
     {
         if (Issue == null) return;
         IssueHolds.CreateHold(result.CustomerId, Issue.Id, result.CoverLetter, result.Quantity, result.Notes);
         var customerName = Customers.FindById(result.CustomerId)?.Name ?? "that customer";
-        _pullListMessage = $"Holding {result.Quantity} of cover {result.CoverLetter} for {customerName}. It's on their customer page under Holds.";
+        var coverName = Issue.Covers.FirstOrDefault(c => c.CoverLetter == result.CoverLetter) is { } held ? CoverLabel.Of(held) : $"cover {result.CoverLetter}";
+        _pullListMessage = $"Holding {result.Quantity} of {coverName} for {customerName}. It's on their customer page under Holds.";
         _showHold = false;
+        await OnHoldPlaced.InvokeAsync();
     }
 
     private void OnPullListSave((int CustomerId, string CoverLetter, int Quantity, string? Notes) result)

@@ -14,8 +14,11 @@ public class IssueHold
     public int CustomerId { get; set; }
     public Customer Customer { get; set; } = null!;
 
-    public int IssueId { get; set; }
-    public Issue Issue { get; set; } = null!;
+    // Null for a custom hold (2026-12-12): something not in the catalog,
+    // described in Item instead ("Spawn #1 CGC 9.8", "Batman statue").
+    public int? IssueId { get; set; }
+    public Issue? Issue { get; set; }
+    public string? Item { get; set; }
 
     // Which specific cover variant, same convention as PullListEntry -
     // defaults to "A" when the customer doesn't care which printing.
@@ -39,8 +42,19 @@ public class IssueHold
     // reopen exactly those holds. Null for holds closed by hand.
     public int? FulfilledBySaleId { get; set; }
 
+    // When staff ordered a copy from the distributor for this hold (a
+    // special order). Null = not ordered; the hold is waiting on stock
+    // the store already has or will get anyway.
+    public DateTime? OrderedAt { get; set; }
+
     // A hold that's no longer wanted (customer changed their mind) -
     // separate from IsFulfilled so "cancelled" and "picked up" aren't the
     // same bucket when looking back at history.
     public bool IsCancelled { get; set; }
+
+    // Money paid up front (2026-12-11). It's kept as the customer's store credit
+    // (CheckoutService.SellStoreCredit), so it comes off at pickup and isn't lost
+    // if the hold is cancelled; this records how much of that credit is for this hold.
+    // shortcut: voiding the deposit sale takes the credit back but leaves this number; add a DepositSaleId if voided deposits happen.
+    public decimal DepositAmount { get; set; }
 }

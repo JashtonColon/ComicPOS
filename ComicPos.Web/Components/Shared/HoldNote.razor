@@ -1,0 +1,34 @@
+@* A hold's note (2026-12-12): shown in full as readable text, and edited in a
+   popup with a big box, instead of a narrow one-line input that cut it off. *@
+@namespace ComicPos.Web.Components.Shared
+@using ComicPos.Core.Models
+@using ComicPos.Core.Services
+@inject IIssueHoldService IssueHolds
+
+<button type="button" class="hold-note-view @(string.IsNullOrWhiteSpace(Hold.Notes) ? "is-empty" : "")" title="Click to edit the note" @onclick="Open" @onclick:stopPropagation>
+    <Icon Name="edit" />
+    <span>@(string.IsNullOrWhiteSpace(Hold.Notes) ? "Add a note" : Hold.Notes)</span>
+</button>
+
+<Modal Show="_editing" Title="@($"Note: {HoldStatus.BookName(Hold)}")" OnBackdropClick="@(() => _editing = false)">
+    <textarea rows="7" style="width:100%;font-size:16px" aria-label="Note for this hold" placeholder="e.g. for her son - text, don't call" value="@_text" @oninput="@(e => _text = e.Value?.ToString() ?? "")"></textarea>
+    <div class="form-actions">
+        <button class="btn-ghost" @onclick="@(() => _editing = false)">Cancel</button>
+        <button class="btn-primary" @onclick="Save">Save note</button>
+    </div>
+</Modal>
+
+@code {
+    [Parameter, EditorRequired] public IssueHold Hold { get; set; } = null!;
+    private bool _editing;
+    private string _text = "";
+
+    private void Open() { _text = Hold.Notes ?? ""; _editing = true; }
+
+    private void Save()
+    {
+        IssueHolds.SetNotes(Hold.Id, _text);
+        Hold.Notes = string.IsNullOrWhiteSpace(_text) ? null : _text.Trim();
+        _editing = false;
+    }
+}

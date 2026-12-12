@@ -53,4 +53,13 @@ public interface ICheckoutService
     // the sale is already voided, so it can't be "un-voided" by accident
     // or double-restock the same stock twice.
     void VoidSale(int saleId);
+
+    // The customer pays money that becomes their store credit (a hold deposit,
+    // a gift card): a sale with no items, so the drawer and End of Day see the
+    // cash or card, but it isn't revenue until the credit is spent on books.
+    // Loyalty: store credit for every `everyDollars` the customer has now spent
+    // in total (books after discounts, before tax). Returns what was given.
+    decimal AwardLoyalty(Sale sale, decimal everyDollars, decimal rewardDollars, DateTime countFrom);
+
+    Sale SellStoreCredit(int customerId, decimal amount, string paymentMethod, string reason, string? servedBy = null);
 }

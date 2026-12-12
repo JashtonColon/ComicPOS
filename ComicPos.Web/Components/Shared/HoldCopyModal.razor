@@ -37,16 +37,32 @@
     </div>
 
     <div class="form-row-split">
+        @if (!NoCover)
+        {
         <div class="form-row">
             <label>Cover:*</label>
-            <input list="hold-cover-letters" value="@_cover" @oninput="e => _cover = e.Value?.ToString() ?? string.Empty" maxlength="1" />
-            <datalist id="hold-cover-letters">
-                @foreach (var letter in KnownCoverLetters)
-                {
-                    <option value="@letter"></option>
-                }
-            </datalist>
+            @if (Covers is { Count: > 0 })
+            {
+                @* Real cover names, not bare letters (2026-12-11): "Cover C" means nothing at the counter. *@
+                <select value="@_cover" @onchange="@(e => _cover = e.Value?.ToString() ?? "A")" aria-label="Cover">
+                    @foreach (var c in ComicPos.Core.CoverLabel.Ordered(Covers))
+                    {
+                        <option value="@c.CoverLetter">@ComicPos.Core.CoverLabel.Of(c)@(c.StockQuantity > 0 ? $" ({c.StockQuantity} in stock)" : "")</option>
+                    }
+                </select>
+            }
+            else
+            {
+                <input list="hold-cover-letters" value="@_cover" @oninput="e => _cover = e.Value?.ToString() ?? string.Empty" maxlength="1" />
+                <datalist id="hold-cover-letters">
+                    @foreach (var letter in KnownCoverLetters)
+                    {
+                        <option value="@letter"></option>
+                    }
+                </datalist>
+            }
         </div>
+        }
         <div class="form-row">
             <label>Quantity:*</label>
             <input type="number" min="1" value="@_quantity" @oninput="e => int.TryParse(e.Value?.ToString(), out _quantity)" />
@@ -74,8 +90,12 @@
     [Parameter] public string IssueLabel { get; set; } = "";
     [Parameter] public List<string> KnownCoverLetters { get; set; } = new();
     [Parameter] public string DefaultCoverLetter { get; set; } = "A";
+    // When given, the cover is picked from these by name instead of typed as a letter.
+    [Parameter] public List<Cover>? Covers { get; set; }
     [Parameter] public EventCallback<(int CustomerId, string CoverLetter, int Quantity, string? Notes)> OnSave { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
+    // A custom hold: no catalog book, so no cover to pick.
+    [Parameter] public bool NoCover { get; set; }
 
     private string _searchText = "";
     private List<Customer> _results = new();
@@ -121,7 +141,7 @@
         if (_selectedCustomer == null) { _error = "Pick a customer from the search results first."; return; }
 
         var cover = (_cover ?? "").Trim().ToUpperInvariant();
-        if (cover.Length != 1 || !char.IsLetter(cover[0])) { _error = "Cover letter must be a single letter (A, B, C, ...)."; return; }
+        if (!NoCover && Covers is not { Count: > 0 } && (cover.Length != 1 || !char.IsLetter(cover[0]))) { _error = "Cover letter must be a single letter (A, B, C, ...)."; return; }
 
         if (_quantity < 1) { _error = "Quantity must be a whole number, 1 or more."; return; }
 

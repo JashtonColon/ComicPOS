@@ -266,7 +266,9 @@ window.comicPosUpdate = {
             a.style.visibility = can ? '' : 'hidden';
         });
     }
-    const all = () => document.querySelectorAll('.book-shelf[id]').forEach(update);
+    // At most once a frame: a Blazor redraw is many DOM changes, and each measure forces a layout.
+    let queued = false;
+    const all = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; document.querySelectorAll('.book-shelf[id]').forEach(update); }); };
     document.addEventListener('scroll', e => { if (e.target instanceof Element && e.target.matches('.book-shelf')) update(e.target); }, true);
     window.addEventListener('resize', all);
     // Blazor draws the shelves after load and redraws them when the data changes.
@@ -274,3 +276,12 @@ window.comicPosUpdate = {
     // Covers load late and widen the row.
     document.addEventListener('load', e => { if (e.target instanceof HTMLImageElement && e.target.closest('.book-shelf')) all(); }, true);
 })();
+
+// Saves text as a file download (2026-12-11: Sales Reports' accounting CSV).
+window.comicPosDownload = function (fileName, text) {
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = fileName;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+};

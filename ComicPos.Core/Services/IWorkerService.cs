@@ -11,6 +11,8 @@ public interface IWorkerService
     List<Worker> GetActiveWorkers();
     List<Worker> GetAllWorkers();
     Worker AddWorker(string name, string pin);
+    // Refuses to take away the last active manager.
+    void SetManager(int workerId, bool isManager);
     void SetActive(int workerId, bool isActive);
     void UpdatePin(int workerId, string pin);
     // Not blank, and not another active worker's name (the register lists names to pick from).

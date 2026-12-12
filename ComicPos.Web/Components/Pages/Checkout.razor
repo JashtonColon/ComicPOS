@@ -4,6 +4,7 @@
 @using ComicPos.Core.Services
 @inject ICheckoutService CheckoutService
 @inject ICustomerService Customers
+@inject IIssueHoldService IssueHolds
 @inject ISalesHistoryService SalesHistory
 @inject IStoreSettingsService StoreSettingsService
 @inject ComicPos.Web.Services.CurrentWorkerContext CurrentWorker
@@ -111,6 +112,33 @@
                     }
                 </div>
             }
+            @* This customer's open holds, notes first in mind (2026-12-11): a hold
+               can carry a promise made earlier - "ordered in the 20% off sale,
+               honor the sale price" - and the cashier ringing it up has to see it. *@
+            @if (_sale.CustomerId.HasValue && _customerHolds.Count > 0)
+            {
+                <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
+                    <p class="list-row-title" style="margin:0 0 6px">On hold for them (@_customerHolds.Count)</p>
+                    @foreach (var h in _customerHolds)
+                    {
+                        <div style="margin-bottom:8px">
+                            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                                <span><HoldTitle Hold="h" /></span>
+                                <span class="list-row-sub">@HoldStatus.CoverName(h)@(h.Quantity > 1 ? $" x{h.Quantity}" : "")</span>
+                                <HoldStatus Hold="h" ShelfCopies="@_customerHoldShelf.GetValueOrDefault(h.Id)" />
+                                @if (h.DepositAmount > 0)
+                                {
+                                    <span class="badge" title="Paid up front - it's on their store credit; use it on this sale">@h.DepositAmount.ToString("C") deposit</span>
+                                }
+                            </div>
+                            @if (!string.IsNullOrWhiteSpace(h.Notes))
+                            {
+                                <div class="status-banner is-warn" role="note" style="margin:4px 0 0;padding:6px 10px"><Icon Name="alert" /><span>@h.Notes</span></div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
         </div>
 
         <div class="panel" style="margin-top:14px">
@@ -187,6 +215,20 @@
         </div>
     </div>
 </div>
+
+@if (_reader != null)
+{
+    @* Square Terminal (2026-12-11): the card part goes to the reader; the sale
+       is saved only once Square says COMPLETED. *@
+    <Modal Show="true" Title="Card reader" OnBackdropClick="@(() => { })">
+        <p style="font-size:var(--fs-lg);font-weight:700">@_reader.Amount.ToString("C") on the Square Terminal</p>
+        <p role="status">@_reader.Status</p>
+        <div class="form-actions">
+            <button class="btn-ghost" @onclick="CancelReader">Cancel card payment</button>
+            <button class="btn-ghost" @onclick="SkipReader" title="Only if the card was run some other way - the sale saves as a card sale">Card was run another way</button>
+        </div>
+    </Modal>
+}
 
 @if (_lowStockWarnings != null)
 {
@@ -356,6 +398,7 @@
             _storeCreditToApplyInput = SaleContext.StoreCreditToApplyInput;
             if (_sale.CustomerId.HasValue)
                 _storeCreditBalance = Customers.GetStoreCreditBalance(_sale.CustomerId.Value);
+            LoadCustomerHolds();
         }
         else
         {
@@ -653,7 +696,19 @@
         // against the PREVIOUS customer's balance - it was never this
         // new customer's to spend.
         _sale.StoreCreditUsed = 0;
+        LoadCustomerHolds();
         RefreshCart();
+    }
+
+    private List<IssueHold> _customerHolds = new();
+    private Dictionary<int, int> _customerHoldShelf = new();
+
+    private void LoadCustomerHolds()
+    {
+        _customerHolds = _sale.CustomerId is int id
+            ? IssueHolds.GetForCustomer(id).Where(h => !h.IsFulfilled && !h.IsCancelled).ToList()
+            : new();
+        _customerHoldShelf = IssueHolds.ShelfCopiesFor(_customerHolds);
     }
 
     private void OnStoreCreditInputChanged(ChangeEventArgs e)
@@ -742,7 +797,7 @@
             return;
         }
 
-        FinishSale();
+        PayThenFinish();
     }
 
     private void CancelLowStockConfirm() => _lowStockWarnings = null;
@@ -750,6 +805,108 @@
     private void ConfirmLowStockAndComplete()
     {
         _lowStockWarnings = null;
+        PayThenFinish();
+    }
+
+    private sealed class ReaderWait
+    {
+        public decimal Amount;
+        public string Status = "Sending to the reader...";
+        public string? CheckoutId;
+        public bool CancelSent;
+        public readonly CancellationTokenSource Stop = new();
+    }
+    private ReaderWait? _reader;
+
+    private decimal CardPart => _amountDue <= 0 ? 0 : PayMethod switch { "Card" => _amountDue, "Split" => _amountDue - Tendered, _ => 0 };
+
+    private void PayThenFinish()
+    {
+        var s = StoreSettingsService.Load();
+        if (CardPart <= 0 || string.IsNullOrWhiteSpace(s.SquareAccessToken) || string.IsNullOrWhiteSpace(s.SquareDeviceId)) { FinishSale(); return; }
+        _reader = new ReaderWait { Amount = CardPart };
+        _ = RunReader(_reader, s);
+    }
+
+    // shortcut: if this tab is closed while the customer is paying, the card is
+    // charged but the sale isn't saved - check Square's dashboard; a fix would
+    // save the sale as "pending card" first.
+    private async Task RunReader(ReaderWait w, StoreSettings s)
+    {
+        try
+        {
+            using var http = new HttpClient();
+            var square = new ComicPos.Data.SquareTerminal(http, s.SquareAccessToken!, s.SquareDeviceId!, s.SquareSandbox);
+            var c = await square.StartAsync(w.Amount, $"{s.StoreName} sale", w.Stop.Token);
+            w.CheckoutId = c.Id;
+            var giveUpAt = DateTime.Now.AddMinutes(5);
+            while (true)
+            {
+                if (c.Status == "COMPLETED" || c.Status == "CANCELED")
+                {
+                    await InvokeAsync(() =>
+                    {
+                        if (_reader != w) return;
+                        _reader = null;
+                        if (c.Status == "COMPLETED") FinishSale();
+                        else _completeError = "The card payment was cancelled on the reader. Nothing was charged.";
+                        StateHasChanged();
+                    });
+                    return;
+                }
+                w.Status = c.Status switch
+                {
+                    "PENDING" => "Waiting for the customer to tap, insert or swipe...",
+                    "IN_PROGRESS" => "The customer is paying...",
+                    "CANCEL_REQUESTED" => "Cancelling...",
+                    _ => c.Status,
+                };
+                await InvokeAsync(StateHasChanged);
+                if (DateTime.Now > giveUpAt && !w.CancelSent) { w.CancelSent = true; await square.CancelAsync(c.Id); }
+                if (w.CancelSent && w.Stop.IsCancellationRequested) return;
+                await Task.Delay(2000, w.Stop.Token);
+                c = await square.GetAsync(c.Id, w.Stop.Token);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            await InvokeAsync(() =>
+            {
+                if (_reader != w) return;
+                _reader = null;
+                _completeError = $"Card reader: {ex.Message}";
+                StateHasChanged();
+            });
+        }
+    }
+
+    // Asks Square to cancel; the wait closes when the reader says CANCELED
+    // (or COMPLETED, if the customer had already paid).
+    private async Task CancelReader()
+    {
+        var w = _reader;
+        if (w == null) return;
+        if (w.CheckoutId == null) { w.Stop.Cancel(); _reader = null; return; }
+        if (w.CancelSent) return;
+        w.CancelSent = true;
+        w.Status = "Cancelling...";
+        var s = StoreSettingsService.Load();
+        try
+        {
+            using var http = new HttpClient();
+            await new ComicPos.Data.SquareTerminal(http, s.SquareAccessToken!, s.SquareDeviceId!, s.SquareSandbox).CancelAsync(w.CheckoutId);
+        }
+        catch (Exception ex) { w.Status = $"Couldn't cancel: {ex.Message}"; w.CancelSent = false; }
+    }
+
+    private async Task SkipReader()
+    {
+        var w = _reader;
+        if (w == null) return;
+        await CancelReader();
+        w.Stop.Cancel();
+        _reader = null;
         FinishSale();
     }
 
@@ -809,6 +966,21 @@
             return;
         }
         var receiptBody = ComicPos.Web.Services.ReceiptHtml.Build(completingSale, customerNameForReceipt, servedByForReceipt, tendered, change);
+
+        if (store.LoyaltyEveryDollars > 0 && store.LoyaltyStartedAt is DateTime loyaltyFrom)
+        {
+            try
+            {
+                var reward = CheckoutService.AwardLoyalty(completingSale, store.LoyaltyEveryDollars, store.LoyaltyRewardDollars, loyaltyFrom);
+                if (reward > 0) receiptBody += $"<p style=\"text-align:center;font-weight:700\">Loyalty reward: {reward:C} added to your store credit!</p>";
+            }
+            catch (Exception ex) { _completeError = $"Sale saved, but the loyalty reward failed: {ex.Message}"; }
+        }
+        if (store.OpenDrawerOnCash && !string.IsNullOrWhiteSpace(store.ReceiptPrinterName) && completingSale.CashAmount != 0)
+        {
+            try { ComicPos.Web.Services.CashDrawer.Open(store.ReceiptPrinterName); }
+            catch (Exception ex) { _completeError = $"Sale saved, but the cash drawer didn't open: {ex.Message}"; }
+        }
 
         _sale = CheckoutService.StartSale();
         SaleContext.Clear();

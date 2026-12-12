@@ -1,0 +1,78 @@
+@* Where a held book stands (2026-12-11). Both the Holds page and the
+   customer page use it, so "is it here yet?" reads the same everywhere.
+   One kind of hold covers both cases: a special order is a hold on a
+   book that hasn't come in yet, and this badge tells you which you have. *@
+@namespace ComicPos.Web.Components.Shared
+@using ComicPos.Core.Models
+
+<span class="badge @Css" title="@Title">@Text</span>
+
+@code {
+    [Parameter, EditorRequired] public IssueHold Hold { get; set; } = null!;
+    // This hold's own copies, from IIssueHoldService.ShelfCopiesFor.
+    [Parameter] public int ShelfCopies { get; set; }
+
+    public enum Kind { InStore, SpokenFor, NotInStock, OnOrder, Due, NoDate, Custom }
+
+    // Needs Issue.Covers loaded (GetAllOutstanding/GetForCustomer do).
+    public static Kind Of(IssueHold h, int shelfCopies)
+    {
+        if (h.Issue == null) return h.OrderedAt != null ? Kind.OnOrder : Kind.Custom;
+        if (shelfCopies >= h.Quantity) return Kind.InStore;
+        if (h.OrderedAt != null) return Kind.OnOrder;
+        if (h.Issue.Covers.Any(c => c.StockQuantity > 0 && c.CoverLetter.Trim().Equals(h.CoverLetter, StringComparison.OrdinalIgnoreCase))) return Kind.SpokenFor;
+        if (h.Issue.ReleaseDate is not { } d) return Kind.NoDate;
+        return d > DateOnly.FromDateTime(DateTime.Today) ? Kind.Due : Kind.NotInStock;
+    }
+
+    // "Incentive 1:15" rather than the bare code "D".
+    public static string CoverName(IssueHold h) =>
+        h.Issue == null ? "" : h.Issue.Covers.FirstOrDefault(c => c.CoverLetter.Trim().Equals(h.CoverLetter, StringComparison.OrdinalIgnoreCase)) is { } c
+            ? ComicPos.Core.CoverLabel.Of(c) : $"Cover {h.CoverLetter}";
+
+    // Plain text: "BATMAN #12", or a custom hold's item.
+    public static string BookName(IssueHold h) =>
+        h.Issue is { } i ? $"{ComicPos.Core.TradeTitle.Plain(i.Series.Name)} #{i.IssueNumber:0.##}" : h.Item ?? "";
+
+    public static string Label(Kind k) => k switch
+    {
+        Kind.InStore => "In the store",
+        Kind.SpokenFor => "Spoken for",
+        Kind.NotInStock => "Out, none in stock",
+        Kind.OnOrder => "On order",
+        Kind.Due => "Coming soon",
+        Kind.Custom => "Waiting",
+        _ => "No street date"
+    };
+
+    private Kind K => Of(Hold, ShelfCopies);
+
+    private string Css => CssOf(K);
+
+    public static string CssOf(Kind k) => k switch
+    {
+        Kind.InStore => "badge-accent",
+        Kind.SpokenFor or Kind.NotInStock => "badge-warn",
+        Kind.Due or Kind.OnOrder => "badge-info",
+        _ => "badge-muted"
+    };
+
+    private string Text => K switch
+    {
+        Kind.Due => $"Comes out {Hold.Issue!.ReleaseDate:MMM d}",
+        Kind.OnOrder => Hold.Issue?.ReleaseDate > DateOnly.FromDateTime(DateTime.Today) ? $"Ordered, comes out {Hold.Issue!.ReleaseDate:MMM d}" : $"Ordered {Hold.OrderedAt:MMM d}",
+        Kind.SpokenFor when ShelfCopies > 0 => $"Only {ShelfCopies} of {Hold.Quantity} in",
+        _ => Label(K)
+    };
+
+    private string Title => K switch
+    {
+        Kind.InStore => "Copies for this hold are on the shelf. Pull them and let the customer know.",
+        Kind.SpokenFor => "There are copies on the shelf, but pull-list subscribers or older holds come first. It may need ordering.",
+        Kind.NotInStock => "It has come out, but no copies of this cover are in stock. It may need ordering.",
+        Kind.OnOrder => $"Ordered from the distributor on {Hold.OrderedAt:MMM d}, just for this customer.",
+        Kind.Due => "Not out yet, and not ordered for this customer.",
+        Kind.Custom => "Not a catalog book, so the POS can't see it arrive. Mark it ordered when you order it.",
+        _ => "The catalog has no street date for this book."
+    };
+}

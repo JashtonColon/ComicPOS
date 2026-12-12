@@ -1,0 +1,45 @@
+@page "/audit"
+@using ComicPos.Core.Models
+@using ComicPos.Core.Services
+@inject IAuditLog Log
+@rendermode InteractiveServer
+
+@* Audit log (2026-12-11, managers only - MainLayout.ManagerRoutes): who
+   voided, returned, changed store credit, counted stock or changed settings. *@
+
+<PageTitle>Audit Log - Comic POS</PageTitle>
+
+<div class="page-header">
+    <h1>Audit Log</h1>
+    <SettingsTabs />
+    <p class="page-subtitle">Voids, returns, store credit changes, stock counts, settings and worker changes, last 90 days.</p>
+</div>
+
+<div class="toolbar">
+    <ClearableSearchBox Value="@_search" Placeholder="Search worker, action or details..." OnInput="@(e => { _search = e.Value?.ToString() ?? ""; Load(); })" />
+</div>
+
+@if (_entries.Count == 0)
+{
+    <p class="empty-state">Nothing logged@(string.IsNullOrWhiteSpace(_search) ? " yet" : " matches").</p>
+}
+else
+{
+    <table class="pos-table">
+        <thead><tr><th>When</th><th>Worker</th><th>What</th><th>Details</th></tr></thead>
+        <tbody>
+            @foreach (var a in _entries)
+            {
+                <tr><td style="white-space:nowrap">@a.At.ToString("MMM d h:mm tt")</td><td>@(a.Worker ?? "-")</td><td>@a.Action</td><td>@a.Details</td></tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<AuditEntry> _entries = new();
+    private string _search = "";
+
+    protected override void OnInitialized() => Load();
+    private void Load() => _entries = Log.Recent(DateTime.Now.AddDays(-90), _search);
+}

@@ -10,19 +10,24 @@ public class EmailService : IEmailService
 {
     public void SendFocReport(List<FocReportEntry> entries, EmailSettings settings)
     {
-        if (string.IsNullOrWhiteSpace(settings.SmtpHost) || string.IsNullOrWhiteSpace(settings.AdminEmail))
+        if (string.IsNullOrWhiteSpace(settings.AdminEmail))
             throw new InvalidOperationException("Email settings are not configured. Set them in the Settings tab first.");
+        Send(settings.AdminEmail, $"Pull List - Upcoming FOC Report ({DateTime.Now:MMM d, yyyy})", BuildBody(entries), settings);
+    }
 
-        var body = BuildBody(entries);
+    public void Send(string to, string subject, string body, EmailSettings settings)
+    {
+        if (string.IsNullOrWhiteSpace(settings.SmtpHost))
+            throw new InvalidOperationException("Email settings are not configured. Set them in the Settings tab first.");
 
         using var message = new MailMessage
         {
             From = new MailAddress(settings.FromEmail, settings.FromDisplayName),
-            Subject = $"Pull List - Upcoming FOC Report ({DateTime.Now:MMM d, yyyy})",
+            Subject = subject,
             Body = body,
             IsBodyHtml = false
         };
-        message.To.Add(settings.AdminEmail);
+        message.To.Add(to);
 
         using var client = new SmtpClient(settings.SmtpHost, settings.SmtpPort)
         {
@@ -36,13 +41,13 @@ public class EmailService : IEmailService
     public static string BuildBody(List<FocReportEntry> entries)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("Upcoming FOC - Pull List Buy Report");
+        sb.AppendLine("Upcoming FOC - Buy Report (pulls, holds and shelf copies)");
         sb.AppendLine("====================================");
 
         if (entries.Count == 0)
         {
             sb.AppendLine();
-            sb.AppendLine("Nothing with subscribers coming up in this window.");
+            sb.AppendLine("Nothing to order in this window.");
             return sb.ToString();
         }
 
@@ -62,11 +67,7 @@ public class EmailService : IEmailService
             // Compact per-cover breakdown - this is the part meant to be
             // read in a glance before placing the order ("2x A, 1x B"),
             // not just a raw subscriber count.
-            var coverTotals = entry.Subscribers
-                .GroupBy(s => s.PreferredCover)
-                .OrderBy(g => g.Key)
-                .Select(g => $"{g.Sum(s => s.Quantity)}x {g.Key}");
-            sb.AppendLine($"    Covers needed: {string.Join(", ", coverTotals)}");
+            sb.AppendLine($"    Order: {string.Join(", ", entry.Order)}");
 
             foreach (var sub in entry.Subscribers)
             {

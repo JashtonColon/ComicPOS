@@ -31,7 +31,8 @@ public class WorkerService : IWorkerService
         if (_db.Workers.Any(w => w.IsActive && w.Pin == trimmedPin))
             throw new InvalidOperationException("Another active worker already uses that PIN. Pick a different one.");
 
-        var worker = new Worker { Name = name.Trim(), Pin = trimmedPin, IsActive = true };
+        // The first worker runs the store.
+        var worker = new Worker { Name = name.Trim(), Pin = trimmedPin, IsActive = true, IsManager = !_db.Workers.Any() };
         _db.Workers.Add(worker);
         _db.SaveChanges();
         return worker;
@@ -41,6 +42,8 @@ public class WorkerService : IWorkerService
     {
         var worker = _db.Workers.Find(workerId);
         if (worker == null) return;
+        if (!isActive && worker.IsManager && !_db.Workers.Any(o => o.Id != workerId && o.IsActive && o.IsManager))
+            throw new InvalidOperationException("That's the last manager - make someone else a manager first.");
 
         worker.IsActive = isActive;
         _db.SaveChanges();
@@ -124,6 +127,15 @@ public class WorkerService : IWorkerService
         return admin != null;
     }
 
+    public void SetManager(int workerId, bool isManager)
+    {
+        var w = _db.Workers.Find(workerId) ?? throw new InvalidOperationException("That worker is gone.");
+        if (!isManager && w.IsManager && !_db.Workers.Any(o => o.Id != workerId && o.IsActive && o.IsManager))
+            throw new InvalidOperationException("Someone has to stay a manager, or nobody could open Settings.");
+        w.IsManager = isManager;
+        _db.SaveChanges();
+    }
+
     public bool NeedsFirstRunSetup() => !_db.Workers.Any() || OnlyOldDefaultWorker(out _);
 
     public Worker CompleteFirstRunSetup(string name, string pin)
@@ -141,6 +153,7 @@ public class WorkerService : IWorkerService
             admin!.Name = name;
             admin.Pin = pin;
             admin.IsActive = true;
+            admin.IsManager = true;
             _db.SaveChanges();
             return admin;
         }

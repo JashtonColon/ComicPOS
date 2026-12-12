@@ -16,4 +16,9 @@ public class Worker
     public string Pin { get; set; } = "";
 
     public bool IsActive { get; set; } = true;
+
+    // Managers (2026-12-11) can open Settings, Stock Count and the audit log,
+    // void sales and change store credit by hand. Workers who existed before
+    // roles were added became managers, so nobody got locked out.
+    public bool IsManager { get; set; }
 }

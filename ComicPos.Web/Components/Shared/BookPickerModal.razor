@@ -1,0 +1,62 @@
+@* Find one book by series name and number (2026-12-11, moved out of the
+   customer page so the Holds page can use the same search). *@
+@namespace ComicPos.Web.Components.Shared
+@using ComicPos.Core.Models
+@using ComicPos.Core.Services
+@inject IInventoryService Inventory
+
+<Modal Show="Show" Title="@Title" OnBackdropClick="Close">
+    <input type="text" class="search-box" placeholder="Series and issue, e.g. Batman 12" value="@_search" @oninput="OnSearch" aria-label="Find a book" />
+    <div class="list-rows" style="height:260px;overflow-y:auto;margin-top:8px">
+        @foreach (var i in _results)
+        {
+            <div class="list-row" style="cursor:pointer" role="button" tabindex="0" @onclick="@(() => OnPick.InvokeAsync(i))"
+                 @onkeydown="@(e => { if (e.Key is "Enter" or " ") OnPick.InvokeAsync(i); })">
+                <div class="list-row-main">
+                    <span class="list-row-title"><SeriesTitle Name="@i.Series.Name" /> #@i.IssueNumber.ToString("0.##") <span class="list-row-sub">(@i.Series.StartYear)</span></span>
+                    <span class="list-row-sub">@(i.Type == IssueType.CollectedEdition ? "Collected edition" : "Single issue")@Street(i) · @i.Covers.Count cover@(i.Covers.Count == 1 ? "" : "s")</span>
+                </div>
+            </div>
+        }
+        @if (_results.Count == 0)
+        {
+            <p class="help-text" style="padding:10px 12px;margin:0">@(string.IsNullOrWhiteSpace(_search) ? "Type a series name, and the issue number if you know it." : "No books match that.")</p>
+        }
+    </div>
+    @if (OnCustom.HasDelegate && !string.IsNullOrWhiteSpace(_search))
+    {
+        <button class="btn-ghost" style="margin-top:8px;width:100%" @onclick="@(() => OnCustom.InvokeAsync(_search.Trim()))">Not in the catalog? Hold "@_search.Trim()" as typed</button>
+    }
+    <div class="form-actions"><button class="btn-ghost" @onclick="Close">Cancel</button></div>
+</Modal>
+
+@code {
+    [Parameter] public bool Show { get; set; }
+    [Parameter] public string Title { get; set; } = "Find a book";
+    [Parameter] public EventCallback<Issue> OnPick { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    // Given = offer a custom hold on the typed text (anything not in the catalog).
+    [Parameter] public EventCallback<string> OnCustom { get; set; }
+
+    private static string Street(Issue i) => i.ReleaseDate is not { } d ? ""
+        : d > DateOnly.FromDateTime(DateTime.Today) ? $" · comes out {d:MMM d, yyyy}" : $" · out {d:MMM d, yyyy}";
+
+    private string _search = "";
+    private List<Issue> _results = new();
+    private bool _wasShown;
+
+    // Each opening starts with an empty search.
+    protected override void OnParametersSet()
+    {
+        if (Show && !_wasShown) { _search = ""; _results = new(); }
+        _wasShown = Show;
+    }
+
+    private void OnSearch(ChangeEventArgs e)
+    {
+        _search = e.Value?.ToString() ?? "";
+        _results = Inventory.SearchIssues(_search);
+    }
+
+    private Task Close() => OnClose.InvokeAsync();
+}

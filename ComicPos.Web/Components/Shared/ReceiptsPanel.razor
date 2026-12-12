@@ -7,6 +7,7 @@
 @inject IStoreSettingsService StoreSettingsService
 @inject ComicPos.Web.Services.CurrentSaleContext SaleContext
 @inject ComicPos.Web.Services.CurrentWorkerContext CurrentWorker
+@inject IAuditLog Audit
 @inject NavigationManager Nav
 
 @* Every receipt of a day (2026-12-06), walk-ins included: reprint it, return
@@ -64,7 +65,7 @@ else
                         {
                             <button class="btn-ghost btn-sm" @onclick="@(() => OpenReturn(s))">Return / exchange...</button>
                         }
-                        @if (!s.IsVoided && !hasReturns)
+                        @if (!s.IsVoided && !hasReturns && CurrentWorker.Current?.IsManager == true)
                         {
                             <button class="btn-ghost btn-sm btn-remove" @onclick="@(() => _voidChoice = s)">Void...</button>
                         }
@@ -209,6 +210,7 @@ else
 
     private static string Items(Sale s)
     {
+        if (s.Lines.Count == 0 && s.StoreCreditUsed < 0) return $"Store credit bought +{-s.StoreCreditUsed:C}";
         var names = s.Lines.Select(l => (Math.Abs(l.Quantity) > 1 ? $"{Math.Abs(l.Quantity)} x " : "") + ReceiptHtmlName(l)).ToList();
         return names.Count <= 2 ? string.Join(", ", names) : $"{names[0]}, {names[1]} and {names.Count - 2} more";
     }
@@ -228,6 +230,7 @@ else
         try
         {
             Checkout.VoidSale(sale.Id);
+            Audit.Write(CurrentWorker.Current?.Name, "Voided sale", $"Receipt #{sale.Id}, {SaleMath.Subtotal(sale.Lines) + (sale.Tax ?? 0):C}");
             _message = $"Receipt #{sale.Id} voided.";
         }
         catch (InvalidOperationException ex)
@@ -296,6 +299,7 @@ else
         try
         {
             var refund = Checkout.ReturnItems(_returnSale.Id, _returnQty, _returnMethod ?? "", _store.TaxRatePercent, CurrentWorker.Current?.Name);
+            Audit.Write(CurrentWorker.Current?.Name, "Return", $"Receipt #{refund.Id} from #{_returnSale.Id}, {SaleMath.Subtotal(refund.Lines) + (refund.Tax ?? 0):C} {refund.PaymentMethod}");
             _message = $"Return done: receipt #{refund.Id}.";
             var customer = _returnSale.Customer?.Name;
             CloseReturn();

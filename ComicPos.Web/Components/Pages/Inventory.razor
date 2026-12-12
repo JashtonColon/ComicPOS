@@ -178,7 +178,7 @@ else if (_level == 3)
 
 <AddItemModal Show="_showAddItem" OnSaved="OnAddItemSaved" OnClose="@(() => _showAddItem = false)" />
 
-<HoldCopyModal Show="_showHold" IssueLabel="@HoldIssueLabel" KnownCoverLetters="_knownCoverLetters"
+<HoldCopyModal Show="_showHold" IssueLabel="@HoldIssueLabel" KnownCoverLetters="_knownCoverLetters" Covers="@(_coverRows.Select(r => r.Cover).ToList())"
                DefaultCoverLetter="@_holdDefaultCover" OnSave="OnHoldSave" OnClose="@(() => _showHold = false)" />
 
 <SubscribersModal Show="_showSubscribers" Entries="_subscriberEntries" Holds="_subscriberHolds" Title="@_subscribersTitle"
@@ -362,7 +362,7 @@ else if (_level == 3)
         _showAddItem = false;
         _search = "";
         LoadSeriesList();
-        if (!_newBooksDay) return;
+        if (!_newBooksDay) { ShowHoldsFor(saved); return; }
         _subscriberEntries = PullLists.GetForSeries(saved.Issue.SeriesId);
         _subscriberHolds = IssueHolds.GetOutstandingForIssue(saved.IssueId);
         _subscribersTitle = $"Who's pulling {saved.Issue.Series.Name} #{saved.Issue.IssueNumber:0.##}?";
@@ -440,9 +440,31 @@ else if (_level == 3)
     private void SaveStock(CoverRow row, string newValue)
     {
         _saveError = null;
+        var before = row.Cover.StockQuantity;
         if (int.TryParse(newValue, out var stock) && stock >= 0)
             row.Cover.StockQuantity = stock;
-        SaveCover(row.Cover, false, row.Cover.Barcode);
+        var cover = row.Cover;
+        SaveCover(cover, false, cover.Barcode);
+        if (_saveError == null && cover.StockQuantity > before) ShowHoldsFor(cover);
+    }
+
+    // Stock went up (2026-12-12: Wonder Woman #39 came in and nobody was told
+    // it was Devon's): if anyone holds this issue's cover, say who, so the
+    // copy goes in their box instead of on the shelf. Pull-list customers of
+    // the series are listed in the same popup.
+    private void ShowHoldsFor(Cover cover)
+    {
+        var letter = cover.CoverLetter.Trim();
+        var holds = IssueHolds.GetOutstandingForIssue(cover.IssueId)
+            .Where(h => h.CoverLetter.Trim().Equals(letter, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (holds.Count == 0) return;
+        var issue = InventoryService.GetIssue(cover.IssueId);
+        if (issue == null) return;
+        _subscriberHolds = holds;
+        _subscriberEntries = PullLists.GetForSeries(issue.SeriesId);
+        _subscribersTitle = $"On hold: {ComicPos.Core.TradeTitle.Plain(issue.Series.Name)} #{issue.IssueNumber:0.##} - set it aside";
+        _checkInMode = false;
+        _showSubscribers = true;
     }
 
     private void SaveDescription(CoverRow row, string newValue)

@@ -14,6 +14,10 @@ public class Customer
     // 10 percent"). CheckoutService puts it on each line; a clerk can still change a line.
     public decimal DiscountPercent { get; set; }
 
+    // Loyalty steps already rewarded (CheckoutService.AwardLoyalty), so a
+    // return then re-buy can't earn the same step twice.
+    public int LoyaltyStepsPaid { get; set; }
+
     public List<PullListEntry> PullListEntries { get; set; } = new();
 
     // This customer's store-credit ledger - see StoreCreditTransaction

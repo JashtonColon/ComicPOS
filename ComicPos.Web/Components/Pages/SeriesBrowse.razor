@@ -42,7 +42,6 @@
                 <option value="@p" selected="@(p == _publisher)">@p</option>
             }
         </select>
-        <label class="filter-check" title="Hide series with no cover picture on file"><input type="checkbox" checked="@_withPictures" @onchange="@(e => { _withPictures = e.Value is true; ApplyFilter(); })" /> With pictures only</label>
         <select aria-label="Sort" @onchange="@(e => { _sort = e.Value?.ToString() ?? "recent"; ApplyFilter(); })">
             <option value="recent" selected="@(_sort == "recent")">Recently on sale</option>
             <option value="name" selected="@(_sort == "name")">Name A–Z</option>
@@ -222,7 +221,6 @@ else
     private string? _publisher;
     private string _sort = "recent";
     private bool _collectedView;
-    private bool _withPictures; // off by default: never hide data unless asked
 
     private Series? _selected;
     private SeriesCard? _selectedCard;
@@ -280,8 +278,7 @@ else
         // Lunar's store packs ("... BUNDLES OF 25 ...", "(NET)", "PALLET OF 85")
         // aren't series anyone browses - shown only when searched for.
         var q = inView.Where(c => (key.Length == 0 ? !IsStorePack(c.Name) : c.SearchKey.Contains(key, StringComparison.Ordinal))
-            && (_publisher == null || string.Equals(c.Publisher, _publisher, StringComparison.OrdinalIgnoreCase))
-            && (!_withPictures || c.CoverId != null));
+            && (_publisher == null || string.Equals(c.Publisher, _publisher, StringComparison.OrdinalIgnoreCase)));
         _filtered = (_sort switch
         {
             "name" => q.OrderBy(c => c.Name),

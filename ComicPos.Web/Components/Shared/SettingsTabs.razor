@@ -1,0 +1,25 @@
+@* Settings' tabs (2026-12-12): the sidebar was trimmed, so the setup and
+   back-office pages (FOC, distributor sync/repair, import, audit) live here. *@
+@namespace ComicPos.Web.Components.Shared
+@inject NavigationManager Nav
+
+<div class="segmented" role="tablist" aria-label="Settings sections">
+    @foreach (var (href, icon, label) in Tabs)
+    {
+        var on = Current == href.Split('?')[0];
+        <button role="tab" aria-selected="@on" class="@(on ? "active" : "")" @onclick="@(() => Nav.NavigateTo(href))"><Icon Name="@icon" />@label</button>
+    }
+</div>
+
+@code {
+    public static readonly (string Href, string Icon, string Label)[] Tabs =
+    {
+        ("settings", "settings", "General"),
+        ("foc-report", "calendar", "FOC Report"),
+        ("repair-catalog?tools=open", "sync", "Distributors"),
+        ("import", "upload", "Import Files"),
+        ("audit", "book-open", "Audit Log"),
+    };
+
+    private string Current => Nav.ToBaseRelativePath(Nav.Uri).Split('?')[0].TrimEnd('/');
+}

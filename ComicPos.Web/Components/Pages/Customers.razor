@@ -8,12 +8,21 @@
 @inject IIssueHoldService IssueHolds
 @inject IInventoryService Inventory
 @inject ICheckoutService Checkout
+@inject ComicPos.Web.Services.CurrentWorkerContext CurrentWorker
+@inject IAuditLog Audit
 @rendermode InteractiveServer
 
 <PageTitle>Customers - Comic POS</PageTitle>
 
 <div class="page-header">
     <h1>Customers</h1>
+    @if (_screen == Screen.List)
+    {
+        <div class="segmented" role="tablist" aria-label="Customers view">
+            <button role="tab" aria-selected="@(!_pullBoxes)" class="@(!_pullBoxes ? "active" : "")" @onclick="@(() => _pullBoxes = false)"><Icon Name="users" />Customers</button>
+            <button role="tab" aria-selected="@_pullBoxes" class="@(_pullBoxes ? "active" : "")" @onclick="@(() => _pullBoxes = true)"><Icon Name="layers" />Pull boxes</button>
+        </div>
+    }
 </div>
 
 @* The list screen's title is the page header above; deeper screens get a
@@ -26,7 +35,11 @@
     </div>
 }
 
-@if (_screen == Screen.List)
+@if (_screen == Screen.List && _pullBoxes)
+{
+    <PullBoxList OnOpen="SelectCustomer" />
+}
+else if (_screen == Screen.List)
 {
     <div class="toolbar">
         <ClearableSearchBox Value="@_search" Placeholder="Search customers..." OnInput="OnSearchInput" />
@@ -87,10 +100,17 @@ else if (_screen == Screen.Detail && _selectedCustomer != null)
                 {
                     <div class="list-row">
                         <div class="list-row-main">
-                            <span class="list-row-title"><SeriesTitle Name="@h.Issue.Series.Name" /> #@h.Issue.IssueNumber.ToString("0.##")</span>
-                            <span class="list-row-sub">x@(h.Quantity), cover @h.CoverLetter, since @h.CreatedAt.ToString("MMM d")@(string.IsNullOrWhiteSpace(h.Notes) ? "" : $" - {h.Notes}")</span>
+                            <span class="list-row-title"><HoldTitle Hold="h" /></span>
+                            <span class="list-row-sub">x@(h.Quantity), @HoldStatus.CoverName(h), since @h.CreatedAt.ToString("MMM d")</span>
+                            <HoldNote Hold="h" />
                         </div>
+                        <HoldStatus Hold="h" ShelfCopies="@_holdShelf.GetValueOrDefault(h.Id)" />
                         <button class="btn-primary btn-sm" @onclick="@(() => FulfillHold(h.Id))">Picked up</button>
+                        @if (h.OrderedAt != null || HoldStatus.Of(h, _holdShelf.GetValueOrDefault(h.Id)) != HoldStatus.Kind.InStore)
+                        {
+                            <button class="btn-ghost btn-sm" @onclick="@(() => { IssueHolds.SetOrdered(h.Id, h.OrderedAt == null); RefreshHolds(); })">@(h.OrderedAt == null ? "Mark ordered" : "Not ordered")</button>
+                        }
+                        <button class="btn-ghost btn-sm" @onclick="@(() => _depositHold = h)" title="Take money up front; it becomes their store credit">@(h.DepositAmount > 0 ? $"{h.DepositAmount:C} paid" : "Deposit")</button>
                         <button class="btn-ghost btn-sm" @onclick="@(() => CancelHold(h.Id))">Cancel hold</button>
                     </div>
                 }
@@ -100,42 +120,27 @@ else if (_screen == Screen.Detail && _selectedCustomer != null)
 
     @* Hold one book for this customer (2026-12-08): find it by name and number here
        instead of going through Inventory. *@
-    <Modal Show="_showHoldBook" Title="@($"Hold a book for {_selectedCustomer.Name}")" OnBackdropClick="@(() => _showHoldBook = false)">
-        @if (_holdIssue == null)
+    <DepositModal Hold="_depositHold" OnClose="@(() => _depositHold = null)" OnTaken="@(() => { _depositHold = null; RefreshHolds(); })" />
+    <BookPickerModal Show="@(_showHoldBook && _holdIssue == null && _holdItem == null)" Title="@($"Hold a book for {_selectedCustomer.Name}")"
+                     OnPick="PickHoldIssue" OnCustom="@(t => { _holdItem = t; _holdQty = 1; })" OnClose="@(() => _showHoldBook = false)" />
+    <Modal Show="@(_showHoldBook && (_holdIssue != null || _holdItem != null))" Title="@($"Hold a book for {_selectedCustomer.Name}")" OnBackdropClick="@(() => _showHoldBook = false)">
+        @if (_holdIssue != null || _holdItem != null)
         {
-            <input type="text" class="search-box" placeholder="Series and issue, e.g. Batman 12" value="@_holdSearch" @oninput="OnHoldSearch" aria-label="Find a book" />
-            <div class="list-rows" style="height:260px;overflow-y:auto;margin-top:8px">
-                @foreach (var i in _holdResults)
-                {
-                    <div class="list-row" style="cursor:pointer" role="button" tabindex="0" @onclick="@(() => PickHoldIssue(i))"
-                         @onkeydown="@(e => { if (e.Key is "Enter" or " ") PickHoldIssue(i); })">
-                        <div class="list-row-main">
-                            <span class="list-row-title"><SeriesTitle Name="@i.Series.Name" /> #@i.IssueNumber.ToString("0.##")</span>
-                            <span class="list-row-sub">@(i.Type == IssueType.CollectedEdition ? "Collected edition" : "Single issue")@(i.ReleaseDate is { } d ? $" · street {d:MMM d, yyyy}" : "") · @i.Covers.Count cover@(i.Covers.Count == 1 ? "" : "s")</span>
-                        </div>
-                    </div>
-                }
-                @if (_holdResults.Count == 0)
-                {
-                    <p class="help-text" style="padding:10px 12px;margin:0">@(string.IsNullOrWhiteSpace(_holdSearch) ? "Type a series name, and the issue number if you know it." : "No books match that.")</p>
-                }
-            </div>
-            <div class="form-actions"><button class="btn-ghost" @onclick="@(() => _showHoldBook = false)">Cancel</button></div>
-        }
-        else
-        {
-            <p class="list-row-title" style="margin-bottom:10px"><SeriesTitle Name="@_holdIssue.Series.Name" /> #@_holdIssue.IssueNumber.ToString("0.##")</p>
+            <p class="list-row-title" style="margin-bottom:10px">@if (_holdIssue != null) { <SeriesTitle Name="@_holdIssue.Series.Name" />@(" #" + _holdIssue.IssueNumber.ToString("0.##")) } else { @_holdItem }</p>
             <div class="form-row-split">
+                @if (_holdIssue != null)
+                {
                 <div class="form-row">
                     <label>Cover:</label>
                     <select value="@_holdCover" @onchange="@(e => _holdCover = e.Value?.ToString() ?? "A")" aria-label="Cover">
                         @foreach (var c in CoverLabel.Ordered(_holdIssue.Covers))
                         {
-                            <option value="@c.CoverLetter">@CoverLabel.Of(c)</option>
+                            <option value="@c.CoverLetter">@CoverLabel.Of(c)@(c.StockQuantity > 0 ? $" ({c.StockQuantity} in stock)" : "")</option>
                         }
                         @if (_holdIssue.Covers.Count == 0) { <option value="A">A</option> }
                     </select>
                 </div>
+                }
                 <div class="form-row">
                     <label>Quantity:</label>
                     <input type="number" min="1" value="@_holdQty" @oninput="@(e => _holdQty = int.TryParse(e.Value?.ToString(), out var q) && q > 0 ? q : 1)" aria-label="Quantity" />
@@ -146,7 +151,7 @@ else if (_screen == Screen.Detail && _selectedCustomer != null)
                 <textarea rows="2" value="@_holdNotes" @oninput="@(e => _holdNotes = e.Value?.ToString() ?? "")" aria-label="Notes"></textarea>
             </div>
             <div class="form-actions">
-                <button class="btn-ghost" @onclick="@(() => _holdIssue = null)">Back</button>
+                <button class="btn-ghost" @onclick="@(() => { _holdIssue = null; _holdItem = null; })">Back</button>
                 <button class="btn-primary" @onclick="SaveHoldBook">Hold it</button>
             </div>
         }
@@ -173,6 +178,21 @@ else if (_screen == Screen.StoreCredit && _selectedCustomer != null)
         <div class="form-actions">
             <button class="btn-ghost" @onclick="@(() => AdjustCredit(negate: true))">Remove Credit</button>
             <button class="btn-primary" @onclick="@(() => AdjustCredit(negate: false))">Add Credit</button>
+        </div>
+    </div>
+
+    @* Gift cards (2026-12-11): the person receiving it gets a customer record and
+       the paid amount as store credit; the money shows in the drawer / End of Day. *@
+    <div class="panel" style="margin-top:10px;max-width:420px">
+        <p class="list-row-title">Sell a gift card</p>
+        <div class="form-row">
+            <label>Amount paid:</label>
+            <input type="text" aria-label="Gift card amount" value="@_giftAmount" @oninput="e => _giftAmount = e.Value?.ToString() ?? string.Empty" placeholder="e.g. 25.00" />
+        </div>
+        @if (_giftError != null) { <p class="error-text" role="alert">@_giftError</p> }
+        <div class="form-actions">
+            <button class="btn-primary" @onclick="@(() => SellGiftCard("Cash"))">Paid cash</button>
+            <button class="btn-primary" @onclick="@(() => SellGiftCard("Card"))">Paid by card</button>
         </div>
     </div>
 
@@ -354,6 +374,23 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
             </tbody>
         </table>
     }
+    @if (_pullDropped.Count > 0)
+    {
+        <p class="list-row-title" style="margin:18px 0 6px">Turned off by itself</p>
+        <p class="help-text">These series went quiet, so they stopped counting for orders. Each comes back on by itself when the series lists a new issue.</p>
+        <div class="list-rows">
+            @foreach (var entry in _pullDropped)
+            {
+                <div class="list-row">
+                    <div class="list-row-main">
+                        <span class="list-row-title"><SeriesTitle Name="@entry.Series.Name" /> (@entry.Series.StartYear)</span>
+                        <span class="list-row-sub">Turned off @entry.AutoDroppedAt?.ToString("MMM d, yyyy")</span>
+                    </div>
+                    <button class="btn-ghost btn-sm" title="It stays on through breaks from now on" @onclick="@(() => { PullLists.KeepThroughBreaks(entry.Id); RefreshPullEntries(); })">Turn back on</button>
+                </div>
+            }
+        </div>
+    }
 
 }
 
@@ -380,6 +417,7 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
     private enum Screen { List, Detail, Edit, HistorySeries, HistoryIssues, HistoryLines, PullList, StoreCredit }
 
     private Screen _screen = Screen.List;
+    private bool _pullBoxes;
     private string _search = "";
     private List<Customer> _listRows = new();
     private Customer? _selectedCustomer;
@@ -406,6 +444,7 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
     private string? _voidError;
 
     private List<PullListEntry> _pullEntries = new();
+    private List<PullListEntry> _pullDropped = new();
     private string _pullSearch = "";
     private List<Series> _pullSeriesResults = new();
     private bool _pullAdding;
@@ -439,7 +478,14 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
         public DateTime LastBought { get; set; }
     }
 
-    protected override void OnInitialized() => LoadList();
+    // ?customer=<id> opens that customer straight away (the Holds page links here).
+    [SupplyParameterFromQuery(Name = "customer")] public int? CustomerParam { get; set; }
+
+    protected override void OnInitialized()
+    {
+        LoadList();
+        if (CustomerParam is { } id && CustomersService.FindById(id) is { } c) SelectCustomer(c);
+    }
 
     private string HeaderText => _screen switch
     {
@@ -482,6 +528,8 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
     }
 
     private List<IssueHold> _holds = new();
+    private Dictionary<int, int> _holdShelf = new();
+    private ComicPos.Core.Models.IssueHold? _depositHold;
 
     // GetForCustomer returns every hold ever made; only open ones belong here.
     private void RefreshHolds()
@@ -489,28 +537,22 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
         _holds = _selectedCustomer == null
             ? new()
             : IssueHolds.GetForCustomer(_selectedCustomer.Id).Where(h => !h.IsFulfilled && !h.IsCancelled).ToList();
+        _holdShelf = IssueHolds.ShelfCopiesFor(_holds);
     }
 
     private bool _showHoldBook;
-    private string _holdSearch = "";
-    private List<Issue> _holdResults = new();
     private Issue? _holdIssue;
+    private string? _holdItem; // custom hold: typed text, no catalog book
     private string _holdCover = "A";
     private int _holdQty = 1;
     private string _holdNotes = "";
 
     private void OpenHoldBook()
     {
-        _holdSearch = _holdNotes = "";
-        _holdResults = new();
+        _holdNotes = "";
         _holdIssue = null;
+        _holdItem = null;
         _showHoldBook = true;
-    }
-
-    private void OnHoldSearch(ChangeEventArgs e)
-    {
-        _holdSearch = e.Value?.ToString() ?? "";
-        _holdResults = Inventory.SearchIssues(_holdSearch);
     }
 
     private void PickHoldIssue(Issue issue)
@@ -522,8 +564,11 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
 
     private void SaveHoldBook()
     {
-        if (_selectedCustomer == null || _holdIssue == null) return;
-        IssueHolds.CreateHold(_selectedCustomer.Id, _holdIssue.Id, _holdCover, _holdQty, string.IsNullOrWhiteSpace(_holdNotes) ? null : _holdNotes.Trim());
+        if (_selectedCustomer == null) return;
+        var notes = string.IsNullOrWhiteSpace(_holdNotes) ? null : _holdNotes.Trim();
+        if (_holdItem != null) IssueHolds.CreateCustomHold(_selectedCustomer.Id, _holdItem, _holdQty, notes);
+        else if (_holdIssue != null) IssueHolds.CreateHold(_selectedCustomer.Id, _holdIssue.Id, _holdCover, _holdQty, notes);
+        else return;
         _showHoldBook = false;
         RefreshHolds();
     }
@@ -557,6 +602,20 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
         _creditHistory = CustomersService.GetStoreCreditHistory(_selectedCustomer.Id);
     }
 
+    private string _giftAmount = "";
+    private string? _giftError;
+
+    private void SellGiftCard(string method)
+    {
+        _giftError = null;
+        if (_selectedCustomer == null) return;
+        if (!decimal.TryParse(_giftAmount.Trim().TrimStart('$'), out var amount) || amount <= 0) { _giftError = "Type the amount, like 25."; return; }
+        try { Checkout.SellStoreCredit(_selectedCustomer.Id, amount, method, "Gift card", CurrentWorker.Current?.Name); }
+        catch (InvalidOperationException ex) { _giftError = ex.Message; return; }
+        _giftAmount = "";
+        RefreshStoreCredit();
+    }
+
     private void AdjustCredit(bool negate)
     {
         _creditAdjustError = null;
@@ -573,8 +632,14 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
             return;
         }
 
+        if (CurrentWorker.Current?.IsManager != true)
+        {
+            _creditAdjustError = "Only a manager can change store credit by hand.";
+            return;
+        }
         var signedAmount = negate ? -amount : amount;
         CustomersService.AdjustStoreCredit(_selectedCustomer.Id, signedAmount, _creditAdjustReason);
+        Audit.Write(CurrentWorker.Current?.Name, "Store credit changed", $"{_selectedCustomer.Name} {signedAmount:+$0.00;-$0.00}: {_creditAdjustReason}");
 
         _creditAdjustAmount = "";
         _creditAdjustReason = "";
@@ -742,6 +807,7 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
     {
         if (_selectedCustomer == null) return;
         _pullEntries = PullLists.GetForCustomer(_selectedCustomer.Id);
+        _pullDropped = PullLists.GetAutoDropped(_selectedCustomer.Id);
     }
 
     private void OnPullSearchInput(ChangeEventArgs e)
