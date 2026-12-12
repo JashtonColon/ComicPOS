@@ -26,6 +26,21 @@ public class SalesReportService
 
     private static decimal LineTotal(SaleLine l) => ComicPos.Core.SaleMath.LineTotal(l);
 
+    // For the accountant (2026-12-11): one row per day, both days included.
+    // Collected = cash + card + not recorded; store credit used isn't money in.
+    public string DailyCsv(DateOnly from, DateOnly to)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var sb = new System.Text.StringBuilder("Date,Sales,Items,Revenue,Tax,Cash,Card,Not recorded,Collected,Store credit used,Refunded,Voided sales\r\n");
+        for (var d = from; d <= to; d = d.AddDays(1))
+        {
+            var start = d.ToDateTime(TimeOnly.MinValue);
+            var s = Summarize(start, start.AddDays(1));
+            sb.Append(inv, $"{d:yyyy-MM-dd},{s.Sales},{s.Items},{s.Revenue:0.00},{s.Tax:0.00},{s.Cash:0.00},{s.Card:0.00},{s.NotRecorded:0.00},{s.Collected:0.00},{s.StoreCredit:0.00},{s.Refunded:0.00},{s.Voided}\r\n");
+        }
+        return sb.ToString();
+    }
+
     // Monday, like the Dashboard's and New Books' weeks.
     public static DateTime WeekStart(DateTime d) => d.Date.AddDays(-(((int)d.DayOfWeek + 6) % 7));
 

@@ -1,6 +1,7 @@
 @page "/sales-reports"
 @using ComicPos.Data
 @inject SalesReportService Reports
+@inject IJSRuntime JS
 @rendermode InteractiveServer
 
 @* Sales for any range (2026-12-04): totals, money in, and the same sales
@@ -29,6 +30,7 @@
         }
     </div>
     <button class="btn-primary" onclick="window.print()">Print</button>
+    <button class="btn-ghost" @onclick="ExportCsv" title="One row per day, for a spreadsheet or the accountant">Export CSV</button>
 </div>
 
 <div class="report-print-root">
@@ -44,6 +46,9 @@
     private SalesReportService.Summary _summary = new();
 
     protected override void OnInitialized() => Pick("This month");
+
+    private async Task ExportCsv() =>
+        await JS.InvokeVoidAsync("comicPosDownload", $"sales-{_from:yyyy-MM-dd}-to-{_to:yyyy-MM-dd}.csv", Reports.DailyCsv(_from, _to));
 
     private void Pick(string preset)
     {

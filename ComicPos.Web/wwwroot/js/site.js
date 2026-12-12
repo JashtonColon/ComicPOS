@@ -276,3 +276,12 @@ window.comicPosUpdate = {
     // Covers load late and widen the row.
     document.addEventListener('load', e => { if (e.target instanceof HTMLImageElement && e.target.closest('.book-shelf')) all(); }, true);
 })();
+
+// Saves text as a file download (2026-12-11: Sales Reports' accounting CSV).
+window.comicPosDownload = function (fileName, text) {
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = fileName;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
