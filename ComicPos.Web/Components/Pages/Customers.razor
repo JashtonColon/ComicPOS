@@ -16,6 +16,13 @@
 
 <div class="page-header">
     <h1>Customers</h1>
+    @if (_screen == Screen.List)
+    {
+        <div class="segmented" role="tablist" aria-label="Customers view">
+            <button role="tab" aria-selected="@(!_pullBoxes)" class="@(!_pullBoxes ? "active" : "")" @onclick="@(() => _pullBoxes = false)"><Icon Name="users" />Customers</button>
+            <button role="tab" aria-selected="@_pullBoxes" class="@(_pullBoxes ? "active" : "")" @onclick="@(() => _pullBoxes = true)"><Icon Name="layers" />Pull boxes</button>
+        </div>
+    }
 </div>
 
 @* The list screen's title is the page header above; deeper screens get a
@@ -28,7 +35,11 @@
     </div>
 }
 
-@if (_screen == Screen.List)
+@if (_screen == Screen.List && _pullBoxes)
+{
+    <PullBoxList OnOpen="SelectCustomer" />
+}
+else if (_screen == Screen.List)
 {
     <div class="toolbar">
         <ClearableSearchBox Value="@_search" Placeholder="Search customers..." OnInput="OnSearchInput" />
@@ -389,6 +400,7 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
     private enum Screen { List, Detail, Edit, HistorySeries, HistoryIssues, HistoryLines, PullList, StoreCredit }
 
     private Screen _screen = Screen.List;
+    private bool _pullBoxes;
     private string _search = "";
     private List<Customer> _listRows = new();
     private Customer? _selectedCustomer;

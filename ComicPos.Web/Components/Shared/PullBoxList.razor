@@ -1,0 +1,47 @@
+@using ComicPos.Core
+@using ComicPos.Core.Services
+@using System.Globalization
+@inject IPullListService Pulls
+
+@* Pull boxes (moved into Customers 2026-12-12): who hasn't picked up their
+   books and how much is sitting there. After 30 days a pull-box copy stops
+   being held for them (IssueHoldService.PullBoxDays) and counts as shelf stock. *@
+
+<p class="help-text">Books customers pull but haven't picked up, last 90 days. Past 30 days, a copy counts as shelf stock again.</p>
+<p><strong>@_boxes.Count customers · @_boxes.Sum(b => b.Books.Sum(x => x.Quantity)) books · @_boxes.Sum(b => b.Value).ToString("C", Us) waiting</strong></p>
+
+@if (_boxes.Count == 0)
+{
+    <p class="empty-state">Every pull box is empty.</p>
+}
+else
+{
+    <table class="pos-table">
+        <thead><tr><th>Customer</th><th>Phone</th><th>Books</th><th>Value</th><th>Oldest</th><th>Last visit</th></tr></thead>
+        <tbody>
+            @foreach (var b in _boxes)
+            {
+                <tr>
+                    <td><button class="section-link" @onclick="@(() => OnOpen.InvokeAsync(b.Customer))">@b.Customer.Name</button></td>
+                    <td>@(b.Customer.Phone ?? "-")</td>
+                    <td title="@string.Join("\n", b.Books.Select(Line))">@b.Books.Sum(x => x.Quantity)</td>
+                    <td>@b.Value.ToString("C", Us)</td>
+                    <td><span class="badge @(b.OldestDays > 30 ? "badge-warn" : "")">@b.OldestDays days</span></td>
+                    <td>@(b.LastVisit?.ToString("MMM d", CultureInfo.InvariantCulture) ?? "never")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <p class="help-text">Hover a book count to see the books.</p>
+}
+
+@code {
+    [Parameter] public EventCallback<ComicPos.Core.Models.Customer> OnOpen { get; set; }
+    private static readonly CultureInfo Us = CultureInfo.GetCultureInfo("en-US");
+    private List<PullBox> _boxes = new();
+
+    protected override void OnInitialized() => _boxes = Pulls.GetPullBoxes();
+
+    private static string Line(PullBoxBook b) =>
+        $"{TradeTitle.Plain(b.Cover.Issue.Series.Name)} #{b.Cover.Issue.IssueNumber:0.##} ({CoverLabel.Of(b.Cover)}){(b.Quantity > 1 ? $" x{b.Quantity}" : "")} - {b.DaysWaiting} days";
+}

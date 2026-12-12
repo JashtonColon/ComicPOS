@@ -23,4 +23,25 @@ public interface IPullListService
     void UpdatePullListEntry(int entryId, string preferredCoverLetter, int quantity, string? notes);
 
     void RemoveFromPullList(int entryId);
+
+    // Pull boxes (2026-12-11): per customer, the pulled books out in the last
+    // 90 days they haven't bought yet, oldest wait first.
+    List<PullBox> GetPullBoxes();
+}
+
+public class PullBox
+{
+    public Customer Customer { get; set; } = null!;
+    public List<PullBoxBook> Books { get; set; } = new();
+    public decimal Value => Books.Sum(b => b.Price * b.Quantity);
+    public int OldestDays => Books.Count == 0 ? 0 : Books.Max(b => b.DaysWaiting);
+    public DateTime? LastVisit { get; set; }
+}
+
+public class PullBoxBook
+{
+    public Cover Cover { get; set; } = null!;
+    public int Quantity { get; set; } = 1;
+    public decimal Price { get; set; }
+    public int DaysWaiting { get; set; }
 }
