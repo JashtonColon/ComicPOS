@@ -28,6 +28,16 @@ public static class LunarDistributionParser
 {
     private static readonly string[] RequiredColumns = { "Title" };
 
+    // Dynamic Forces ("DF ...") is Dynamite's store for signed/remarked and
+    // exclusive editions of OTHER publishers' books (DF BATMAN, DF ABSOLUTE
+    // BATMAN, ...). Lunar lists them under Dynamite, so each became a fake
+    // one-issue Dynamite series beside the real book (2026-12-11: 226 series).
+    // Not stocked by the store: dropped at import, and the catalog repair's
+    // RemoveDynamicForcesListings clears the ones already imported.
+    public static bool IsDynamicForces(string title, string publisher) =>
+        title.TrimStart().StartsWith("DF ", StringComparison.OrdinalIgnoreCase)
+        && publisher.Contains("DYNAMITE", StringComparison.OrdinalIgnoreCase);
+
     public static LunarParseResult Parse(string filePath)
     {
         var result = new LunarParseResult();
@@ -118,6 +128,7 @@ public static class LunarDistributionParser
             LunarTitleParser.ApplyTitle(row, title);
 
             row.Publisher = GetText(xlRow, "Publisher").ToUpperInvariant();
+            if (IsDynamicForces(title, row.Publisher)) continue;
             row.Description = CleanHtml(GetText(xlRow, "Description"));
             row.Price = GetDecimal(xlRow, "RetailCost");
             row.FocDate = GetDate(xlRow, "FinalOrderCutoff");
