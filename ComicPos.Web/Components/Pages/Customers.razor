@@ -8,6 +8,8 @@
 @inject IIssueHoldService IssueHolds
 @inject IInventoryService Inventory
 @inject ICheckoutService Checkout
+@inject ComicPos.Web.Services.CurrentWorkerContext CurrentWorker
+@inject IAuditLog Audit
 @rendermode InteractiveServer
 
 <PageTitle>Customers - Comic POS</PageTitle>
@@ -173,6 +175,21 @@ else if (_screen == Screen.StoreCredit && _selectedCustomer != null)
         <div class="form-actions">
             <button class="btn-ghost" @onclick="@(() => AdjustCredit(negate: true))">Remove Credit</button>
             <button class="btn-primary" @onclick="@(() => AdjustCredit(negate: false))">Add Credit</button>
+        </div>
+    </div>
+
+    @* Gift cards (2026-12-11): the person receiving it gets a customer record and
+       the paid amount as store credit; the money shows in the drawer / End of Day. *@
+    <div class="panel" style="margin-top:10px;max-width:420px">
+        <p class="list-row-title">Sell a gift card</p>
+        <div class="form-row">
+            <label>Amount paid:</label>
+            <input type="text" aria-label="Gift card amount" value="@_giftAmount" @oninput="e => _giftAmount = e.Value?.ToString() ?? string.Empty" placeholder="e.g. 25.00" />
+        </div>
+        @if (_giftError != null) { <p class="error-text" role="alert">@_giftError</p> }
+        <div class="form-actions">
+            <button class="btn-primary" @onclick="@(() => SellGiftCard("Cash"))">Paid cash</button>
+            <button class="btn-primary" @onclick="@(() => SellGiftCard("Card"))">Paid by card</button>
         </div>
     </div>
 
@@ -557,6 +574,20 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
         _creditHistory = CustomersService.GetStoreCreditHistory(_selectedCustomer.Id);
     }
 
+    private string _giftAmount = "";
+    private string? _giftError;
+
+    private void SellGiftCard(string method)
+    {
+        _giftError = null;
+        if (_selectedCustomer == null) return;
+        if (!decimal.TryParse(_giftAmount.Trim().TrimStart('$'), out var amount) || amount <= 0) { _giftError = "Type the amount, like 25."; return; }
+        try { Checkout.SellStoreCredit(_selectedCustomer.Id, amount, method, "Gift card", CurrentWorker.Current?.Name); }
+        catch (InvalidOperationException ex) { _giftError = ex.Message; return; }
+        _giftAmount = "";
+        RefreshStoreCredit();
+    }
+
     private void AdjustCredit(bool negate)
     {
         _creditAdjustError = null;
@@ -573,8 +604,14 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
             return;
         }
 
+        if (CurrentWorker.Current?.IsManager != true)
+        {
+            _creditAdjustError = "Only a manager can change store credit by hand.";
+            return;
+        }
         var signedAmount = negate ? -amount : amount;
         CustomersService.AdjustStoreCredit(_selectedCustomer.Id, signedAmount, _creditAdjustReason);
+        Audit.Write(CurrentWorker.Current?.Name, "Store credit changed", $"{_selectedCustomer.Name} {signedAmount:+$0.00;-$0.00}: {_creditAdjustReason}");
 
         _creditAdjustAmount = "";
         _creditAdjustReason = "";

@@ -75,6 +75,8 @@ public static class ReceiptHtml
         }
         else
         {
+            // Store credit bought (a hold deposit): no items, the money went onto their account.
+            if (sale.StoreCreditUsed < 0) Row(sb, "Added to store credit", -sale.StoreCreditUsed, grand: true);
             if (sale.StoreCreditUsed > 0)
             {
                 sb.Append($"<div class=\"receipt-totals-row\"><span>Store Credit Applied</span><span>-{sale.StoreCreditUsed:C}</span></div>");

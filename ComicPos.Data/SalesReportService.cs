@@ -59,7 +59,8 @@ public class SalesReportService
         var lines = kept.SelectMany(s => s.Lines).ToList();
         // Returns are their own (negative) sales: they take their items and
         // money back out of the totals, but aren't counted as sales.
-        r.Sales = kept.Count(s => s.RefundOfSaleId == null);
+        // A sale with no lines is store credit bought (deposit, gift card): money in, nothing sold.
+        r.Sales = kept.Count(s => s.RefundOfSaleId == null && s.Lines.Count > 0);
         r.Returns = kept.Count(s => s.RefundOfSaleId != null);
         // An exchange where the customer paid the difference gave nothing back.
         r.Refunded = -kept.Where(s => s.RefundOfSaleId != null).Sum(s => Math.Min(0, s.Lines.Sum(LineTotal) + (s.Tax ?? 0)));
@@ -88,7 +89,7 @@ public class SalesReportService
                     Grouping.Month => g.Key.ToString("MMMM yyyy"),
                     Grouping.Week => $"Week of {g.Key:MMM d, yyyy}",
                     _ => g.Key.ToString("ddd MMM d, yyyy")
-                }, g.Count(), g.Sum(s => s.Lines.Sum(l => l.Quantity)), g.Sum(s => s.Lines.Sum(LineTotal))))
+                }, g.Count(s => s.Lines.Count > 0), g.Sum(s => s.Lines.Sum(l => l.Quantity)), g.Sum(s => s.Lines.Sum(LineTotal))))
             .ToList();
         // A figure counts under its brand and its own name.
         r.ByPublisher = Rows(lines, l => l.Cover != null ? DistributorArchive.PublisherFolderName(l.Cover.Issue.Publisher)

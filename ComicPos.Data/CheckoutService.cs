@@ -214,6 +214,45 @@ public class CheckoutService : ICheckoutService
         return warnings;
     }
 
+    public decimal AwardLoyalty(Sale sale, decimal everyDollars, decimal rewardDollars, DateTime countFrom)
+    {
+        if (sale.CustomerId is not int customerId || everyDollars <= 0 || rewardDollars <= 0) return 0;
+        var thisSale = SaleMath.Subtotal(sale.Lines);
+        if (thisSale <= 0) return 0;
+        var customer = _db.Customers.Find(customerId);
+        if (customer == null) return 0;
+        var spent = _db.SaleLines.Where(l => l.Sale.CustomerId == customerId && !l.Sale.IsVoided && l.Sale.SoldAt >= countFrom).ToList().Sum(SaleMath.LineTotal);
+        // shortcut: LoyaltyStepsPaid isn't reset if loyalty is turned off and on again; reset it then if stores do that.
+        var steps = (int)Math.Floor(spent / everyDollars) - customer.LoyaltyStepsPaid;
+        if (steps <= 0) return 0;
+        customer.LoyaltyStepsPaid += steps;
+        _db.SaveChanges();
+        var reward = SaleMath.Cents(steps * rewardDollars);
+        _customers.AdjustStoreCredit(customerId, reward, $"Loyalty reward ({steps * everyDollars:C} spent)", sale.Id);
+        return reward;
+    }
+
+    // StoreCreditUsed < 0 is credit given, the way a return to store credit records it.
+    public Sale SellStoreCredit(int customerId, decimal amount, string paymentMethod, string reason, string? servedBy = null)
+    {
+        amount = SaleMath.Cents(amount);
+        if (amount <= 0) throw new InvalidOperationException("The amount has to be more than $0.");
+        if (paymentMethod is not ("Cash" or "Card")) throw new InvalidOperationException("Pay by cash or card.");
+        var sale = new Sale
+        {
+            CustomerId = customerId,
+            PaymentMethod = paymentMethod,
+            CashAmount = paymentMethod == "Cash" ? amount : 0,
+            Tax = 0,
+            StoreCreditUsed = -amount,
+            ServedBy = servedBy,
+        };
+        _db.Sales.Add(sale);
+        _db.SaveChanges();
+        _customers.AdjustStoreCredit(customerId, amount, reason, sale.Id);
+        return sale;
+    }
+
     public void VoidSale(int saleId)
     {
         var sale = _db.Sales
@@ -257,7 +296,7 @@ public class CheckoutService : ICheckoutService
         if (sale.StoreCreditUsed != 0 && sale.CustomerId.HasValue)
         {
             _customers.AdjustStoreCredit(sale.CustomerId.Value, sale.StoreCreditUsed,
-                sale.StoreCreditUsed > 0 ? "Refunded from voided sale" : "Voided return", sale.Id);
+                sale.StoreCreditUsed > 0 ? "Refunded from voided sale" : sale.RefundOfSaleId != null ? "Voided return" : "Voided store credit purchase", sale.Id);
         }
     }
 
