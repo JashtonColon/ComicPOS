@@ -266,7 +266,9 @@ window.comicPosUpdate = {
             a.style.visibility = can ? '' : 'hidden';
         });
     }
-    const all = () => document.querySelectorAll('.book-shelf[id]').forEach(update);
+    // At most once a frame: a Blazor redraw is many DOM changes, and each measure forces a layout.
+    let queued = false;
+    const all = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; document.querySelectorAll('.book-shelf[id]').forEach(update); }); };
     document.addEventListener('scroll', e => { if (e.target instanceof Element && e.target.matches('.book-shelf')) update(e.target); }, true);
     window.addEventListener('resize', all);
     // Blazor draws the shelves after load and redraws them when the data changes.

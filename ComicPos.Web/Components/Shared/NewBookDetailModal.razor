@@ -29,14 +29,19 @@
             {
                 <div class="cover-pick">
                     @* Load-ahead (2026-12-01): prefetch the large image as soon as the
-                       popup opens, so the first zoom doesn't wait on Lunar/PRH. *@
-                    @if (HasImage(cover))
+                       popup opens, so the first zoom doesn't wait on Lunar/PRH.
+                       Main cover only (2026-12-11): every cover started a ~5 MB
+                       download holding a server thread - 21 for one popup, which
+                       slowed every click until they finished. Others load on zoom. *@
+                    @if (HasImage(cover) && cover == CoverLabel.Ordered(Issue.Covers).FirstOrDefault(HasImage))
                     {
                         <link rel="prefetch" href="@($"/api/cover-image/{cover.Id}/full?warm")" />
                     }
                     <div class="cover-frame" role="button" tabindex="0" title="View full size" @onclick="@(() => OpenZoom(cover))"
                          @onkeydown="@(e => { if (e.Key is "Enter" or " ") OpenZoom(cover); })">
-                        <img src="@(HasImage(cover) ? $"/api/cover-image/{cover.Id}" : "/img/no-cover.svg")" alt="@CoverLabel.Of(cover)"
+                        @* lazy (2026-12-11): a 33-cover book queued all 33 pictures, 6 at a
+                           time, behind the drive - the visible row took ~0.9 s. *@
+                        <img loading="lazy" decoding="async" src="@(HasImage(cover) ? $"/api/cover-image/{cover.Id}" : "/img/no-cover.svg")" alt="@CoverLabel.Of(cover)"
                              class="@(HasImage(cover) ? "" : "is-placeholder")"
                              onerror="this.onerror=null;this.classList.add('is-placeholder');this.src='/img/no-cover.svg';" />
                     </div>

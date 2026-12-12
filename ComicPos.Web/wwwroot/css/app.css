@@ -651,7 +651,8 @@ html[data-theme-pref="system"] .theme-switch [data-theme-opt="system"] {
     position: fixed;
     inset: 0;
     background: var(--overlay);
-    backdrop-filter: blur(2px);
+    /* No backdrop-filter blur (2026-12-11): the browser re-blurs the whole page,
+       covers and all, on every frame of the popup fading in or out. */
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1567,7 +1568,7 @@ button.kpi:hover { border-color: var(--accent); background: var(--surface-2); }
 .status-banner.is-busy { border-color: var(--info); background: var(--info-soft); }
 
 /* ---- Cover zoom popup ---- */
-.zoom-overlay { animation: fade-in var(--ease); flex-direction: column; gap: 12px; backdrop-filter: blur(3px); }
+.zoom-overlay { animation: fade-in var(--ease); flex-direction: column; gap: 12px; } /* no blur: see .modal-backdrop */
 .zoom-overlay img { animation: pop-in var(--ease-out); background: transparent; }
 .zoom-overlay .zoom-caption { color: #f1f5f9; font-weight: 650; font-size: var(--fs-sm); text-shadow: 0 1px 2px rgba(0,0,0,0.6); }
 .zoom-overlay .zoom-close {
