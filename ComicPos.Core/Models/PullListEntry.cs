@@ -24,4 +24,13 @@ public class PullListEntry
     public string? Notes { get; set; }
 
     public bool IsActive { get; set; } = true;
+
+    // Set when the POS turned this pull off by itself because the series went
+    // quiet (PullListService.AutoDropQuietSeries). Unlike a pull staff removed,
+    // it switches back on by itself when the series lists a new issue.
+    public DateTime? AutoDroppedAt { get; set; }
+
+    // Staff turned an auto-dropped pull back on: the customer wants it through
+    // the break, so auto-drop leaves this one alone from now on.
+    public bool KeepThroughBreaks { get; set; }
 }

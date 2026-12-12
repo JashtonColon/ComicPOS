@@ -27,6 +27,16 @@ public interface IPullListService
     // Pull boxes (2026-12-11): per customer, the pulled books out in the last
     // 90 days they haven't bought yet, oldest wait first.
     List<PullBox> GetPullBoxes();
+
+    // Auto-drop (2026-12-12): turns off pulls on series that went quiet and
+    // turns them back on when a new issue is listed. Returns one line per change.
+    List<string> AutoDropQuietSeries(DateTime now);
+
+    // A customer's pulls the POS turned off by itself, for their pull list screen.
+    List<PullListEntry> GetAutoDropped(int customerId);
+
+    // Staff turning an auto-dropped pull back on; it then stays on through breaks.
+    void KeepThroughBreaks(int entryId);
 }
 
 public class PullBox

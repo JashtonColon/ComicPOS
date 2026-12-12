@@ -374,6 +374,23 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
             </tbody>
         </table>
     }
+    @if (_pullDropped.Count > 0)
+    {
+        <p class="list-row-title" style="margin:18px 0 6px">Turned off by itself</p>
+        <p class="help-text">These series went quiet, so they stopped counting for orders. Each comes back on by itself when the series lists a new issue.</p>
+        <div class="list-rows">
+            @foreach (var entry in _pullDropped)
+            {
+                <div class="list-row">
+                    <div class="list-row-main">
+                        <span class="list-row-title"><SeriesTitle Name="@entry.Series.Name" /> (@entry.Series.StartYear)</span>
+                        <span class="list-row-sub">Turned off @entry.AutoDroppedAt?.ToString("MMM d, yyyy")</span>
+                    </div>
+                    <button class="btn-ghost btn-sm" title="It stays on through breaks from now on" @onclick="@(() => { PullLists.KeepThroughBreaks(entry.Id); RefreshPullEntries(); })">Turn back on</button>
+                </div>
+            }
+        </div>
+    }
 
 }
 
@@ -427,6 +444,7 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
     private string? _voidError;
 
     private List<PullListEntry> _pullEntries = new();
+    private List<PullListEntry> _pullDropped = new();
     private string _pullSearch = "";
     private List<Series> _pullSeriesResults = new();
     private bool _pullAdding;
@@ -789,6 +807,7 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
     {
         if (_selectedCustomer == null) return;
         _pullEntries = PullLists.GetForCustomer(_selectedCustomer.Id);
+        _pullDropped = PullLists.GetAutoDropped(_selectedCustomer.Id);
     }
 
     private void OnPullSearchInput(ChangeEventArgs e)
