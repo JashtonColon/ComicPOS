@@ -139,4 +139,38 @@ public class BooksAndTaxesTests : IDisposable
         Assert.Equal(4m, s.Cost);
         Assert.Equal(4m, s.Profit);
     }
+
+    // --- 4. Tax-exempt customers ---
+
+    [Fact]
+    public void ExemptCustomerPaysNoTaxGetsNoneBackAndIsReportedApart()
+    {
+        var customer = _db.Customers.Single();
+        customer.TaxExempt = true;
+        customer.TaxExemptCertificate = "RS-123";
+        _db.SaveChanges();
+        var checkout = Checkout();
+        Assert.True(checkout.IsTaxExempt(customer.Id));
+        Assert.False(checkout.IsTaxExempt(null));
+
+        // Checkout.razor charges tax at rate 0 when IsTaxExempt; CompleteSale freezes the flag.
+        var sale = checkout.StartSale(customer.Id);
+        checkout.ScanItem(sale, "PRH");
+        checkout.ScanItem(sale, "LUN");
+        sale.Tax = 0;
+        sale.PaymentMethod = "Card";
+        checkout.CompleteSale(sale);
+        Assert.True(sale.TaxExempt);
+
+        // A partial return at a 10% store rate still gives no tax back.
+        var prh = sale.Lines.Single(l => l.Cover!.Barcode == "PRH");
+        var refund = Checkout().ReturnItems(sale.Id, new Dictionary<int, int> { [prh.Id] = 1 }, "Card", 10m);
+        Assert.Equal(0m, refund.Tax);
+        Assert.True(refund.TaxExempt);
+
+        Sell("LUN");   // a walk-in: taxable
+        var s = Today();
+        Assert.Equal(4m, s.ExemptSales);     // $14 sold exempt, $10 of it returned
+        Assert.Equal(8m, s.Revenue);
+    }
 }

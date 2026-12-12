@@ -39,8 +39,8 @@ public class StoreOpsTests
             var today = DateOnly.FromDateTime(DateTime.Today);
             var csv = new SalesReportService(db).DailyCsv(today.AddDays(-1), today).Split("\r\n");
             Assert.StartsWith("Date,Sales,Items,Revenue,Tax,Cash", csv[0]);
-            Assert.Equal($"{today.AddDays(-1):yyyy-MM-dd},0,0,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0", csv[1]);
-            Assert.Equal($"{today:yyyy-MM-dd},1,1,4.99,0.30,5.29,0.00,0.00,5.29,0.00,0.00,0", csv[2]);
+            Assert.Equal($"{today.AddDays(-1):yyyy-MM-dd},0,0,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0,0.00", csv[1]);
+            Assert.Equal($"{today:yyyy-MM-dd},1,1,4.99,0.30,5.29,0.00,0.00,5.29,0.00,0.00,0,0.00", csv[2]);
         }
         finally
         {

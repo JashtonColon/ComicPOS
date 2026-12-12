@@ -36,6 +36,8 @@ public class SalesReportService
         public decimal Collected => Cash + Card + NotRecorded;  // money taken in, store credit excluded
         // Cost of goods sold (2026-12-12): returns take theirs back out.
         public decimal Cost;
+        // Sold to tax-exempt customers (2026-12-12): the sales tax return asks for these on their own line.
+        public decimal ExemptSales;
         public decimal Profit => Revenue - Cost;
         public decimal MarginPercent => Revenue == 0 ? 0 : Math.Round(Profit / Revenue * 100, 1);
         public List<Row> ByPeriod = new(), ByPublisher = new(), TopSeries = new();
@@ -48,12 +50,12 @@ public class SalesReportService
     public string DailyCsv(DateOnly from, DateOnly to)
     {
         var inv = System.Globalization.CultureInfo.InvariantCulture;
-        var sb = new System.Text.StringBuilder("Date,Sales,Items,Revenue,Tax,Cash,Card,Not recorded,Collected,Store credit used,Refunded,Voided sales\r\n");
+        var sb = new System.Text.StringBuilder("Date,Sales,Items,Revenue,Tax,Cash,Card,Not recorded,Collected,Store credit used,Refunded,Voided sales,Tax-exempt sales\r\n");
         for (var d = from; d <= to; d = d.AddDays(1))
         {
             var start = d.ToDateTime(TimeOnly.MinValue);
             var s = Summarize(start, start.AddDays(1));
-            sb.Append(inv, $"{d:yyyy-MM-dd},{s.Sales},{s.Items},{s.Revenue:0.00},{s.Tax:0.00},{s.Cash:0.00},{s.Card:0.00},{s.NotRecorded:0.00},{s.Collected:0.00},{s.StoreCredit:0.00},{s.Refunded:0.00},{s.Voided}\r\n");
+            sb.Append(inv, $"{d:yyyy-MM-dd},{s.Sales},{s.Items},{s.Revenue:0.00},{s.Tax:0.00},{s.Cash:0.00},{s.Card:0.00},{s.NotRecorded:0.00},{s.Collected:0.00},{s.StoreCredit:0.00},{s.Refunded:0.00},{s.Voided},{s.ExemptSales:0.00}\r\n");
         }
         return sb.ToString();
     }
@@ -87,6 +89,7 @@ public class SalesReportService
         r.Other = lines.Where(l => l.Cover == null && l.Figure == null).Sum(l => l.Quantity);
         r.Trades = r.Items - r.Singles - r.Figures - r.Other;
         r.Revenue = lines.Sum(LineTotal);
+        r.ExemptSales = kept.Where(s => s.TaxExempt).Sum(s => s.Lines.Sum(LineTotal));
         var store = _settings?.Load() ?? new StoreSettings();
         decimal Cost(SaleLine l) => CostMath.LineCost(l, store);
         r.Cost = lines.Sum(Cost);

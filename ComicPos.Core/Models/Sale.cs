@@ -31,6 +31,11 @@ public class Sale
     // Null on sales from before it was saved.
     public decimal? Tax { get; set; }
 
+    // Sold with no tax to a tax-exempt customer (2026-12-12). Frozen on the
+    // sale: the sales tax return reports exempt sales on their own line, and
+    // a return of this sale gives no tax back.
+    public bool TaxExempt { get; set; }
+
     // A return (2026-12-06) is its own sale pointing back at the original:
     // negative quantities, so stock, revenue, tax and cash all go back by
     // themselves. PaymentMethod is how the money went back; a refund to

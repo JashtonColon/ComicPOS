@@ -30,6 +30,10 @@
                 <tr><td><b>Collected</b></td><td class="num"><b>@S.Collected.ToString("C")</b></td></tr>
                 <tr><td>Store credit used</td><td class="num">@S.StoreCredit.ToString("C")</td></tr>
                 <tr><td>Tax charged</td><td class="num">@S.Tax.ToString("C")</td></tr>
+                @if (S.ExemptSales != 0)
+                {
+                    <tr><td>Tax-exempt sales <span class="panel-sub">sold to customers with a certificate; no tax charged</span></td><td class="num">@S.ExemptSales.ToString("C")</td></tr>
+                }
                 <tr><td>Voided sales</td><td class="num">@S.Voided (@S.VoidedRevenue.ToString("C"))</td></tr>
                 @if (S.Returns > 0)
                 {

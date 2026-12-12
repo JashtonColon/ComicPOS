@@ -130,6 +130,12 @@ namespace ComicPos.Data.Migrations
                     b.Property<string>("Phone")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("TaxExempt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("TaxExemptCertificate")
+                        .HasColumnType("TEXT");
+
                     b.HasKey("Id");
 
                     b.ToTable("Customers");
@@ -419,6 +425,9 @@ namespace ComicPos.Data.Migrations
 
                     b.Property<decimal?>("Tax")
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("TaxExempt")
+                        .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
 

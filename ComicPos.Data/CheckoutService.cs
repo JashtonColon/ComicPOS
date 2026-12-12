@@ -101,6 +101,9 @@ public class CheckoutService : ICheckoutService
             line.DiscountPercent = newPct;
     }
 
+    public bool IsTaxExempt(int? customerId) =>
+        customerId is int id && _customers.FindById(id)?.TaxExempt == true;
+
     private decimal DiscountFor(int? customerId) =>
         customerId is int id ? Math.Clamp(_customers.FindById(id)?.DiscountPercent ?? 0, 0, 100) : 0;
 
@@ -119,6 +122,8 @@ public class CheckoutService : ICheckoutService
             // Freeze what it cost now; a returned line already carries its sale's cost.
             if (line.ReturnedFromLineId == null) line.CostEach ??= line.Cover?.Cost ?? line.Figure?.Cost;
         }
+        // Anything new being bought: exempt if the customer is. A plain return keeps its sale's flag (BuildReturn).
+        if (sale.Lines.Any(l => l.ReturnedFromLineId == null)) sale.TaxExempt = IsTaxExempt(sale.CustomerId);
 
         _db.Sales.Add(sale);
         try
@@ -362,7 +367,8 @@ public class CheckoutService : ICheckoutService
             throw new InvalidOperationException("Store credit needs a customer, and this was a walk-in sale.");
 
         var returned = ReturnedSoFar(saleId);
-        var refund = new Sale { CustomerId = original.CustomerId, RefundOfSaleId = original.Id, PaymentMethod = method };
+        var refund = new Sale { CustomerId = original.CustomerId, RefundOfSaleId = original.Id, PaymentMethod = method, TaxExempt = original.TaxExempt };
+        if (original.TaxExempt) currentTaxRatePercent = 0;   // no tax was charged, so none goes back
         var bought = original.Lines.Where(l => l.Quantity > 0).ToList();
         foreach (var line in bought)
         {
