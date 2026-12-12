@@ -76,6 +76,9 @@ namespace ComicPos.Data.Migrations
                     b.Property<int?>("HiResWidth")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("InBin")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("IssueId")
                         .HasColumnType("INTEGER");
 
