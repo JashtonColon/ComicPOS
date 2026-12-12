@@ -99,8 +99,6 @@ builder.Services.AddScoped<FigureService>();
 builder.Services.AddScoped<CatalogDriveService>();
 
 // No DbContext dependency - safe (and cheaper) as singletons.
-builder.Services.AddSingleton<IEmailService, EmailService>();
-builder.Services.AddSingleton<IEmailSettingsService, EmailSettingsService>();
 builder.Services.AddSingleton<IStoreSettingsService, StoreSettingsService>();
 builder.Services.AddSingleton<IGcdService, GcdService>();
 builder.Services.AddScoped<ComicPos.Web.Services.CurrentWorkerContext>();
