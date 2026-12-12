@@ -1,0 +1,14 @@
+@* A hold's name: the catalog book, or the typed item for a custom hold (2026-12-12). *@
+@namespace ComicPos.Web.Components.Shared
+@if (Hold.Issue is { } i)
+{
+    <SeriesTitle Name="@i.Series.Name" />@(" #" + i.IssueNumber.ToString("0.##"))
+}
+else
+{
+    @Hold.Item
+}
+
+@code {
+    [Parameter, EditorRequired] public ComicPos.Core.Models.IssueHold Hold { get; set; } = null!;
+}

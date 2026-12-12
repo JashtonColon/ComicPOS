@@ -31,12 +31,29 @@ public class InventoryService : IInventoryService
         float? number = m.Success && m.Groups[1].Value.Trim().Length > 0
             ? float.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) : null;
         if (string.IsNullOrWhiteSpace(name)) return new();
-        var ids = NameMatches(_db.AllSeries, name).Select(s => s.Id).ToList();
-        return _db.Issues
+        var series = NameMatches(_db.AllSeries, name);
+        var ids = series.Select(s => s.Id).ToList();
+        var issues = _db.Issues
             .Include(i => i.Series)
             .Include(i => i.Covers)
             .Where(i => ids.Contains(i.SeriesId) && (number == null || i.IssueNumber == number))
-            .OrderByDescending(i => i.ReleaseDate)
+            .ToList();
+
+        // 2026-12-12: "batman" matched 777 series and newest-first put next
+        // year's omnibuses on top. Rank the series instead: the exact name
+        // first, then names that start with it, then the rest; inside each,
+        // series still putting out single issues before trades, then the
+        // newest. Without an issue number, each series shows its 5 newest.
+        var key = TextKey(name);
+        var lastSingle = issues.Where(i => i.Type == IssueType.SingleIssue).GroupBy(i => i.SeriesId)
+            .ToDictionary(g => g.Key, g => g.Max(i => i.ReleaseDate) ?? DateOnly.MinValue);
+        var newest = issues.GroupBy(i => i.SeriesId).ToDictionary(g => g.Key, g => g.Max(i => i.ReleaseDate) ?? DateOnly.MinValue);
+        var halfYearAgo = DateOnly.FromDateTime(DateTime.Today.AddMonths(-6));
+        return issues.GroupBy(i => i.SeriesId)
+            .OrderBy(g => SearchKeyOf(g.First().Series.Name) == key ? 0 : SearchKeyOf(g.First().Series.Name).StartsWith(key, StringComparison.Ordinal) ? 1 : 2)
+            .ThenBy(g => lastSingle.GetValueOrDefault(g.Key) >= halfYearAgo ? 0 : 1)
+            .ThenByDescending(g => newest[g.Key])
+            .SelectMany(g => g.OrderByDescending(i => i.ReleaseDate).ThenByDescending(i => i.IssueNumber).Take(number == null ? 5 : 40))
             .Take(40)
             .ToList();
     }

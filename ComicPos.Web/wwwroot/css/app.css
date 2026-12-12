@@ -1540,6 +1540,7 @@ button.kpi:hover { border-color: var(--accent); background: var(--surface-2); }
 }
 .status-banner.is-success { border-color: var(--accent); background: var(--accent-soft); }
 .status-banner.is-busy { border-color: var(--info); background: var(--info-soft); }
+.status-banner.is-warn { border-color: var(--warn); background: var(--warn-soft); }
 
 /* ---- Cover zoom popup ---- */
 .zoom-overlay { animation: fade-in var(--ease); flex-direction: column; gap: 12px; } /* no blur: see .modal-backdrop */
@@ -1695,3 +1696,22 @@ input[type="file"]::file-selector-button:hover { border-color: var(--accent); ba
 .quick-tile:hover, .quick-tile:focus-visible { border-color: var(--accent); background: var(--accent-soft); }
 .quick-tile b { color: var(--accent); }
 .quick-any { border-style: dashed; justify-content: center; }
+
+/* Holds page: a collapsed customer's arrow points right (2026-12-11). */
+.chev-closed { transform: rotate(-90deg); }
+/* Hold notes: edited in place on the Holds and customer pages (2026-12-11). */
+/* Holds (2026-12-12): fixed columns so opening a customer doesn't reflow the table;
+   notes read in full and open a popup to edit. */
+.holds-table { table-layout: fixed; width: 100%; }
+.holds-table td { overflow-wrap: anywhere; vertical-align: top; }
+.hold-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.hold-note-view {
+    display: flex; gap: 6px; align-items: flex-start; width: 100%; text-align: left;
+    background: var(--warn-soft); color: var(--text-strong);
+    border: 1px solid var(--warn-border); border-radius: 8px; padding: 6px 8px;
+    font: inherit; font-size: var(--fs-sm); line-height: 1.35; cursor: pointer; white-space: pre-wrap;
+}
+.hold-note-view svg { width: 14px; height: 14px; flex: none; margin-top: 2px; }
+.hold-note-view.is-empty { background: transparent; border: 1px dashed var(--border-strong); color: var(--text-subtle); }
+.hold-note-view:hover { border-color: var(--accent); }
+

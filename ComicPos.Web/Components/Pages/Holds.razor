@@ -1,0 +1,183 @@
+@page "/holds"
+@using ComicPos.Core.Models
+@using ComicPos.Core.Services
+@using ComicPos.Data
+@inject IIssueHoldService IssueHolds
+@inject NavigationManager Nav
+@rendermode InteractiveServer
+
+<PageTitle>Holds - Comic POS</PageTitle>
+
+@* Every open hold in the store on one sheet (2026-12-11). Before this,
+   holds showed only per customer or per issue, so on shipment day there
+   was no single list to check new books against.
+   One row per customer, collapsed (2026-12-11): a regular with ten holds
+   took ten rows. Customers with books in the store come first - those are
+   the people to call. A search opens every match, so typing a book shows
+   at once who is holding it. *@
+<div class="page-header">
+    <h1>Holds</h1>
+</div>
+
+<div class="toolbar">
+    <ClearableSearchBox Value="@_search" Placeholder="Find a book or customer, e.g. sonic 92" OnInput="@(e => _search = e.Value?.ToString() ?? "")" />
+    <button class="btn-primary" @onclick="@(() => _showPicker = true)">+ Hold a book</button>
+</div>
+
+<div class="month-pills">
+    <button class="month-pill @(_filter == null ? "active" : "")" @onclick="@(() => _filter = null)">All (@_all.Count)</button>
+    @foreach (var k in Enum.GetValues<HoldStatus.Kind>())
+    {
+        var n = _all.Count(h => Status(h) == k);
+        if (n == 0) continue;
+        <button class="month-pill @(_filter == k ? "active" : "")" @onclick="@(() => _filter = k)">@HoldStatus.Label(k) (@n)</button>
+    }
+</div>
+
+@{ var groups = Groups; }
+@if (groups.Count == 0)
+{
+    <div class="empty-state"><Icon Name="archive" /><span>@(_all.Count == 0 ? "No one has a book on hold. Use + Hold a book, or hold one from a customer's page or a book's popup." : "No holds match.")</span></div>
+}
+else
+{
+    @if (Searching)
+    {
+        <p class="help-text">@groups.Sum(g => g.Count()) hold@(groups.Sum(g => g.Count()) == 1 ? "" : "s") for @groups.Count customer@(groups.Count == 1 ? "" : "s") match "@_search.Trim()".</p>
+    }
+    @* Fixed column widths (2026-12-12): sized from their contents, the columns
+       jumped and the table grew wider every time a customer was opened. *@
+    <table class="pos-table holds-table">
+        <colgroup><col style="width:13%" /><col style="width:19%" /><col style="width:11%" /><col style="width:5%" /><col style="width:10%" /><col style="width:8%" /><col style="width:16%" /><col style="width:18%" /></colgroup>
+        <thead>
+            <tr><th>Status</th><th>Book</th><th>Cover</th><th>Qty</th><th>Street date</th><th>Held since</th><th>Notes</th><th></th></tr>
+        </thead>
+        <tbody>
+            @foreach (var g in groups)
+            {
+                var c = g.First().Customer;
+                var open = IsOpen(c.Id);
+                <tr class="hold-group" style="cursor:pointer;background:var(--surface-2)" @onclick="@(() => Toggle(c.Id))">
+                    <td colspan="8">
+                        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                            <button class="btn-ghost btn-sm" aria-expanded="@(open ? "true" : "false")" aria-label="@(open ? "Hide" : "Show") @c.Name's holds"
+                                    @onclick="@(() => Toggle(c.Id))" @onclick:stopPropagation>
+                                <Icon Name="chevron-down" Class="@(open ? "" : "chev-closed")" />
+                            </button>
+                            <span class="list-row-title">@c.Name</span>
+                            @if (!string.IsNullOrWhiteSpace(c.Phone)) { <span class="list-row-sub">@c.Phone</span> }
+                            <span class="list-row-sub">@g.Count() hold@(g.Count() == 1 ? "" : "s")</span>
+                            @foreach (var s in g.GroupBy(Status).OrderBy(s => s.Key))
+                            {
+                                <span class="badge @HoldStatus.CssOf(s.Key)">@s.Count() @HoldStatus.Label(s.Key).ToLowerInvariant()</span>
+                            }
+                            <button class="btn-ghost btn-sm" style="margin-left:auto" @onclick="@(() => Nav.NavigateTo($"customers?customer={c.Id}"))" @onclick:stopPropagation>Open customer</button>
+                        </div>
+                    </td>
+                </tr>
+                @if (open)
+                {
+                    @foreach (var h in g)
+                    {
+                        <tr>
+                            <td style="white-space:nowrap;padding-left:28px"><HoldStatus Hold="h" ShelfCopies="@_shelf.GetValueOrDefault(h.Id)" /></td>
+                            <td><HoldTitle Hold="h" /></td>
+                            <td>@HoldStatus.CoverName(h)</td>
+                            <td>@h.Quantity</td>
+                            <td style="white-space:nowrap">@(h.Issue?.ReleaseDate?.ToString("MMM d, yyyy") ?? "")</td>
+                            <td>@h.CreatedAt.ToString("MMM d")</td>
+                            <td><HoldNote Hold="h" /></td>
+                            <td><div class="hold-actions">
+                                <button class="btn-primary btn-sm" @onclick="@(() => Close(h.Id, fulfil: true))">Picked up</button>
+                                @if (h.OrderedAt != null || Status(h) != HoldStatus.Kind.InStore)
+                                {
+                                    <button class="btn-ghost btn-sm" @onclick="@(() => ToggleOrdered(h))">@(h.OrderedAt == null ? "Mark ordered" : "Not ordered")</button>
+                                }
+                                <button class="btn-ghost btn-sm" @onclick="@(() => _depositHold = h)" title="Take money up front; it becomes their store credit">@(h.DepositAmount > 0 ? $"{h.DepositAmount:C} paid" : "Deposit")</button>
+                                <button class="btn-ghost btn-sm" @onclick="@(() => Close(h.Id, fulfil: false))">Cancel hold</button>
+                            </div></td>
+                        </tr>
+                    }
+                }
+            }
+        </tbody>
+    </table>
+    <p class="help-text">Ringing a held book up for that customer at checkout marks the hold picked up by itself. Copies go to pull-list subscribers first, then to holds, oldest first.</p>
+}
+
+<BookPickerModal Show="_showPicker" Title="Hold a book" OnPick="PickBook" OnCustom="@(t => { _showPicker = false; _customItem = t; })" OnClose="@(() => _showPicker = false)" />
+<HoldCopyModal Show="@(_customItem != null)" IssueLabel="@_customItem" NoCover="true" OnClose="@(() => _customItem = null)"
+               OnSave="@(r => { IssueHolds.CreateCustomHold(r.CustomerId, _customItem!, r.Quantity, r.Notes); _customItem = null; Load(); })" />
+<DepositModal Hold="_depositHold" OnClose="@(() => _depositHold = null)" OnTaken="@(() => { _depositHold = null; Load(); })" />
+
+<NewBookDetailModal Show="@(_detailIssue != null)" Issue="_detailIssue" ShowSeriesLink="true"
+                    OnHoldPlaced="Load" OnClose="@(() => _detailIssue = null)" />
+
+@code {
+    private List<IssueHold> _all = new();
+    private string _search = "";
+    private HoldStatus.Kind? _filter;
+    // Customers opened by hand; everyone else stays collapsed.
+    private readonly HashSet<int> _open = new();
+
+    private Dictionary<int, int> _shelf = new();
+    private ComicPos.Core.Models.IssueHold? _depositHold;
+    private bool _showPicker;
+    private string? _customItem;
+    private Issue? _detailIssue;
+
+    protected override void OnInitialized() => Load();
+
+    private void Load()
+    {
+        _all = IssueHolds.GetAllOutstanding();
+        _shelf = IssueHolds.ShelfCopiesFor(_all);
+        if (_filter != null && !_all.Any(h => Status(h) == _filter)) _filter = null; // its pill is gone
+    }
+
+    private HoldStatus.Kind Status(IssueHold h) => HoldStatus.Of(h, _shelf.GetValueOrDefault(h.Id));
+
+    private bool Searching => !string.IsNullOrWhiteSpace(_search);
+
+    // A search opens every matching customer; otherwise only the ones clicked open.
+    private bool IsOpen(int customerId) => Searching || _open.Contains(customerId);
+
+    private void Toggle(int customerId)
+    {
+        if (Searching) return;
+        if (!_open.Remove(customerId)) _open.Add(customerId);
+    }
+
+    // Picked book -> its popup, which has the Hold a copy button.
+    private void PickBook(Issue issue)
+    {
+        _showPicker = false;
+        _detailIssue = issue;
+    }
+
+    // One group per customer; inside, in-store first, then by street date.
+    // Customers whose most urgent hold is most urgent come first.
+    private List<IGrouping<int, IssueHold>> Groups => _all
+        .Where(h => _filter == null || Status(h) == _filter)
+        .Where(h => IssueHoldService.MatchesSearch(h, _search))
+        .OrderBy(Status)
+        .ThenBy(h => h.Issue?.ReleaseDate ?? DateOnly.MaxValue)
+        .GroupBy(h => h.CustomerId)
+        .OrderBy(g => g.Min(Status))
+        .ThenBy(g => g.First().Customer.Name)
+        .ToList();
+
+
+    private void ToggleOrdered(IssueHold h)
+    {
+        IssueHolds.SetOrdered(h.Id, h.OrderedAt == null);
+        Load();
+    }
+
+    private void Close(int holdId, bool fulfil)
+    {
+        if (fulfil) IssueHolds.FulfillHold(holdId);
+        else IssueHolds.CancelHold(holdId);
+        Load(); // closing an older hold can free a copy for the next one in line
+    }
+}

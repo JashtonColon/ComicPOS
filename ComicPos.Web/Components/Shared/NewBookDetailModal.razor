@@ -94,7 +94,7 @@
 
 <HoldCopyModal Show="_showHold" IssueLabel="@Title"
                KnownCoverLetters="@(Issue?.Covers.Select(c => c.CoverLetter).Distinct().OrderBy(x => x).ToList() ?? new())"
-               DefaultCoverLetter="@(Issue != null && Issue.Covers.Count > 0 ? Issue.Covers.OrderBy(c => c.CoverLetter).First().CoverLetter : "A")"
+               DefaultCoverLetter="@_holdCover" Covers="@Issue?.Covers"
                OnSave="OnHoldSave" OnClose="@(() => _showHold = false)" />
 
 @code {
@@ -103,6 +103,8 @@
     [Parameter] public EventCallback OnClose { get; set; }
     // Off in Series Browse, which is already showing the series.
     [Parameter] public bool ShowSeriesLink { get; set; }
+    // Lets a page that lists holds (the Holds page) refresh after one is placed here.
+    [Parameter] public EventCallback OnHoldPlaced { get; set; }
 
     private string? _zoomSrc;
     private string _zoomTitle = "";
@@ -169,19 +171,25 @@
         _showAddToPullList = true;
     }
 
+    private string _holdCover = "A";
+
+    // Starts on the main cover; the hold form's dropdown picks any other.
     private void OpenHold()
     {
+        _holdCover = CoverLabel.Ordered(Issue?.Covers ?? new()).FirstOrDefault()?.CoverLetter ?? "A";
         _pullListMessage = null;
         _showHold = true;
     }
 
-    private void OnHoldSave((int CustomerId, string CoverLetter, int Quantity, string? Notes) result)
+    private async Task OnHoldSave((int CustomerId, string CoverLetter, int Quantity, string? Notes) result)
     {
         if (Issue == null) return;
         IssueHolds.CreateHold(result.CustomerId, Issue.Id, result.CoverLetter, result.Quantity, result.Notes);
         var customerName = Customers.FindById(result.CustomerId)?.Name ?? "that customer";
-        _pullListMessage = $"Holding {result.Quantity} of cover {result.CoverLetter} for {customerName}. It's on their customer page under Holds.";
+        var coverName = Issue.Covers.FirstOrDefault(c => c.CoverLetter == result.CoverLetter) is { } held ? CoverLabel.Of(held) : $"cover {result.CoverLetter}";
+        _pullListMessage = $"Holding {result.Quantity} of {coverName} for {customerName}. It's on their customer page under Holds.";
         _showHold = false;
+        await OnHoldPlaced.InvokeAsync();
     }
 
     private void OnPullListSave((int CustomerId, string CoverLetter, int Quantity, string? Notes) result)

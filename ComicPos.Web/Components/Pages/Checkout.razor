@@ -4,6 +4,7 @@
 @using ComicPos.Core.Services
 @inject ICheckoutService CheckoutService
 @inject ICustomerService Customers
+@inject IIssueHoldService IssueHolds
 @inject ISalesHistoryService SalesHistory
 @inject IStoreSettingsService StoreSettingsService
 @inject ComicPos.Web.Services.CurrentWorkerContext CurrentWorker
@@ -108,6 +109,33 @@
                         {
                             <p class="error-text" style="margin:4px 0 0">@_storeCreditError</p>
                         }
+                    }
+                </div>
+            }
+            @* This customer's open holds, notes first in mind (2026-12-11): a hold
+               can carry a promise made earlier - "ordered in the 20% off sale,
+               honor the sale price" - and the cashier ringing it up has to see it. *@
+            @if (_sale.CustomerId.HasValue && _customerHolds.Count > 0)
+            {
+                <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
+                    <p class="list-row-title" style="margin:0 0 6px">On hold for them (@_customerHolds.Count)</p>
+                    @foreach (var h in _customerHolds)
+                    {
+                        <div style="margin-bottom:8px">
+                            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                                <span><HoldTitle Hold="h" /></span>
+                                <span class="list-row-sub">@HoldStatus.CoverName(h)@(h.Quantity > 1 ? $" x{h.Quantity}" : "")</span>
+                                <HoldStatus Hold="h" ShelfCopies="@_customerHoldShelf.GetValueOrDefault(h.Id)" />
+                                @if (h.DepositAmount > 0)
+                                {
+                                    <span class="badge" title="Paid up front - it's on their store credit; use it on this sale">@h.DepositAmount.ToString("C") deposit</span>
+                                }
+                            </div>
+                            @if (!string.IsNullOrWhiteSpace(h.Notes))
+                            {
+                                <div class="status-banner is-warn" role="note" style="margin:4px 0 0;padding:6px 10px"><Icon Name="alert" /><span>@h.Notes</span></div>
+                            }
+                        </div>
                     }
                 </div>
             }
@@ -370,6 +398,7 @@
             _storeCreditToApplyInput = SaleContext.StoreCreditToApplyInput;
             if (_sale.CustomerId.HasValue)
                 _storeCreditBalance = Customers.GetStoreCreditBalance(_sale.CustomerId.Value);
+            LoadCustomerHolds();
         }
         else
         {
@@ -667,7 +696,19 @@
         // against the PREVIOUS customer's balance - it was never this
         // new customer's to spend.
         _sale.StoreCreditUsed = 0;
+        LoadCustomerHolds();
         RefreshCart();
+    }
+
+    private List<IssueHold> _customerHolds = new();
+    private Dictionary<int, int> _customerHoldShelf = new();
+
+    private void LoadCustomerHolds()
+    {
+        _customerHolds = _sale.CustomerId is int id
+            ? IssueHolds.GetForCustomer(id).Where(h => !h.IsFulfilled && !h.IsCancelled).ToList()
+            : new();
+        _customerHoldShelf = IssueHolds.ShelfCopiesFor(_customerHolds);
     }
 
     private void OnStoreCreditInputChanged(ChangeEventArgs e)
