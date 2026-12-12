@@ -215,4 +215,50 @@ public class BooksAndTaxesTests : IDisposable
         Assert.Equal(new[] { ("Regular", 25m) }, owed.Select(c => (c.Name, c.Balance)));   // $0 balances left out; next year's not yet
         Assert.Equal(30m, Books().GetStoreCreditOwed().Single().Balance);
     }
+
+    // --- 7. Accountant's export ---
+
+    [Fact]
+    public void JournalBalancesEveryDayWhateverHappened()
+    {
+        var checkout = Checkout();
+        var customers = new CustomerService(_db);
+        var customerId = _db.Customers.Single().Id;
+        // Cash sale with 10% tax: $8 + $0.80.
+        var cashSale = checkout.StartSale();
+        checkout.ScanItem(cashSale, "LUN", 2);
+        (cashSale.Tax, cashSale.PaymentMethod, cashSale.CashAmount) = (0.8m, "Cash", 8.8m);
+        checkout.CompleteSale(cashSale);
+        // A $20 gift card on card, then $11 of it spent on the X-Men book ($10 + $1 tax).
+        checkout.SellStoreCredit(customerId, 20m, "Card", "Gift card");
+        var creditSale = checkout.StartSale(customerId);
+        checkout.ScanItem(creditSale, "PRH");
+        creditSale.Tax = 1m;
+        checkout.ApplyStoreCredit(creditSale, 11m);
+        creditSale.PaymentMethod = "Store credit";
+        checkout.CompleteSale(creditSale);
+        // That book comes back as store credit; a loyalty reward; a damaged copy.
+        var prh = creditSale.Lines.Single();
+        checkout.ReturnItems(creditSale.Id, new Dictionary<int, int> { [prh.Id] = 1 }, "Store credit", 10m);
+        customers.AdjustStoreCredit(customerId, 5m, "Loyalty reward");
+        Books().WriteOff(Cover("LUN").Id, null, 1, "Damaged", null, null);
+
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var journal = Books().Journal(today, today);
+        Assert.Equal(journal.Sum(l => l.Debit), journal.Sum(l => l.Credit));
+        decimal Net(string account) => journal.Where(l => l.Account == account).Sum(l => l.Credit - l.Debit);
+        Assert.Equal(8m, Net(BookkeepingService.IncomeAccount));        // $8 + $10 - $10 returned
+        Assert.Equal(0.8m, Net(BookkeepingService.TaxAccount));         // $1 charged then given back
+        Assert.Equal(-8.8m, Net(BookkeepingService.CashAccount));
+        Assert.Equal(-20m, Net(BookkeepingService.CardAccount));
+        Assert.Equal(20m - 11m + 11m + 5m, Net(BookkeepingService.CreditOwedAccount));   // matches the ledger
+        Assert.Equal(25m, Books().GetStoreCreditOwed().Single().Balance);
+        Assert.Equal(-2m, Net(BookkeepingService.ShrinkAccount));
+        Assert.Equal(4m + 2m, Net(BookkeepingService.InventoryAccount));  // 2 sold at $2 estimate, 1 written off
+
+        var csv = Books().JournalCsv(today, today).Split("\r\n");
+        Assert.Equal("Journal No,Journal Date,Account,Debits,Credits,Description", csv[0]);
+        Assert.StartsWith($"{today:yyyyMMdd},{today:MM/dd/yyyy},Cash on hand,8.80,,", csv[1]);
+        Assert.Empty(Books().Journal(today.AddDays(1), today.AddDays(1)));   // a day with nothing: no lines
+    }
 }

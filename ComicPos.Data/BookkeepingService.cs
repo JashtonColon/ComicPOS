@@ -122,6 +122,81 @@ public class BookkeepingService
             .OrderByDescending(c => c.Balance).ToList();
     }
 
+    // --- Accountant's export: one balanced journal entry per day ---
+    // Columns QuickBooks Online's journal-entry import reads (Wave and others
+    // map the same columns). A negative amount moves to the other side, so
+    // every day's debits equal its credits; the accountant maps the account
+    // names to their own chart of accounts once.
+
+    public const string CashAccount = "Cash on hand", CardAccount = "Card payments (clearing)", NotRecordedAccount = "Undeposited funds",
+        IncomeAccount = "Sales income", TaxAccount = "Sales tax payable", CogsAccount = "Cost of goods sold", InventoryAccount = "Inventory",
+        ShrinkAccount = "Inventory shrinkage", CreditOwedAccount = "Store credit owed", CreditGivenAccount = "Store credit given (loyalty and adjustments)";
+
+    public record JournalLine(DateOnly Day, string Account, decimal Debit, decimal Credit, string Memo);
+
+    // Both days included. Voided sales are left out, like every report.
+    public List<JournalLine> Journal(DateOnly from, DateOnly to)
+    {
+        var start = from.ToDateTime(TimeOnly.MinValue);
+        var end = to.AddDays(1).ToDateTime(TimeOnly.MinValue);
+        var s = _settings.Load();
+        var sales = _db.Sales.AsNoTracking().Include(x => x.Lines).ThenInclude(l => l.Cover).Include(x => x.Lines).ThenInclude(l => l.Figure)
+            .Where(x => x.SoldAt >= start && x.SoldAt < end && !x.IsVoided).ToList();
+        var writeOffs = GetWriteOffs(start, end);
+        var ledger = _db.StoreCreditTransactions.AsNoTracking().Where(t => t.CreatedAt >= start && t.CreatedAt < end)
+            .Select(t => new { t.CreatedAt, t.Amount }).ToList();
+
+        var lines = new List<JournalLine>();
+        for (var d = from; d <= to; d = d.AddDays(1))
+        {
+            var day = sales.Where(x => DateOnly.FromDateTime(x.SoldAt) == d).ToList();
+            decimal cash = 0, card = 0, notRecorded = 0, creditUsed = 0, revenue = 0, tax = 0, cost = 0;
+            foreach (var sale in day)
+            {
+                var subtotal = sale.Lines.Sum(SaleMath.LineTotal);
+                var due = subtotal + (sale.Tax ?? 0) - sale.StoreCreditUsed;
+                revenue += subtotal;
+                tax += sale.Tax ?? 0;
+                creditUsed += sale.StoreCreditUsed;    // < 0: credit given (a return to credit, a gift card sold)
+                cost += sale.Lines.Sum(l => CostMath.LineCost(l, s));
+                if (sale.PaymentMethod == null) { notRecorded += due; continue; }
+                cash += sale.CashAmount;
+                // Not clamped at 0 like the Sales Reports card total: the entry must balance.
+                card += due - sale.CashAmount;
+            }
+            var shrink = writeOffs.Where(w => DateOnly.FromDateTime(w.At) == d).Sum(w => SaleMath.Cents(w.CostEach * w.Quantity));
+            // Credit that moved without a sale paying for it: loyalty rewards, credit given by hand.
+            var otherCredit = ledger.Where(t => DateOnly.FromDateTime(t.CreatedAt) == d).Sum(t => t.Amount) + creditUsed;
+
+            void Add(string account, decimal debit, string memo)
+            {
+                if (debit != 0) lines.Add(new JournalLine(d, account, Math.Max(0, debit), Math.Max(0, -debit), memo));
+            }
+            Add(CashAccount, cash, "Cash taken in, less cash refunds");
+            Add(CardAccount, card, "Card payments, less card refunds");
+            Add(NotRecordedAccount, notRecorded, "Sales from before payment type was saved");
+            Add(CreditOwedAccount, creditUsed, creditUsed >= 0 ? "Store credit spent" : "Store credit given");
+            Add(IncomeAccount, -revenue, "Sales after discounts, less returns");
+            Add(TaxAccount, -tax, "Sales tax charged");
+            Add(CogsAccount, cost, "Cost of items sold");
+            Add(InventoryAccount, -cost, "Cost of items sold");
+            Add(ShrinkAccount, shrink, "Written off: damaged, stolen, lost");
+            Add(InventoryAccount, -shrink, "Written off: damaged, stolen, lost");
+            Add(CreditGivenAccount, otherCredit, "Loyalty rewards and store credit by hand");
+            Add(CreditOwedAccount, -otherCredit, "Loyalty rewards and store credit by hand");
+        }
+        return lines;
+    }
+
+    public string JournalCsv(DateOnly from, DateOnly to)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var sb = new System.Text.StringBuilder("Journal No,Journal Date,Account,Debits,Credits,Description\r\n");
+        foreach (var l in Journal(from, to))
+            sb.Append(inv, $"{l.Day:yyyyMMdd},{l.Day:MM/dd/yyyy},{Csv(l.Account)},{(l.Debit != 0 ? l.Debit.ToString("0.00", inv) : "")},{(l.Credit != 0 ? l.Credit.ToString("0.00", inv) : "")},{Csv(l.Memo)}\r\n");
+        return sb.ToString();
+    }
+
     // Quotes a field with a comma, quote or line break in it, as spreadsheets expect.
     // Titles come from distributor files and JBK: one starting with = + - @ would
     // run as a formula in Excel, so it gets a ' in front (shown as plain text).

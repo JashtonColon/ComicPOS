@@ -16,6 +16,23 @@
     </div>
 </div>
 
+<section class="panel" style="margin-bottom:16px">
+    <h2>Accountant's export <span class="panel-sub">one journal entry per day, ready to import into QuickBooks or Wave</span></h2>
+    <p class="help-text">Each day: money in (cash, card), sales, sales tax owed, cost of what sold, write-offs and store credit, with debits equal to credits. Your accountant matches the account names to theirs once.</p>
+    <div class="toolbar no-print" style="flex-wrap:wrap">
+        <div class="segmented" role="group" aria-label="Export range">
+            @foreach (var p in new[] { "Last month", "This month", "This year", "Last year" })
+            {
+                <button type="button" class="@(_exportPreset == p ? "active" : "")" @onclick="@(() => PickExport(p))">@p</button>
+            }
+        </div>
+        <input type="date" value="@_exportFrom.ToString("yyyy-MM-dd")" @onchange="@(e => SetExport(e, true))" aria-label="Export from" />
+        <span>to</span>
+        <input type="date" value="@_exportTo.ToString("yyyy-MM-dd")" @onchange="@(e => SetExport(e, false))" aria-label="Export to" />
+        <button class="btn-primary" @onclick="ExportJournal">Export journal CSV</button>
+    </div>
+</section>
+
 <section class="panel">
     <h2>Inventory value <span class="panel-sub">what the stock on hand cost you, as of @_value.At.ToString("MMM d, yyyy h:mm tt")</span></h2>
     <p class="help-text">Your tax return needs this as of the last day of the year. Export it after closing on December 31, before anything sells on January 1, and keep the file.</p>
@@ -109,6 +126,34 @@
 </section>
 
 @code {
+    private string? _exportPreset;
+    private DateOnly _exportFrom, _exportTo;
+
+    private void PickExport(string preset)
+    {
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var month = new DateOnly(today.Year, today.Month, 1);
+        (_exportFrom, _exportTo) = preset switch
+        {
+            "This month" => (month, today),
+            "This year" => (new DateOnly(today.Year, 1, 1), today),
+            "Last year" => (new DateOnly(today.Year - 1, 1, 1), new DateOnly(today.Year - 1, 12, 31)),
+            _ => (month.AddMonths(-1), month.AddDays(-1))
+        };
+        _exportPreset = preset;
+    }
+
+    private void SetExport(ChangeEventArgs e, bool isFrom)
+    {
+        if (!DateOnly.TryParse(e.Value?.ToString(), out var d)) return;
+        if (isFrom) _exportFrom = d; else _exportTo = d;
+        if (_exportTo < _exportFrom) (_exportFrom, _exportTo) = (_exportTo, _exportFrom);
+        _exportPreset = null;
+    }
+
+    private async Task ExportJournal() =>
+        await JS.InvokeVoidAsync("comicPosDownload", $"journal-{_exportFrom:yyyy-MM-dd}-to-{_exportTo:yyyy-MM-dd}.csv", Bookkeeping.JournalCsv(_exportFrom, _exportTo));
+
     private DateTime _creditBefore = DateTime.Today.AddDays(1);
     private List<BookkeepingService.CreditOwed> _credit = new();
 
@@ -132,6 +177,7 @@
 
     protected override void OnInitialized()
     {
+        PickExport("Last month");
         LoadValue();
         LoadWriteOffs(_year);
         _credit = Bookkeeping.GetStoreCreditOwed(_creditBefore);
