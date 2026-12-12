@@ -43,7 +43,6 @@
        Lunar importer's TP/HC/collected-edition support (also added
        2026-11-24) brings in shows mixed in with ongoing single issues,
        with nothing to tell them apart except reading each title. *@
-    <label class="filter-check" title="Hide books that have no cover picture on file"><input type="checkbox" checked="@_withPictures" @onchange="@(e => { _withPictures = e.Value is true; _currentPage = 1; RefreshGrid(); })" /> With pictures only</label>
     <select value="@_typeFilter" @onchange="OnTypeFilterChanged" title="Filter by Single Issue vs Collected Edition (TP/HC/Omnibus/etc.)">
         <option value="@TypeFilterAll">All Types</option>
         <option value="@TypeFilterSingle">Single Issues</option>
@@ -226,7 +225,6 @@ else
     // Redesign 2026-12-02: cover grid by default (List = the old table), and
     // the tools panel opens itself for the sidebar's "Lunar & PRH Sync" link.
     private bool _grid = true;
-    private bool _withPictures; // off by default: never hide data unless asked
 
     // Everything GetNewBooks returns (~30k issues with their covers), loaded
     // ONCE and filtered in memory. Every search keystroke, filter, sort and
@@ -457,7 +455,6 @@ else
     {
         if (reload || _books == null) _books = AutoFetch.GetNewBooksForList();
         IEnumerable<Issue> issues = _books;
-        if (_withPictures) issues = issues.Where(i => i.Covers.Any(c => !string.IsNullOrWhiteSpace(c.CoverImagePath)));
 
         var searchText = _search.Trim();
         if (searchText.Length > 0)
