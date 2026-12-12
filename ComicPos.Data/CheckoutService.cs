@@ -116,6 +116,8 @@ public class CheckoutService : ICheckoutService
         {
             if (line.Cover != null) line.Cover.StockQuantity -= line.Quantity;
             if (line.Figure != null) line.Figure.StockQuantity -= line.Quantity;
+            // Freeze what it cost now; a returned line already carries its sale's cost.
+            if (line.ReturnedFromLineId == null) line.CostEach ??= line.Cover?.Cost ?? line.Figure?.Cost;
         }
 
         _db.Sales.Add(sale);
@@ -372,7 +374,7 @@ public class CheckoutService : ICheckoutService
             refund.Lines.Add(new SaleLine
             {
                 CoverId = line.CoverId, Cover = line.Cover, FigureId = line.FigureId, Figure = line.Figure,
-                Description = line.Description, PriceEach = line.PriceEach, DiscountPercent = line.DiscountPercent,
+                Description = line.Description, PriceEach = line.PriceEach, DiscountPercent = line.DiscountPercent, CostEach = line.CostEach,
                 Quantity = -qty, ReturnedFromLineId = line.Id
             });
         }

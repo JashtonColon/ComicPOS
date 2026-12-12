@@ -136,7 +136,7 @@ else if (_level == 3)
         <table class="pos-table">
             <thead>
                 @* Upload, artist and description only in Debug mode (Settings) - 2026-12-08. *@
-                <tr><th></th><th>Cover</th>@if (_debug) {<th>Artist/Variant</th>}<th>Barcode</th><th>Price</th><th>Stock</th>@if (_debug) {<th>Description</th>}<th></th></tr>
+                <tr><th></th><th>Cover</th>@if (_debug) {<th>Artist/Variant</th>}<th>Barcode</th><th>Price</th><th title="What the store paid for one copy. Blank = estimated from the distributor discount in Settings.">Cost</th><th>Stock</th>@if (_debug) {<th>Description</th>}<th></th></tr>
             </thead>
             <tbody>
                 @foreach (var row in _coverRows)
@@ -163,6 +163,7 @@ else if (_level == 3)
                         }
                         <td><input type="text" value="@row.Barcode" @onchange="e => SaveBarcode(row, e.Value?.ToString() ?? string.Empty)" /></td>
                         <td><input type="text" style="width:70px" value="@row.Price" @onchange="e => SavePrice(row, e.Value?.ToString() ?? string.Empty)" /></td>
+                        <td><input type="text" style="width:70px" value="@row.Cost" placeholder="@row.CostEstimate" aria-label="Cost" title="Blank = estimated @row.CostEstimate" @onchange="e => SaveCost(row, e.Value?.ToString() ?? string.Empty)" /></td>
                         <td><input type="text" style="width:60px" value="@row.Stock" @onchange="e => SaveStock(row, e.Value?.ToString() ?? string.Empty)" /></td>
                         @if (_debug)
                         {
@@ -223,6 +224,8 @@ else if (_level == 3)
         public Cover Cover { get; set; } = null!;
         public string Barcode { get; set; } = "";
         public string Price { get; set; } = "";
+        public string Cost { get; set; } = "";
+        public string CostEstimate { get; set; } = "";
         public string Stock { get; set; } = "";
         public string Description { get; set; } = "";
         public string CoverArtist { get; set; } = "";
@@ -314,6 +317,7 @@ else if (_level == 3)
     {
         var issues = InventoryService.GetIssuesForSeries(_seriesName!, _type!.Value);
         var issue = issues.FirstOrDefault(i => i.Id == _issueId);
+        var store = StoreSettings.Load();
         _coverRows = issue == null
             ? new List<CoverRow>()
             : issue.Covers.OrderBy(c => c.CoverLetter).Select(c => new CoverRow
@@ -321,6 +325,8 @@ else if (_level == 3)
                 Cover = c,
                 Barcode = c.Barcode,
                 Price = c.Price.ToString("0.00"),
+                Cost = c.Cost?.ToString("0.00") ?? "",
+                CostEstimate = ComicPos.Core.CostMath.Estimate(c.Price, c.Distributor, store).ToString("0.00"),
                 Stock = c.StockQuantity.ToString(),
                 Description = c.Description ?? "",
                 CoverArtist = c.CoverArtist ?? ""
@@ -434,6 +440,16 @@ else if (_level == 3)
         _saveError = null;
         if (decimal.TryParse(newValue, out var price) && price >= 0)
             row.Cover.Price = price;
+        SaveCover(row.Cover, false, row.Cover.Barcode);
+    }
+
+    // Blank clears it back to the estimate.
+    private void SaveCost(CoverRow row, string newValue)
+    {
+        _saveError = null;
+        var text = newValue.Trim().TrimStart('$');
+        if (text.Length == 0) row.Cover.Cost = null;
+        else if (decimal.TryParse(text, out var cost) && cost >= 0) row.Cover.Cost = ComicPos.Core.SaleMath.Cents(cost);
         SaveCover(row.Cover, false, row.Cover.Barcode);
     }
 

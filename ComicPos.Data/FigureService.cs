@@ -61,6 +61,14 @@ public class FigureService
         _db.SaveChanges();
     }
 
+    // Null = estimate it from Settings' "other" discount (CostMath).
+    public void SetCost(int figureId, decimal? cost)
+    {
+        var f = _db.Figures.Find(figureId) ?? throw new InvalidOperationException("That figure is no longer on file.");
+        f.Cost = cost is decimal c ? ComicPos.Core.SaleMath.Cents(c) : null;
+        _db.SaveChanges();
+    }
+
     public string? ImagePathOf(int figureId) => _db.Figures.Where(f => f.Id == figureId).Select(f => f.ImagePath).FirstOrDefault();
 
     // ---- JBK reader ----

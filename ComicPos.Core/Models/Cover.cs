@@ -12,6 +12,9 @@ public class Cover
     public string? Description { get; set; }
     public string? CoverArtist { get; set; }
     public decimal Price { get; set; }
+    // What the store paid for one copy (2026-12-12, for profit and taxes).
+    // Null = not typed in: CostMath estimates it from the distributor discount in Settings.
+    public decimal? Cost { get; set; }
     public int StockQuantity { get; set; }
     public string? CoverImagePath { get; set; }
 

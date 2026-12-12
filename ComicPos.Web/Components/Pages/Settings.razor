@@ -57,6 +57,21 @@
             <input type="text" value="@_taxRate" @oninput="e => _taxRate = e.Value?.ToString() ?? string.Empty" />
         </div>
     </div>
+    <p class="help-text">Distributor discount, % off cover price: what each distributor charges you. Used as an item's cost when none is typed in on Inventory or Figures, for profit and inventory value. Check your invoices.</p>
+    <div class="form-row-split">
+        <div class="form-row">
+            <label>Lunar Discount (%):</label>
+            <input type="text" value="@_lunarDiscount" @oninput="e => _lunarDiscount = e.Value?.ToString() ?? string.Empty" />
+        </div>
+        <div class="form-row">
+            <label>PRH Discount (%):</label>
+            <input type="text" value="@_prhDiscount" @oninput="e => _prhDiscount = e.Value?.ToString() ?? string.Empty" />
+        </div>
+        <div class="form-row">
+            <label>Other Items Discount (%):</label>
+            <input type="text" value="@_otherDiscount" @oninput="e => _otherDiscount = e.Value?.ToString() ?? string.Empty" title="Figures and items with no barcode" />
+        </div>
+    </div>
     <div class="form-row">
         <label>Receipt Logo:</label>
         <div style="display:flex;align-items:center;gap:14px">
@@ -372,6 +387,7 @@
         catch (Exception ex) { _error = ex.Message; }
     }
     private string _taxRate = "0";
+    private string _lunarDiscount = "50", _prhDiscount = "50", _otherDiscount = "40";
     private string? _logoPath;
     private int _logoVersion;
 
@@ -471,6 +487,9 @@
         _loyaltyEvery = store.LoyaltyEveryDollars.ToString("0.##");
         _loyaltyReward = store.LoyaltyRewardDollars.ToString("0.##");
         _taxRate = store.TaxRatePercent.ToString();
+        _lunarDiscount = store.LunarDiscountPercent.ToString("0.##");
+        _prhDiscount = store.PrhDiscountPercent.ToString("0.##");
+        _otherDiscount = store.OtherDiscountPercent.ToString("0.##");
         _logoPath = store.LogoPath;
         _comicVineApiKey = store.ComicVineApiKey ?? "";
         _trackedPublishers = store.TrackedPublishers ?? "";
@@ -554,6 +573,13 @@
             return;
         }
 
+        static bool Pct(string text, out decimal v) => decimal.TryParse(text.Trim().TrimEnd('%'), out v) && v >= 0 && v <= 100;
+        if (!Pct(_lunarDiscount, out var lunarDiscount) || !Pct(_prhDiscount, out var prhDiscount) || !Pct(_otherDiscount, out var otherDiscount))
+        {
+            _error = "Distributor discounts must be percents from 0 to 100.";
+            return;
+        }
+
         var currentStore = StoreSettingsService.Load();
 
         // Update the loaded settings rather than building new ones: a new
@@ -563,6 +589,9 @@
         currentStore.Address = _address.Trim();
         currentStore.Phone = _phone.Trim();
         currentStore.TaxRatePercent = taxRate;
+        currentStore.LunarDiscountPercent = lunarDiscount;
+        currentStore.PrhDiscountPercent = prhDiscount;
+        currentStore.OtherDiscountPercent = otherDiscount;
         currentStore.SquareAccessToken = string.IsNullOrWhiteSpace(_squareToken) ? null : _squareToken.Trim();
         currentStore.SquareDeviceId = string.IsNullOrWhiteSpace(_squareDevice) ? null : _squareDevice.Trim();
         currentStore.SquareSandbox = _squareSandbox;

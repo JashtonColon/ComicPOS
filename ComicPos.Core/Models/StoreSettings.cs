@@ -96,6 +96,15 @@ public class StoreSettings
     // per-cover file upload, artist and description boxes.
     public bool DebugMode { get; set; }
 
+    // Off cover price, what each distributor charges the store (2026-12-12).
+    // Used for an item's cost when none was typed in (CostMath), so profit and
+    // inventory value work from day one. 50% is a common comic-shop rate:
+    // the store should check its own invoices. "Other" = figures, misc items,
+    // anything not from Lunar or PRH.
+    public decimal LunarDiscountPercent { get; set; } = 50m;
+    public decimal PrhDiscountPercent { get; set; } = 50m;
+    public decimal OtherDiscountPercent { get; set; } = 40m;
+
     // One-time data repair, applied automatically on the first startup
     // after this fix shipped (see Program.cs) - never surfaced in
     // Settings, never meant to be toggled by hand. Before this fix,

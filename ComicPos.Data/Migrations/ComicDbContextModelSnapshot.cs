@@ -51,6 +51,9 @@ namespace ComicPos.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<decimal?>("Cost")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("CoverArtist")
                         .HasColumnType("TEXT");
 
@@ -193,6 +196,9 @@ namespace ComicPos.Data.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Brand")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal?>("Cost")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("ImagePath")
@@ -426,6 +432,9 @@ namespace ComicPos.Data.Migrations
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
+
+                    b.Property<decimal?>("CostEach")
+                        .HasColumnType("TEXT");
 
                     b.Property<int?>("CoverId")
                         .HasColumnType("INTEGER");
