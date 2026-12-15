@@ -86,7 +86,7 @@ else
         else
         {
             <p>The whole sale is cancelled: every item goes back in stock and any store credit used goes back to the customer.
-               Give back the money it took (@Total(_voidChoice).ToString("C")) yourself.</p>
+               Give back the money it took (@Paid(_voidChoice).ToString("C")) yourself.</p>
         }
         <div class="form-actions">
             <button class="btn-ghost" @onclick="@(() => _voidChoice = null)">Cancel</button>
@@ -205,6 +205,9 @@ else
     }
 
     private static decimal Total(Sale s) => SaleMath.Subtotal(s.Lines) + (s.Tax ?? 0);
+    // Cash/card actually taken: store credit used comes back as credit, and a credit
+    // purchase (deposit, gift card) took its money with StoreCreditUsed < 0 and no lines.
+    private static decimal Paid(Sale s) => Total(s) - s.StoreCreditUsed;
 
     private static string ReceiptHtmlName(SaleLine l) => ComicPos.Web.Services.ReceiptHtml.ItemName(l);
 
@@ -230,7 +233,7 @@ else
         try
         {
             Checkout.VoidSale(sale.Id);
-            Audit.Write(CurrentWorker.Current?.Name, "Voided sale", $"Receipt #{sale.Id}, {SaleMath.Subtotal(sale.Lines) + (sale.Tax ?? 0):C}");
+            Audit.Write(CurrentWorker.Current?.Name, "Voided sale", $"Receipt #{sale.Id}, {Paid(sale):C} taken");
             _message = $"Receipt #{sale.Id} voided.";
         }
         catch (InvalidOperationException ex)
