@@ -335,6 +335,7 @@ app.Lifetime.ApplicationStarted.Register(() =>
 {
     Console.WriteLine($"Comic POS is running at {storeUrl}");
     if (openBrowser) OpenBrowser(storeUrl);
+    TrayIcon.Start(storeUrl, () => OpenBrowser(storeUrl), app.Lifetime);
 });
 
 app.Run();

@@ -1,7 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <!-- -windows + Windows Forms for the tray icon (Services/TrayIcon.cs, 2026-12-15).
+         The store runs on Windows only (releases are win-x64). -->
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- Comic POS already runs on one register at a time - bind to
@@ -25,6 +28,12 @@
       <_UseWindowsGraphicalUserInterface>true</_UseWindowsGraphicalUserInterface>
     </PropertyGroup>
   </Target>
+
+  <!-- Not as global usings: their Icon, Label, Timer... would clash with the app's own names. -->
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\ComicPos.Core\ComicPos.Core.csproj" />
