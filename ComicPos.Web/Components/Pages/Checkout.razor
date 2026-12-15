@@ -992,19 +992,7 @@
             catch (Exception ex) { _completeError = $"Sale saved, but the cash drawer didn't open: {ex.Message}"; }
         }
 
-        _sale = CheckoutService.StartSale();
-        SaleContext.Clear();
-        SaleContext.SetSale(_sale, null);
-        _customerLabel = "Customer: Walk-in";
-        _selectedCustomerName = null;
-        _customerSearch = "";
-        _customerResults = new List<Customer>();
-        _cashTendered = "";
-        _payPick = _refundPick = null;
-        _storeCreditBalance = 0;
-        _storeCreditToApplyInput = "";
-        _storeCreditError = null;
-        RefreshCart();
+        StartNewSale();
 
         _receiptBody = receiptBody;
         _receiptStoreName = store.StoreName;
@@ -1015,5 +1003,25 @@
     }
 
     private void CloseReceipt() => _showReceipt = false;
+
+    // An empty walk-in cart: after a sale, or after parking one.
+    private void StartNewSale()
+    {
+        _sale = CheckoutService.StartSale();
+        SaleContext.Clear();
+        SaleContext.SetSale(_sale, null);
+        _customerLabel = "Customer: Walk-in";
+        _selectedCustomerName = null;
+        _customerSearch = "";
+        _customerResults = new List<Customer>();
+        _customerHolds = new();
+        _cashTendered = "";
+        _payPick = _refundPick = null;
+        _storeCreditBalance = 0;
+        _storeCreditToApplyInput = "";
+        _storeCreditError = null;
+        _completeError = null;
+        RefreshCart();
+    }
 
 }
