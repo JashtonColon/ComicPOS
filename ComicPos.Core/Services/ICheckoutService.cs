@@ -64,5 +64,6 @@ public interface ICheckoutService
     // in total (books after discounts, before tax). Returns what was given.
     decimal AwardLoyalty(Sale sale, decimal everyDollars, decimal rewardDollars, DateTime countFrom);
 
-    Sale SellStoreCredit(int customerId, decimal amount, string paymentMethod, string reason, string? servedBy = null);
+    // forHoldId: it's a deposit on that hold (voiding the sale takes it off the hold).
+    Sale SellStoreCredit(int customerId, decimal amount, string paymentMethod, string reason, string? servedBy = null, int? forHoldId = null);
 }

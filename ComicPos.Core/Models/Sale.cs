@@ -46,5 +46,9 @@ public class Sale
     // should still say who, even after a rename). Null before 2026-12-06.
     public string? ServedBy { get; set; }
 
+    // A hold deposit (2026-12-15): the hold it was paid toward, so voiding this
+    // sale also takes the amount off IssueHold.DepositAmount.
+    public int? DepositForHoldId { get; set; }
+
     public List<SaleLine> Lines { get; set; } = new();
 }

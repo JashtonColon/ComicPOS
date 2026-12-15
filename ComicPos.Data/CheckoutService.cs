@@ -254,7 +254,7 @@ public class CheckoutService : ICheckoutService
     }
 
     // StoreCreditUsed < 0 is credit given, the way a return to store credit records it.
-    public Sale SellStoreCredit(int customerId, decimal amount, string paymentMethod, string reason, string? servedBy = null)
+    public Sale SellStoreCredit(int customerId, decimal amount, string paymentMethod, string reason, string? servedBy = null, int? forHoldId = null)
     {
         amount = SaleMath.Cents(amount);
         if (amount <= 0) throw new InvalidOperationException("The amount has to be more than $0.");
@@ -267,6 +267,7 @@ public class CheckoutService : ICheckoutService
             Tax = 0,
             StoreCreditUsed = -amount,
             ServedBy = servedBy,
+            DepositForHoldId = forHoldId,
         };
         _db.Sales.Add(sale);
         _db.SaveChanges();
@@ -306,6 +307,9 @@ public class CheckoutService : ICheckoutService
             hold.FulfilledAt = null;
             hold.FulfilledBySaleId = null;
         }
+        // A voided deposit wasn't paid after all (StoreCreditUsed is minus the deposit).
+        if (sale.DepositForHoldId is int depositHold && _db.IssueHolds.Find(depositHold) is { } paidHold)
+            paidHold.DepositAmount = Math.Max(0, paidHold.DepositAmount + sale.StoreCreditUsed);
 
         sale.IsVoided = true;
         _db.SaveChanges();

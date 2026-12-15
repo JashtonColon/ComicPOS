@@ -452,6 +452,9 @@ namespace ComicPos.Data.Migrations
                     b.Property<int?>("CustomerId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("DepositForHoldId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("IsVoided")
                         .HasColumnType("INTEGER");
 
