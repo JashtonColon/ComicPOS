@@ -6,7 +6,7 @@
 @inject IInventoryService Inventory
 
 <Modal Show="Show" Title="@Title" OnBackdropClick="Close">
-    <input type="text" class="search-box" placeholder="Series and issue, e.g. Batman 12" value="@_search" @oninput="OnSearch" aria-label="Find a book" />
+    <input type="text" class="search-box" placeholder="Series and issue, e.g. Batman 12" value="@_search" @oninput="OnSearch" @onkeydown="PickTop" aria-label="Find a book" />
     <div class="list-rows" style="height:260px;overflow-y:auto;margin-top:8px">
         @foreach (var i in _results)
         {
@@ -57,6 +57,10 @@
         _search = e.Value?.ToString() ?? "";
         _results = Inventory.SearchIssues(_search);
     }
+
+    // Enter takes the top match (2026-12-15): "batman 12" + Enter, no click.
+    private Task PickTop(KeyboardEventArgs e) =>
+        e.Key == "Enter" && _results.Count > 0 ? OnPick.InvokeAsync(_results[0]) : Task.CompletedTask;
 
     private Task Close() => OnClose.InvokeAsync();
 }

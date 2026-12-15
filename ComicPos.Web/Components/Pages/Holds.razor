@@ -110,8 +110,12 @@ else
                OnSave="@(r => { IssueHolds.CreateCustomHold(r.CustomerId, _customItem!, r.Quantity, r.Notes); _customItem = null; Load(); })" />
 <DepositModal Hold="_depositHold" OnClose="@(() => _depositHold = null)" OnTaken="@(() => { _depositHold = null; Load(); })" />
 
-<NewBookDetailModal Show="@(_detailIssue != null)" Issue="_detailIssue" ShowSeriesLink="true"
-                    OnHoldPlaced="Load" OnClose="@(() => _detailIssue = null)" />
+@* Picking a book goes straight to the hold form (2026-12-15), not via the book's popup. *@
+<HoldCopyModal Show="@(_holdIssue != null)" IssueLabel="@(_holdIssue == null ? "" : $"{ComicPos.Core.TradeTitle.Plain(_holdIssue.Series.Name)} ({_holdIssue.Series.StartYear}) #{_holdIssue.IssueNumber:0.##}")"
+               KnownCoverLetters="@(_holdIssue?.Covers.Select(c => c.CoverLetter).Distinct().OrderBy(x => x).ToList() ?? new())"
+               DefaultCoverLetter="@(ComicPos.Core.CoverLabel.Ordered(_holdIssue?.Covers ?? new()).FirstOrDefault()?.CoverLetter ?? "A")" Covers="@_holdIssue?.Covers"
+               OnSave="@(r => { IssueHolds.CreateHold(r.CustomerId, _holdIssue!.Id, r.CoverLetter, r.Quantity, r.Notes); _holdIssue = null; Load(); })"
+               OnClose="@(() => _holdIssue = null)" />
 
 @code {
     private List<IssueHold> _all = new();
@@ -124,7 +128,7 @@ else
     private ComicPos.Core.Models.IssueHold? _depositHold;
     private bool _showPicker;
     private string? _customItem;
-    private Issue? _detailIssue;
+    private Issue? _holdIssue;
 
     protected override void OnInitialized() => Load();
 
@@ -152,7 +156,7 @@ else
     private void PickBook(Issue issue)
     {
         _showPicker = false;
-        _detailIssue = issue;
+        _holdIssue = issue;
     }
 
     // One group per customer; inside, in-store first, then by street date.
