@@ -43,6 +43,10 @@
             {
                 <button type="button" class="btn-ghost" @onclick="ParkSale" title="Set this cart aside and ring up someone else; pick it back up below">Park sale</button>
             }
+            @if (_hasDrawer)
+            {
+                <button type="button" class="btn-ghost" @onclick="OpenDrawerNoSale" title="Making change, no sale - it goes in the Audit Log">Open drawer</button>
+            }
         </div>
         @if (_registerError != null)
         {
@@ -419,6 +423,7 @@
     {
         var settings = StoreSettingsService.Load();
         _presets = ComicPos.Core.MiscItemPresets.Parse(settings.MiscItems);
+        _hasDrawer = !string.IsNullOrWhiteSpace(settings.ReceiptPrinterName);
         if (ComicPos.Core.SaleMath.SaleOn(settings, DateTime.Now))
             _saleNote = $"Sale day: {settings.SalePercent:0.##}% off comics and trades{(settings.SaleTo!.Value.Date > DateTime.Today ? $" until {settings.SaleTo:MMM d}" : " today")}. It's taken off as each book is scanned.";
         if (SaleContext.Sale != null)
@@ -1095,6 +1100,21 @@
         _storeCreditError = null;
         _completeError = null;
         RefreshCart();
+    }
+
+    // "No sale" (2026-12-15): making change. Logged, since an open drawer with
+    // no sale is where cash goes missing.
+    private bool _hasDrawer;
+    private void OpenDrawerNoSale()
+    {
+        _registerError = null;
+        var printer = StoreSettingsService.Load().ReceiptPrinterName;
+        try
+        {
+            ComicPos.Web.Services.CashDrawer.Open(printer);
+            Audit.Write(CurrentWorker.Current?.Name, "Opened drawer (no sale)");
+        }
+        catch (Exception ex) { _registerError = $"The drawer didn't open: {ex.Message}"; }
     }
 
     // --- Parked sales (2026-12-15), see CurrentSaleContext.Parked ---
