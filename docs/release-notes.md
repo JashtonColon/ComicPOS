@@ -1,4 +1,36 @@
 ## What's new
+- **Park a sale:** on **Checkout**, **Park sale** sets a cart aside ("my
+  wallet's in the car") so you can ring up the next person, then **Resume**
+  it. With a cart on screen the button says **Swap in** and trades the two.
+  Parked carts stay while you move between pages, but not if the window is
+  reloaded or closed.
+- **Comic POS in the taskbar corner:** an icon behind the **^** (show hidden
+  icons) arrow next to the clock. Right-click it for **Open Comic POS** or
+  **Close Comic POS** (stops the server); double-click opens it.
+- **Hold a book, faster:** on **Holds → + Hold a book**, type `batman 12`
+  and press **Enter** - it goes straight to the hold form with the top
+  match (the year shows which Batman). Enter works on a customer's page too.
+- **Edit quick items:** **Quick items → Edit options** - change a name or a
+  price right in the list.
+- **Open drawer (no sale)** on Checkout for making change, when a receipt
+  printer is set up. Every use goes in the **Audit Log**.
+- **Price changes are logged:** a price lowered or discount added by hand at
+  the register goes in the **Audit Log** with who, the receipt and the old
+  and new price.
+- **Books & Taxes moved** to a tab in **Settings** (managers only).
+- **Fixed: wrong day on sales.** With the register left open overnight, the
+  first sale of the morning was dated the night before - wrong in End of Day
+  and reports. Sales are now dated when they're paid.
+- **Fixed: store credit spent twice.** Two registers (or Checkout and the
+  Customers page) could spend the same credit. The sale now checks the
+  balance again when it's completed, before any card is charged.
+- **Fixed: voided deposits still showed as paid** on the hold. Voiding one
+  now takes it off the hold.
+- **Fixed: void said "$0.00"** for a deposit or gift card. It now shows the
+  money actually taken, there and in the Audit Log.
+- **Cart prices** accept `$12` and round to the cent; discounts accept `10%`.
+
+From v1.0.20:
 - **Discount bin:** books that sat on the wall too long and got bagged ring
   up at a discount by themselves - 40% off unless you change it in
   **Settings → Selling**. On **Inventory**, press **Move to bin** and scan
@@ -13,8 +45,8 @@
   and the customer's own discount. A line changed by hand stays as it is.
 
 From v1.0.19:
-- **Books & Taxes** (side menu, managers only) - for year-end and your
-  accountant:
+- **Books & Taxes** (a **Settings** tab since v1.0.21, managers only) -
+  for year-end and your accountant:
   - **What your stock is worth**, at cost and at cover price, by publisher.
     Export it after closing on Dec 31.
   - **Store credit owed:** what customers can still spend, as of any date.
@@ -166,7 +198,8 @@ From v1.0.14, v1.0.13 and v1.0.11, in case you skipped them:
 3. Comic POS opens in its own window (at <http://localhost:5080>). From then
    on, start it from the **Comic POS** shortcut on the desktop or in the
    Start menu. Closing the window keeps the POS running in the background;
-   **Settings → Stop Comic POS** stops it.
+   **Settings → Stop Comic POS**, or right-clicking the Comic POS icon by
+   the clock (behind the **^** arrow) and choosing **Close Comic POS**, stops it.
 4. First start: the **Set up your store** screen asks for your store's name,
    sales tax, and your own name and PIN - that becomes your login. Add your
    staff afterwards in **Settings → Workers**. (Installs still on the old
