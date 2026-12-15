@@ -325,9 +325,10 @@
                     @for (var i = 0; i < _presets.Count; i++)
                     {
                         var index = i;
-                        <tr>
-                            <td>@_presets[index].Name</td>
-                            <td class="num">@_presets[index].Price.ToString("C")</td>
+                        <tr @key="@($"{index}-{_quickRedraw}")">
+                            @* Edited in place (2026-12-15); saved when the box loses focus, like the cart's own boxes. *@
+                            <td><input type="text" aria-label="@($"Name of {_presets[index].Name}")" value="@_presets[index].Name" @onchange="@(e => EditQuickOption(index, e.Value?.ToString(), null))" /></td>
+                            <td class="num">$ <input type="text" style="width:80px" aria-label="@($"Price of {_presets[index].Name}")" value="@_presets[index].Price.ToString("0.00")" @onchange="@(e => EditQuickOption(index, null, e.Value?.ToString()))" /></td>
                             <td><button class="btn-ghost btn-sm btn-remove" @onclick="@(() => RemoveQuickOption(index))" aria-label="@($"Remove {_presets[index].Name}")">Remove</button></td>
                         </tr>
                     }
@@ -532,6 +533,28 @@
         if (!decimal.TryParse(_newQuickPrice.Trim().TrimStart('$'), out var price) || price < 0) { _quickError = "Type a price, like 2.50."; return; }
         _presets.Add((name, ComicPos.Core.SaleMath.Cents(price)));
         _newQuickName = _newQuickPrice = "";
+        SaveQuickOptions();
+    }
+
+    // Bumped on a rejected edit so the row redraws with what's saved, not the bad text.
+    private int _quickRedraw;
+
+    // One of name / price changes (the other is null).
+    private void EditQuickOption(int index, string? newName, string? newPrice)
+    {
+        _quickError = null;
+        var (name, price) = _presets[index];
+        if (newName != null)
+        {
+            name = newName.Trim().Replace("|", "/");
+            if (name.Length == 0) { _quickError = "The name can't be empty - not saved."; _quickRedraw++; return; }
+        }
+        if (newPrice != null)
+        {
+            if (!decimal.TryParse(newPrice.Trim().TrimStart('$'), out price) || price < 0) { _quickError = "Type a price, like 2.50 - not saved."; _quickRedraw++; return; }
+            price = ComicPos.Core.SaleMath.Cents(price);
+        }
+        _presets[index] = (name, price);
         SaveQuickOptions();
     }
 
