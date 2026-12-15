@@ -843,6 +843,14 @@
             _completeError = $"For a split, type the cash part: more than $0 and less than {_amountDue:C}.";
             return;
         }
+        // Before any card is charged: the credit may have been spent elsewhere since it was applied.
+        if (_sale.StoreCreditUsed > 0 && _sale.CustomerId is int creditCustomer
+            && Customers.GetStoreCreditBalance(creditCustomer) is var balance && _sale.StoreCreditUsed > balance)
+        {
+            _storeCreditBalance = balance;
+            _completeError = $"They only have {balance:C} in store credit now. Take the credit off and apply it again.";
+            return;
+        }
 
         var warnings = CheckoutService.GetLowStockWarnings(_sale);
         if (warnings.Count > 0)
