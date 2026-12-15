@@ -120,6 +120,9 @@ public class CheckoutService : ICheckoutService
 
     public void CompleteSale(Sale sale)
     {
+        // Dated when paid: the cart may have been started hours (or a night) ago,
+        // and End of Day counts the drawer by this date.
+        sale.SoldAt = DateTime.Now;
         // Deduct the full quantity sold, even past zero. Clamping this at 0
         // used to throw away the real oversell amount (stock=2, sell 5 ->
         // clamped to 0), which made VoidSale's symmetric "+= line.Quantity"
