@@ -38,7 +38,28 @@
            The list is kept in Settings (MiscItems) and edited right in the popup. *@
         <div class="misc-items">
             <button type="button" class="btn-ghost" @onclick="OpenQuickItems">Quick items...</button>
+            @if (_sale.Lines.Count > 0)
+            {
+                <button type="button" class="btn-ghost" @onclick="ParkSale" title="Set this cart aside and ring up someone else; pick it back up below">Park sale</button>
+            }
         </div>
+        @if (_registerError != null)
+        {
+            <p class="error-text" role="alert">@_registerError</p>
+        }
+        @if (SaleContext.Parked.Count > 0)
+        {
+            <div class="panel parked-sales">
+                <p class="list-row-title" style="margin:0 0 6px">Parked sales (@SaleContext.Parked.Count)</p>
+                @foreach (var p in SaleContext.Parked)
+                {
+                    <div class="totals-row">
+                        <span>@(p.CustomerName ?? "Walk-in") - @p.Sale.Lines.Sum(l => l.Quantity) item(s), @ComicPos.Core.SaleMath.Subtotal(p.Sale.Lines).ToString("C") - parked @p.ParkedAt.ToString("h:mm tt")</span>
+                        <button type="button" class="btn-ghost btn-sm" @onclick="@(() => ResumeSale(p))">@(_sale.Lines.Count > 0 ? "Swap in" : "Resume")</button>
+                    </div>
+                }
+            </div>
+        }
 
         @if (_cartRows.Count == 0)
         {
@@ -1021,6 +1042,38 @@
         _storeCreditToApplyInput = "";
         _storeCreditError = null;
         _completeError = null;
+        RefreshCart();
+    }
+
+    // --- Parked sales (2026-12-15), see CurrentSaleContext.Parked ---
+    private string? _registerError;
+
+    private void ParkSale()
+    {
+        _registerError = null;
+        // An exchange's give-back tax lives in SaleContext, not the sale, so it can't be set aside.
+        if (_sale.RefundOfSaleId != null) { _registerError = "An exchange can't be parked. Finish it or remove the returned items first."; return; }
+        // Credit is put on again at resume: the balance may change meanwhile.
+        _sale.StoreCreditUsed = 0;
+        SaleContext.Parked.Add(new ComicPos.Web.Services.ParkedSale(_sale, _selectedCustomerName, DateTime.Now));
+        StartNewSale();
+    }
+
+    private void ResumeSale(ComicPos.Web.Services.ParkedSale parked)
+    {
+        _registerError = null;
+        if (_sale.Lines.Count > 0)
+        {
+            ParkSale(); // swap: the cart on screen goes to the parked list
+            if (_registerError != null) return;
+        }
+        SaleContext.Parked.Remove(parked);
+        _sale = parked.Sale;
+        SaleContext.SetSale(_sale, parked.CustomerName);
+        _selectedCustomerName = parked.CustomerName;
+        _customerLabel = parked.CustomerName != null ? $"Customer: {parked.CustomerName}" : "Customer: Walk-in";
+        _storeCreditBalance = _sale.CustomerId is int id ? Customers.GetStoreCreditBalance(id) : 0;
+        LoadCustomerHolds();
         RefreshCart();
     }
 
