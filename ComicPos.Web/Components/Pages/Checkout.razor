@@ -707,8 +707,8 @@
 
     private void SavePriceEach(CartRow row, string newValue)
     {
-        if (decimal.TryParse(newValue, out var price) && price >= 0)
-            row.Line.PriceEach = price;
+        if (decimal.TryParse(newValue.Trim().TrimStart('$'), out var price) && price >= 0)
+            row.Line.PriceEach = ComicPos.Core.SaleMath.Cents(price);
         RefreshCart();
     }
 
@@ -716,7 +716,7 @@
     {
         // Clamped to 0-100 - an unclamped value over 100 would make the
         // line's total (and the sale subtotal/tax/change due) negative.
-        if (decimal.TryParse(newValue, out var disc))
+        if (decimal.TryParse(newValue.Trim().TrimEnd('%'), out var disc))
             row.Line.DiscountPercent = Math.Clamp(disc, 0, 100);
         RefreshCart();
     }
