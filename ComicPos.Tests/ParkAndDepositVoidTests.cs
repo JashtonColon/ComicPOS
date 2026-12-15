@@ -70,4 +70,50 @@ public class ParkAndDepositVoidTests
             try { Directory.Delete(dir, true); } catch { }
         }
     }
+
+    [Fact]
+    public void SameCreditCantBeSpentTwice()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "comicpos-test-" + Guid.NewGuid().ToString("N"));
+        Environment.SetEnvironmentVariable("COMICPOS_DATA_DIR", dir);
+        try
+        {
+            int patId;
+            using (var db = new ComicDbContext())
+            {
+                db.Database.EnsureCreated();
+                var pat = new Customer { Name = "Pat" };
+                db.AddRange(pat, new Series { Name = "SAGA", StartYear = 2012, Issues =
+                {
+                    new Issue { IssueNumber = 1, Covers = { new Cover { Barcode = "1A", CoverLetter = "A", Price = 20m, StockQuantity = 5 } } },
+                } });
+                db.SaveChanges();
+                patId = pat.Id;
+            }
+            using (var db = new ComicDbContext())
+            {
+                var customers = new CustomerService(db);
+                var checkout = new CheckoutService(db, new InventoryService(db), customers);
+                checkout.SellStoreCredit(patId, 10m, "Cash", "Gift card");
+
+                // Two registers each put the whole $10 on a sale.
+                var first = checkout.StartSale(patId);
+                var second = checkout.StartSale(patId);
+                checkout.ScanItem(first, "1A");
+                checkout.ScanItem(second, "1A");
+                checkout.ApplyStoreCredit(first, 10m);
+                checkout.ApplyStoreCredit(second, 10m);
+
+                checkout.CompleteSale(first);
+                Assert.Throws<InvalidOperationException>(() => checkout.CompleteSale(second));
+                Assert.Equal(0m, customers.GetStoreCreditBalance(patId));
+                Assert.Equal(4, db.Covers.Single().StockQuantity); // the refused sale took no stock
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("COMICPOS_DATA_DIR", null);
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
 }
