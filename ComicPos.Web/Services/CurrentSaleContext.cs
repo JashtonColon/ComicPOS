@@ -42,6 +42,12 @@ public class CurrentSaleContext
     public (int SaleId, Dictionary<int, int> Quantities)? PendingExchange { get; set; }
     public decimal ExchangeTax { get; set; }
 
+    // Parked sales (2026-12-15): a cart set aside ("I forgot my wallet in the
+    // car") so the next customer can be rung up, then picked back up.
+    // shortcut: kept in this tab's memory like the cart itself, so closing or
+    // reloading the tab loses them; save them to the database if that bites.
+    public List<ParkedSale> Parked { get; } = new();
+
     public void SetSale(Sale sale, string? selectedCustomerName)
     {
         Sale = sale;
@@ -63,3 +69,6 @@ public class CurrentSaleContext
         ExchangeTax = 0;
     }
 }
+
+public record ParkedSale(Sale Sale, string? CustomerName, DateTime ParkedAt);
+

@@ -54,7 +54,7 @@
         try
         {
             var book = HoldStatus.BookName(Hold) + (Hold.Issue != null ? $" ({HoldStatus.CoverName(Hold)})" : "");
-            Checkout.SellStoreCredit(Hold.CustomerId, amount, method, $"Deposit: {book}", CurrentWorker.Current?.Name);
+            Checkout.SellStoreCredit(Hold.CustomerId, amount, method, $"Deposit: {book}", CurrentWorker.Current?.Name, Hold.Id);
             IssueHolds.RecordDeposit(Hold.Id, SaleMath.Cents(amount));
             await OnTaken.InvokeAsync();
         }

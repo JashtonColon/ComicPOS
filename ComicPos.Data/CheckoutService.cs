@@ -120,6 +120,17 @@ public class CheckoutService : ICheckoutService
 
     public void CompleteSale(Sale sale)
     {
+        // Dated when paid: the cart may have been started hours (or a night) ago,
+        // and End of Day counts the drawer by this date.
+        sale.SoldAt = DateTime.Now;
+        // Re-checked here, not just when applied: another register or the
+        // Customers page may have spent the same credit in the meantime.
+        if (sale.StoreCreditUsed > 0 && sale.CustomerId is int creditCustomer)
+        {
+            var balance = _customers.GetStoreCreditBalance(creditCustomer);
+            if (sale.StoreCreditUsed > balance)
+                throw new InvalidOperationException($"This customer only has {balance:C} in store credit now. Take the credit off and apply it again.");
+        }
         // Deduct the full quantity sold, even past zero. Clamping this at 0
         // used to throw away the real oversell amount (stock=2, sell 5 ->
         // clamped to 0), which made VoidSale's symmetric "+= line.Quantity"
@@ -167,13 +178,7 @@ public class CheckoutService : ICheckoutService
         // The ledger debit is written AFTER the sale itself is saved, not
         // before - StoreCreditTransaction.SaleId wants the sale's real,
         // database-assigned Id, which doesn't exist until this
-        // SaveChanges above runs. ApplyStoreCredit already validated the
-        // amount against the customer's balance at the time it was
-        // applied in the UI, but the balance is re-checked against
-        // nothing here - between ApplyStoreCredit and CompleteSale
-        // there's no further opportunity for it to have changed in this
-        // single-checkout-screen app, so this just writes what was
-        // already validated.
+        // SaveChanges above runs. The balance was re-checked at the top.
         if (sale.StoreCreditUsed != 0 && sale.CustomerId.HasValue)
         {
             _customers.AdjustStoreCredit(sale.CustomerId.Value, -sale.StoreCreditUsed,
@@ -251,7 +256,7 @@ public class CheckoutService : ICheckoutService
     }
 
     // StoreCreditUsed < 0 is credit given, the way a return to store credit records it.
-    public Sale SellStoreCredit(int customerId, decimal amount, string paymentMethod, string reason, string? servedBy = null)
+    public Sale SellStoreCredit(int customerId, decimal amount, string paymentMethod, string reason, string? servedBy = null, int? forHoldId = null)
     {
         amount = SaleMath.Cents(amount);
         if (amount <= 0) throw new InvalidOperationException("The amount has to be more than $0.");
@@ -264,6 +269,7 @@ public class CheckoutService : ICheckoutService
             Tax = 0,
             StoreCreditUsed = -amount,
             ServedBy = servedBy,
+            DepositForHoldId = forHoldId,
         };
         _db.Sales.Add(sale);
         _db.SaveChanges();
@@ -303,6 +309,9 @@ public class CheckoutService : ICheckoutService
             hold.FulfilledAt = null;
             hold.FulfilledBySaleId = null;
         }
+        // A voided deposit wasn't paid after all (StoreCreditUsed is minus the deposit).
+        if (sale.DepositForHoldId is int depositHold && _db.IssueHolds.Find(depositHold) is { } paidHold)
+            paidHold.DepositAmount = Math.Max(0, paidHold.DepositAmount + sale.StoreCreditUsed);
 
         sale.IsVoided = true;
         _db.SaveChanges();

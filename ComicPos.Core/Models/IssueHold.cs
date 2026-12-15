@@ -55,6 +55,6 @@ public class IssueHold
     // Money paid up front (2026-12-11). It's kept as the customer's store credit
     // (CheckoutService.SellStoreCredit), so it comes off at pickup and isn't lost
     // if the hold is cancelled; this records how much of that credit is for this hold.
-    // shortcut: voiding the deposit sale takes the credit back but leaves this number; add a DepositSaleId if voided deposits happen.
+    // Voiding a deposit sale takes its amount back off (Sale.DepositForHoldId).
     public decimal DepositAmount { get; set; }
 }

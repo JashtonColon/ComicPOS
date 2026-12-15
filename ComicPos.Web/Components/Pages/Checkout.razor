@@ -9,6 +9,7 @@
 @inject IStoreSettingsService StoreSettingsService
 @inject ComicPos.Web.Services.CurrentWorkerContext CurrentWorker
 @inject ComicPos.Web.Services.CurrentSaleContext SaleContext
+@inject IAuditLog Audit
 @rendermode InteractiveServer
 
 <PageTitle>Checkout - Comic POS</PageTitle>
@@ -38,7 +39,32 @@
            The list is kept in Settings (MiscItems) and edited right in the popup. *@
         <div class="misc-items">
             <button type="button" class="btn-ghost" @onclick="OpenQuickItems">Quick items...</button>
+            @if (_sale.Lines.Count > 0)
+            {
+                <button type="button" class="btn-ghost" @onclick="ParkSale" title="Set this cart aside and ring up someone else; pick it back up below">Park sale</button>
+            }
+            @if (_hasDrawer)
+            {
+                <button type="button" class="btn-ghost" @onclick="OpenDrawerNoSale" title="Making change, no sale - it goes in the Audit Log">Open drawer</button>
+            }
         </div>
+        @if (_registerError != null)
+        {
+            <p class="error-text" role="alert">@_registerError</p>
+        }
+        @if (SaleContext.Parked.Count > 0)
+        {
+            <div class="panel parked-sales">
+                <p class="list-row-title" style="margin:0 0 6px">Parked sales (@SaleContext.Parked.Count)</p>
+                @foreach (var p in SaleContext.Parked)
+                {
+                    <div class="totals-row">
+                        <span>@(p.CustomerName ?? "Walk-in") - @p.Sale.Lines.Sum(l => l.Quantity) item(s), @ComicPos.Core.SaleMath.Subtotal(p.Sale.Lines).ToString("C") - parked @p.ParkedAt.ToString("h:mm tt")</span>
+                        <button type="button" class="btn-ghost btn-sm" @onclick="@(() => ResumeSale(p))">@(_sale.Lines.Count > 0 ? "Swap in" : "Resume")</button>
+                    </div>
+                }
+            </div>
+        }
 
         @if (_cartRows.Count == 0)
         {
@@ -304,9 +330,10 @@
                     @for (var i = 0; i < _presets.Count; i++)
                     {
                         var index = i;
-                        <tr>
-                            <td>@_presets[index].Name</td>
-                            <td class="num">@_presets[index].Price.ToString("C")</td>
+                        <tr @key="@($"{index}-{_quickRedraw}")">
+                            @* Edited in place (2026-12-15); saved when the box loses focus, like the cart's own boxes. *@
+                            <td><input type="text" aria-label="@($"Name of {_presets[index].Name}")" value="@_presets[index].Name" @onchange="@(e => EditQuickOption(index, e.Value?.ToString(), null))" /></td>
+                            <td class="num">$ <input type="text" style="width:80px" aria-label="@($"Price of {_presets[index].Name}")" value="@_presets[index].Price.ToString("0.00")" @onchange="@(e => EditQuickOption(index, null, e.Value?.ToString()))" /></td>
                             <td><button class="btn-ghost btn-sm btn-remove" @onclick="@(() => RemoveQuickOption(index))" aria-label="@($"Remove {_presets[index].Name}")">Remove</button></td>
                         </tr>
                     }
@@ -396,6 +423,7 @@
     {
         var settings = StoreSettingsService.Load();
         _presets = ComicPos.Core.MiscItemPresets.Parse(settings.MiscItems);
+        _hasDrawer = !string.IsNullOrWhiteSpace(settings.ReceiptPrinterName);
         if (ComicPos.Core.SaleMath.SaleOn(settings, DateTime.Now))
             _saleNote = $"Sale day: {settings.SalePercent:0.##}% off comics and trades{(settings.SaleTo!.Value.Date > DateTime.Today ? $" until {settings.SaleTo:MMM d}" : " today")}. It's taken off as each book is scanned.";
         if (SaleContext.Sale != null)
@@ -511,6 +539,28 @@
         if (!decimal.TryParse(_newQuickPrice.Trim().TrimStart('$'), out var price) || price < 0) { _quickError = "Type a price, like 2.50."; return; }
         _presets.Add((name, ComicPos.Core.SaleMath.Cents(price)));
         _newQuickName = _newQuickPrice = "";
+        SaveQuickOptions();
+    }
+
+    // Bumped on a rejected edit so the row redraws with what's saved, not the bad text.
+    private int _quickRedraw;
+
+    // One of name / price changes (the other is null).
+    private void EditQuickOption(int index, string? newName, string? newPrice)
+    {
+        _quickError = null;
+        var (name, price) = _presets[index];
+        if (newName != null)
+        {
+            name = newName.Trim().Replace("|", "/");
+            if (name.Length == 0) { _quickError = "The name can't be empty - not saved."; _quickRedraw++; return; }
+        }
+        if (newPrice != null)
+        {
+            if (!decimal.TryParse(newPrice.Trim().TrimStart('$'), out price) || price < 0) { _quickError = "Type a price, like 2.50 - not saved."; _quickRedraw++; return; }
+            price = ComicPos.Core.SaleMath.Cents(price);
+        }
+        _presets[index] = (name, price);
         SaveQuickOptions();
     }
 
@@ -663,8 +713,8 @@
 
     private void SavePriceEach(CartRow row, string newValue)
     {
-        if (decimal.TryParse(newValue, out var price) && price >= 0)
-            row.Line.PriceEach = price;
+        if (decimal.TryParse(newValue.Trim().TrimStart('$'), out var price) && price >= 0)
+            row.Line.PriceEach = ComicPos.Core.SaleMath.Cents(price);
         RefreshCart();
     }
 
@@ -672,7 +722,7 @@
     {
         // Clamped to 0-100 - an unclamped value over 100 would make the
         // line's total (and the sale subtotal/tax/change due) negative.
-        if (decimal.TryParse(newValue, out var disc))
+        if (decimal.TryParse(newValue.Trim().TrimEnd('%'), out var disc))
             row.Line.DiscountPercent = Math.Clamp(disc, 0, 100);
         RefreshCart();
     }
@@ -797,6 +847,14 @@
         if (_amountDue > 0 && PayMethod == "Split" && (Tendered <= 0 || Tendered >= _amountDue))
         {
             _completeError = $"For a split, type the cash part: more than $0 and less than {_amountDue:C}.";
+            return;
+        }
+        // Before any card is charged: the credit may have been spent elsewhere since it was applied.
+        if (_sale.StoreCreditUsed > 0 && _sale.CustomerId is int creditCustomer
+            && Customers.GetStoreCreditBalance(creditCustomer) is var balance && _sale.StoreCreditUsed > balance)
+        {
+            _storeCreditBalance = balance;
+            _completeError = $"They only have {balance:C} in store credit now. Take the credit off and apply it again.";
             return;
         }
 
@@ -975,6 +1033,7 @@
             _completeError = $"Couldn't complete the sale: {ex.Message}";
             return;
         }
+        AuditHandEdits(completingSale, store);
         var receiptBody = ComicPos.Web.Services.ReceiptHtml.Build(completingSale, customerNameForReceipt, servedByForReceipt, tendered, change);
 
         if (store.LoyaltyEveryDollars > 0 && store.LoyaltyStartedAt is DateTime loyaltyFrom)
@@ -992,19 +1051,7 @@
             catch (Exception ex) { _completeError = $"Sale saved, but the cash drawer didn't open: {ex.Message}"; }
         }
 
-        _sale = CheckoutService.StartSale();
-        SaleContext.Clear();
-        SaleContext.SetSale(_sale, null);
-        _customerLabel = "Customer: Walk-in";
-        _selectedCustomerName = null;
-        _customerSearch = "";
-        _customerResults = new List<Customer>();
-        _cashTendered = "";
-        _payPick = _refundPick = null;
-        _storeCreditBalance = 0;
-        _storeCreditToApplyInput = "";
-        _storeCreditError = null;
-        RefreshCart();
+        StartNewSale();
 
         _receiptBody = receiptBody;
         _receiptStoreName = store.StoreName;
@@ -1015,5 +1062,91 @@
     }
 
     private void CloseReceipt() => _showReceipt = false;
+
+    // Prices and discounts changed by hand at the register go in the Audit Log
+    // (2026-12-15), so the owner can see who sold what below its price.
+    private void AuditHandEdits(Sale sale, StoreSettings store)
+    {
+        var customerPct = sale.CustomerId is int id ? Customers.FindById(id)?.DiscountPercent ?? 0 : 0;
+        var edits = sale.Lines.Where(l => l.ReturnedFromLineId == null).Select(l =>
+        {
+            var listPrice = l.Cover?.Price ?? l.Figure?.Price;
+            var autoPct = Math.Max(customerPct, l.Cover != null ? ComicPos.Core.SaleMath.ItemDiscount(l.Cover, store, DateTime.Now) : 0);
+            var name = l.Cover is { } c ? $"{c.Issue.Series.Name} #{c.Issue.IssueNumber:0.##}" : l.Figure?.Name ?? l.Description;
+            var parts = new List<string>();
+            if (listPrice is decimal lp && l.PriceEach != lp) parts.Add($"price {lp:C} -> {l.PriceEach:C}");
+            if (l.DiscountPercent > autoPct) parts.Add($"{l.DiscountPercent:0.##}% off");
+            return parts.Count > 0 ? $"{name}: {string.Join(", ", parts)}" : null;
+        }).Where(s => s != null).ToList();
+        if (edits.Count > 0)
+            Audit.Write(CurrentWorker.Current?.Name, "Price changed at register", $"Receipt #{sale.Id}: {string.Join("; ", edits)}");
+    }
+
+    // An empty walk-in cart: after a sale, or after parking one.
+    private void StartNewSale()
+    {
+        _sale = CheckoutService.StartSale();
+        SaleContext.Clear();
+        SaleContext.SetSale(_sale, null);
+        _customerLabel = "Customer: Walk-in";
+        _selectedCustomerName = null;
+        _customerSearch = "";
+        _customerResults = new List<Customer>();
+        _customerHolds = new();
+        _cashTendered = "";
+        _payPick = _refundPick = null;
+        _storeCreditBalance = 0;
+        _storeCreditToApplyInput = "";
+        _storeCreditError = null;
+        _completeError = null;
+        RefreshCart();
+    }
+
+    // "No sale" (2026-12-15): making change. Logged, since an open drawer with
+    // no sale is where cash goes missing.
+    private bool _hasDrawer;
+    private void OpenDrawerNoSale()
+    {
+        _registerError = null;
+        var printer = StoreSettingsService.Load().ReceiptPrinterName;
+        try
+        {
+            ComicPos.Web.Services.CashDrawer.Open(printer);
+            Audit.Write(CurrentWorker.Current?.Name, "Opened drawer (no sale)");
+        }
+        catch (Exception ex) { _registerError = $"The drawer didn't open: {ex.Message}"; }
+    }
+
+    // --- Parked sales (2026-12-15), see CurrentSaleContext.Parked ---
+    private string? _registerError;
+
+    private void ParkSale()
+    {
+        _registerError = null;
+        // An exchange's give-back tax lives in SaleContext, not the sale, so it can't be set aside.
+        if (_sale.RefundOfSaleId != null) { _registerError = "An exchange can't be parked. Finish it or remove the returned items first."; return; }
+        // Credit is put on again at resume: the balance may change meanwhile.
+        _sale.StoreCreditUsed = 0;
+        SaleContext.Parked.Add(new ComicPos.Web.Services.ParkedSale(_sale, _selectedCustomerName, DateTime.Now));
+        StartNewSale();
+    }
+
+    private void ResumeSale(ComicPos.Web.Services.ParkedSale parked)
+    {
+        _registerError = null;
+        if (_sale.Lines.Count > 0)
+        {
+            ParkSale(); // swap: the cart on screen goes to the parked list
+            if (_registerError != null) return;
+        }
+        SaleContext.Parked.Remove(parked);
+        _sale = parked.Sale;
+        SaleContext.SetSale(_sale, parked.CustomerName);
+        _selectedCustomerName = parked.CustomerName;
+        _customerLabel = parked.CustomerName != null ? $"Customer: {parked.CustomerName}" : "Customer: Walk-in";
+        _storeCreditBalance = _sale.CustomerId is int id ? Customers.GetStoreCreditBalance(id) : 0;
+        LoadCustomerHolds();
+        RefreshCart();
+    }
 
 }
