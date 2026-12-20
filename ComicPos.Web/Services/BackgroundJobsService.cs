@@ -60,10 +60,11 @@ public class BackgroundJobsService : BackgroundService
             // Own threads, not the shared pool the pages run on: these can block
             // on downloads for minutes (the first fill: hours).
             await Task.Factory.StartNew(() => RunFirstCatalogFillIfNeeded(autoFetch, storeSettings, scope.ServiceProvider.GetRequiredService<ComicPos.Data.ComicDbContext>()), TaskCreationOptions.LongRunning);
-            var sunday = await InstallUpdateBeforeScanAsync(autoFetch);
+            var audit = scope.ServiceProvider.GetRequiredService<IAuditLog>();
+            var sunday = await InstallUpdateBeforeScanAsync(autoFetch, audit);
             if (sunday == SundayStep.Restarting) return; // the scan runs on the new version as it comes back up
             if (sunday == SundayStep.Scan)
-                await Task.Factory.StartNew(() => RunWeeklyCheckIfDue(autoFetch), TaskCreationOptions.LongRunning);
+                await Task.Factory.StartNew(() => RunWeeklyCheckIfDue(autoFetch, audit), TaskCreationOptions.LongRunning);
             if (!storeSettings.Load().PrhFormatsBackfilled)
             {
                 await Task.Factory.StartNew(() => autoFetch.BackfillPrhFormats(), TaskCreationOptions.LongRunning);
@@ -83,7 +84,6 @@ public class BackgroundJobsService : BackgroundService
             // LOCG subscriptions to series that weren't solicited yet: added once an import brought them in.
             scope.ServiceProvider.GetRequiredService<ComicPos.Data.LocgPullImportService>().ResolveWaiting();
             // Pulls on series that went quiet turn off (and back on when the series returns); each change is in the Audit Log.
-            var audit = scope.ServiceProvider.GetRequiredService<IAuditLog>();
             foreach (var change in scope.ServiceProvider.GetRequiredService<IPullListService>().AutoDropQuietSeries(DateTime.Now))
                 audit.Write("Comic POS", "Pull list auto-drop", change);
             TryAutoBackup(backupService, storeSettings);
@@ -158,7 +158,7 @@ public class BackgroundJobsService : BackgroundService
     // parked sale open anywhere it waits, and the scan with it, for a later hour.
     private enum SundayStep { Scan, WaitForUpdate, Restarting }
 
-    private async Task<SundayStep> InstallUpdateBeforeScanAsync(IAutoFetchService autoFetch)
+    private async Task<SundayStep> InstallUpdateBeforeScanAsync(IAutoFetchService autoFetch, IAuditLog audit)
     {
         if (FullCheckService.Running || !autoFetch.IsWeeklyCheckDue()) return SundayStep.Scan; // RunWeeklyCheckIfDue checks again
         if (!await _updates.CheckNowAsync(CancellationToken.None)) return SundayStep.Scan; // no update (or offline): scan now
@@ -173,21 +173,39 @@ public class BackgroundJobsService : BackgroundService
         var marker = Path.Combine(ComicPos.Core.ComicPosPaths.DataFolder, "Updates", $"auto-installed-{_updates.ReadyVersion}.txt");
         if (File.Exists(marker)) return SundayStep.Scan;
         File.WriteAllText(marker, $"Installed automatically before the Sunday scan, {DateTime.Now:yyyy-MM-dd HH:mm}");
+        audit.Write("Comic POS", "Sunday update", $"Installing {_updates.ReadyVersion} before the new-books scan; the scan runs once Comic POS is back up.");
         _updates.ApplyAndRestart();
         return SundayStep.Restarting;
     }
 
-    private void RunWeeklyCheckIfDue(IAutoFetchService autoFetch)
+    // Shown as a banner on every page while the Sunday scan runs (MainLayout),
+    // so the store can see it working, not only find out afterwards.
+    public static bool WeeklyScanRunning { get; private set; }
+    public static event Action? WeeklyScanChanged;
+
+    private void RunWeeklyCheckIfDue(IAutoFetchService autoFetch, IAuditLog audit)
     {
         // Never beside 'Check everything' - it syncs as its own first step.
         if (FullCheckService.Running || !autoFetch.IsWeeklyCheckDue()) return;
+        WeeklyScanRunning = true;
+        WeeklyScanChanged?.Invoke();
+        audit.Write("Comic POS", "Sunday new-books scan", "Started: checking Lunar & PRH for new books.");
         try
         {
-            autoFetch.CheckForNewIssues();
+            var r = autoFetch.CheckForNewIssues();
+            audit.Write("Comic POS", "Sunday new-books scan",
+                $"Finished: {r.NewIssuesAdded} new issue(s), {r.CoversBackfilled} cover(s)" +
+                (r.Errors.Count > 0 ? $"; {r.Errors.Count} problem(s) - see checknow-debug.txt" : "."));
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Weekly New Books check failed");
+            audit.Write("Comic POS", "Sunday new-books scan", "Failed: " + ex.Message);
+        }
+        finally
+        {
+            WeeklyScanRunning = false;
+            WeeklyScanChanged?.Invoke();
         }
     }
 
