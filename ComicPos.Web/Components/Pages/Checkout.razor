@@ -357,7 +357,7 @@
     </Modal>
 }
 
-<ReceiptModal Show="_showReceipt" Body="@_receiptBody" StoreName="@_receiptStoreName"
+<ReceiptModal Show="_showReceipt" Body="@_receiptBody" PrintData="_receiptPrint" StoreName="@_receiptStoreName"
               Address="@_receiptAddress" Phone="@_receiptPhone" HasLogo="_receiptHasLogo" OnClose="CloseReceipt" />
 
 @code {
@@ -396,6 +396,7 @@
 
     private bool _showReceipt;
     private string _receiptBody = "";
+    private byte[]? _receiptPrint;
     private string _receiptStoreName = "";
     private string _receiptAddress = "";
     private string _receiptPhone = "";
@@ -1036,6 +1037,7 @@
         }
         AuditHandEdits(completingSale, store);
         var receiptBody = ComicPos.Web.Services.ReceiptHtml.Build(completingSale, customerNameForReceipt, servedByForReceipt, tendered, change);
+        var receiptPrint = ComicPos.Web.Services.ReceiptHtml.EscPos(completingSale, customerNameForReceipt, servedByForReceipt, store, tendered, change);
 
         if (store.LoyaltyEveryDollars > 0 && store.LoyaltyStartedAt is DateTime loyaltyFrom)
         {
@@ -1055,6 +1057,7 @@
         StartNewSale();
 
         _receiptBody = receiptBody;
+        _receiptPrint = receiptPrint;
         _receiptStoreName = store.StoreName;
         _receiptAddress = store.Address;
         _receiptPhone = store.Phone;
