@@ -80,6 +80,7 @@ else if (_screen == Screen.Detail && _selectedCustomer != null)
 
     <div class="btn-row">
         <button class="btn-ghost btn-sm" @onclick="ShowEdit">Edit</button>
+        <button class="btn-ghost btn-sm" @onclick="@(() => _screen = Screen.Receipts)">Receipts</button>
         <button class="btn-ghost btn-sm" @onclick="OpenSaleHistory">Sale History</button>
         <button class="btn-ghost btn-sm" @onclick="@(() => GoToPullList())">Pull List</button>
         <button class="btn-ghost btn-sm" @onclick="OpenStoreCredit">Store Credit</button>
@@ -262,6 +263,11 @@ else if (_screen == Screen.Edit && _selectedCustomer != null)
         <button class="btn-primary" @onclick="SaveEdit">Save</button>
     </div>
 }
+else if (_screen == Screen.Receipts && _selectedCustomer != null)
+{
+    @* Their whole sales, one row per receipt: reprint, return or void from here. *@
+    <ReceiptsPanel CustomerId="_selectedCustomer.Id" />
+}
 else if (_screen == Screen.HistorySeries)
 {
     <div class="toolbar">
@@ -430,7 +436,7 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
 }
 
 @code {
-    private enum Screen { List, Detail, Edit, HistorySeries, HistoryIssues, HistoryLines, PullList, StoreCredit }
+    private enum Screen { List, Detail, Edit, HistorySeries, HistoryIssues, HistoryLines, PullList, StoreCredit, Receipts }
 
     private Screen _screen = Screen.List;
     private bool _pullBoxes;
@@ -515,6 +521,7 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
         Screen.HistoryLines => $"{_selectedCustomer?.Name} — {ComicPos.Core.TradeTitle.Plain(_selectedSeriesName ?? "")} #{_selectedIssueNumber:0.##} — Sales",
         Screen.PullList => $"{_selectedCustomer?.Name} — Pull List",
         Screen.StoreCredit => $"{_selectedCustomer?.Name} — Store Credit",
+        Screen.Receipts => $"{_selectedCustomer?.Name} — Receipts",
         _ => ""
     };
 
@@ -911,6 +918,7 @@ else if (_screen == Screen.PullList && _selectedCustomer != null)
                 ShowDetail();
                 break;
             case Screen.HistorySeries:
+            case Screen.Receipts:
                 ShowDetail();
                 break;
             case Screen.HistoryIssues:

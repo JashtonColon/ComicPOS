@@ -77,12 +77,17 @@ public class SalesHistoryService : ISalesHistoryService
     {
         var from = day.ToDateTime(TimeOnly.MinValue);
         var to = from.AddDays(1);
-        return _db.Sales.AsNoTracking()
-            .Include(s => s.Customer)
-            .Include(s => s.Lines).ThenInclude(l => l.Cover).ThenInclude(c => c!.Issue).ThenInclude(i => i.Series)
-            .Include(s => s.Lines).ThenInclude(l => l.Figure)
-            .Where(s => s.SoldAt >= from && s.SoldAt < to)
-            .OrderByDescending(s => s.SoldAt)
-            .ToList();
+        return WholeSales().Where(s => s.SoldAt >= from && s.SoldAt < to).OrderByDescending(s => s.SoldAt).ToList();
     }
+
+    // Every receipt of one customer, newest first (2026-12-20): whole sales, not
+    // the item-by-item purchase history above.
+    public List<Sale> GetSalesForCustomer(int customerId) =>
+        WholeSales().Where(s => s.CustomerId == customerId).OrderByDescending(s => s.SoldAt).ToList();
+
+    // A sale with everything its receipt shows.
+    private IQueryable<Sale> WholeSales() => _db.Sales.AsNoTracking()
+        .Include(s => s.Customer)
+        .Include(s => s.Lines).ThenInclude(l => l.Cover).ThenInclude(c => c!.Issue).ThenInclude(i => i.Series)
+        .Include(s => s.Lines).ThenInclude(l => l.Figure);
 }
