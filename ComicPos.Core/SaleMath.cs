@@ -36,15 +36,18 @@ public static class SaleMath
         return Math.Clamp(pct, 0, 100);
     }
 
-    // shortcut: a quick-button line is a loose back issue by its name ("back issue" or "comic"); a button renamed without either word is left out.
+    // The starting pick for the sale's quick items, until Settings ticks its own.
     public static bool IsLooseBackIssue(string? name) =>
         name != null && (name.Contains("back issue", StringComparison.OrdinalIgnoreCase) || name.Contains("comic", StringComparison.OrdinalIgnoreCase));
+
+    public static bool QuickItemOnSale(string? name, StoreSettings s) =>
+        s.SaleQuickItems is { } picked ? picked.Contains(name ?? "", StringComparer.OrdinalIgnoreCase) : IsLooseBackIssue(name);
 
     // The discount any cart line gets by itself: a comic as above, a loose back
     // issue the sale's loose %, anything else (figures, snacks) none.
     public static decimal LineDiscount(SaleLine l, StoreSettings s, DateTime now) =>
         l.Cover != null ? ItemDiscount(l.Cover, s, now)
-        : l.FigureId == null && l.Figure == null && SaleOn(s, now) && IsLooseBackIssue(l.Description) ? Math.Clamp(s.SaleLoosePercent, 0, 100)
+        : l.FigureId == null && l.Figure == null && SaleOn(s, now) && QuickItemOnSale(l.Description, s) ? Math.Clamp(s.SaleLoosePercent, 0, 100)
         : 0;
 
     // Tax on the whole sale, not per line, rounded once.

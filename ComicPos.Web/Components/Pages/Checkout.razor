@@ -431,7 +431,7 @@
             var kinds = new (string Name, decimal Pct)[]
             {
                 ("front-bin books", settings.SalePercent), ("trades", settings.SaleTradePercent ?? settings.SalePercent),
-                ("bin books", settings.SaleBinPercent ?? settings.SalePercent), ("loose back issues", settings.SaleLoosePercent),
+                ("bin books", settings.SaleBinPercent ?? settings.SalePercent), ("the quick items picked", settings.SaleLoosePercent),
             }.Where(k => k.Pct > 0).Select(k => $"{k.Pct:0.##}% off {k.Name}");
             _saleNote = $"Sale day: {string.Join(", ", kinds)}{(settings.SaleTo!.Value.Date > DateTime.Today ? $" until {settings.SaleTo:MMM d}" : " today")}. It's taken off as each item is rung up.";
         }

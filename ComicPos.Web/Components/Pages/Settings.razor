@@ -124,13 +124,23 @@
             <input type="text" placeholder="0" value="@_saleBin" @oninput="e => _saleBin = e.Value?.ToString() ?? string.Empty" />
         </div>
         <div class="form-row">
-            <label>Sale: loose back issues (% off):</label>
+            <label>Sale: quick items ticked below (% off):</label>
             <input type="text" placeholder="0" value="@_saleLoose" @oninput="e => _saleLoose = e.Value?.ToString() ?? string.Empty" />
+        </div>
+    </div>
+    <div class="form-row">
+        <label>Quick items in the sale:</label>
+        <div>
+            @foreach (var (name, _) in ComicPos.Core.MiscItemPresets.Parse(_miscItems))
+            {
+                <label style="margin-right:16px"><input type="checkbox" checked="@_saleQuick.Contains(name)"
+                    @onchange="@(e => { if (e.Value is true) _saleQuick.Add(name); else _saleQuick.Remove(name); })" /> @name</label>
+            }
         </div>
     </div>
     <p class="help-text">The sale turns itself on and off on those dates (one day: the same date twice) - Black Friday, Christmas, the store's anniversary. All 0 = no sale.
        <b>Front-bin books</b>: single issues still on the rack. <b>Discount-bin books</b>: moved with <b>Inventory → Move to bin</b>; they get the bigger of this and the everyday bin %.
-       <b>Loose back issues</b>: quick buttons whose name says "back issue" or "comic" (like Back issue, Dollar bin comic). Figures and other items are never in the sale.
+       <b>Quick items</b>: tick the Checkout quick buttons that are in the sale (back issues, the dollar bin...); a renamed button needs ticking again. Figures and unticked items are never in the sale.
        Discounts don't add up: an item gets the biggest one (bin, sale or the customer's own).</p>
     <p class="help-text">Square Terminal: with a token and device id, card payments are sent to the reader. Get both from the Square Developer dashboard; use the sandbox token while trying it out.</p>
     <div class="form-row-split">
@@ -427,6 +437,7 @@
     private string _lunarDiscount = "50", _prhDiscount = "50", _otherDiscount = "40";
     private string _binDiscount = "40", _salePercent = "0", _saleFrom = "", _saleTo = "";
     private string _saleTrade = "0", _saleBin = "0", _saleLoose = "0";
+    private HashSet<string> _saleQuick = new(StringComparer.OrdinalIgnoreCase);
     private string? _logoPath;
     private int _logoVersion;
 
@@ -546,6 +557,7 @@
         _debugMode = store.DebugMode;
         _backupCopyFolder = store.BackupCopyFolder ?? "";
         _miscItems = store.MiscItems ?? ComicPos.Core.MiscItemPresets.Default;
+        _saleQuick = new(store.SaleQuickItems ?? ComicPos.Core.MiscItemPresets.Parse(_miscItems).Select(p => p.Name).Where(ComicPos.Core.SaleMath.IsLooseBackIssue), StringComparer.OrdinalIgnoreCase);
         _backups = Backup.ListBackups();
         _workers = WorkerService.GetAllWorkers();
 
@@ -661,6 +673,7 @@
         currentStore.SaleTradePercent = saleTrade;
         currentStore.SaleBinPercent = saleBin;
         currentStore.SaleLoosePercent = saleLoose;
+        currentStore.SaleQuickItems = ComicPos.Core.MiscItemPresets.Parse(_miscItems).Select(p => p.Name).Where(_saleQuick.Contains).ToList();
         currentStore.SaleFrom = saleFrom;
         currentStore.SaleTo = saleTo;
         currentStore.SquareAccessToken = string.IsNullOrWhiteSpace(_squareToken) ? null : _squareToken.Trim();
