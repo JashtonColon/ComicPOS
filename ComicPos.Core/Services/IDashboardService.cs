@@ -44,6 +44,7 @@ public class UpcomingReleaseEntry
     public int IssueId { get; set; }
     public string? Publisher { get; set; }
     public bool HasImage { get; set; }
+    public string? ImagePath { get; set; }
     public int CoverCount { get; set; }
     public string SeriesName { get; set; } = "";
     public float IssueNumber { get; set; }
@@ -81,7 +82,8 @@ public interface IDashboardService
 
     // Single issues releasing from..to (Cover A, or the first cover with art),
     // soonest first - Dashboard's "Out this week" / "Coming up".
-    List<UpcomingReleaseEntry> GetReleases(DateOnly from, DateOnly to, int count);
+    // show: optional test on each pick's picture file; a pick it turns down is replaced by the next.
+    List<UpcomingReleaseEntry> GetReleases(DateOnly from, DateOnly to, int count, Func<string?, bool>? show = null);
 
     decimal GetRevenue(DateTime from, DateTime to);
     List<TopSellerEntry> GetTopSellingSeries(int days, int topN);

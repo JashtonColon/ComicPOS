@@ -164,9 +164,9 @@ public class DashboardService : IDashboardService
     // A different random pick on every load (user, 2026-12-05): the first N by
     // date then name always showed the same A-Z slice. The cache holds the whole
     // window's list, so the shuffle happens after it, not inside it.
-    public List<UpcomingReleaseEntry> GetReleases(DateOnly from, DateOnly to, int count) =>
+    public List<UpcomingReleaseEntry> GetReleases(DateOnly from, DateOnly to, int count, Func<string?, bool>? show = null) =>
         CatalogCache.Get($"releases {from} {to}", () => LoadReleases(from, to))
-            .OrderBy(_ => Random.Shared.Next()).Take(count).ToList();
+            .OrderBy(_ => Random.Shared.Next()).Where(e => show == null || show(e.ImagePath)).Take(count).ToList();
 
     private List<UpcomingReleaseEntry> LoadReleases(DateOnly from, DateOnly to)
     {
@@ -182,13 +182,13 @@ public class DashboardService : IDashboardService
                 CoverCount = i.Covers.Count(),
                 Cover = i.Covers.OrderBy(c => c.CoverImagePath == null || c.CoverImagePath == "" ? 1 : 0)
                     .ThenBy(c => c.CoverLetter == "A" ? 0 : 1)
-                    .Select(c => new { c.Id, HasImage = c.CoverImagePath != null && c.CoverImagePath != "" })
+                    .Select(c => new { c.Id, c.CoverImagePath, HasImage = c.CoverImagePath != null && c.CoverImagePath != "" })
                     .First()
             })
             .ToList()
             .Select(x => new UpcomingReleaseEntry
             {
-                CoverId = x.Cover.Id, HasImage = x.Cover.HasImage, IssueId = x.Id, SeriesId = x.SeriesId,
+                CoverId = x.Cover.Id, HasImage = x.Cover.HasImage, ImagePath = x.Cover.CoverImagePath, IssueId = x.Id, SeriesId = x.SeriesId,
                 SeriesName = x.SeriesName, IssueNumber = x.IssueNumber, ReleaseDate = x.ReleaseDate,
                 Publisher = x.Publisher, CoverCount = x.CoverCount
             })
