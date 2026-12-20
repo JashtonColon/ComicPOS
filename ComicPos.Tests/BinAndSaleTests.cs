@@ -129,6 +129,16 @@ public class BinAndSaleTests
             checkout.AddMiscItem(sale, "Back issue", 2m);
             Assert.Equal(new[] { 40m, 0m, 0m }, sale.Lines.Select(l => l.DiscountPercent));
 
+            // Quick items ticked in Settings replace the "back issue"/"comic" name rule.
+            s.SaleQuickItems = new() { "Snack" };
+            s.SaleFrom = s.SaleTo = DateTime.Today;
+            settings.Save(s);
+            sale = checkout.StartSale();
+            checkout.AddMiscItem(sale, "Back issue", 2m);
+            checkout.AddMiscItem(sale, "snack", 2m);
+            Assert.Equal(new[] { 0m, 30m }, sale.Lines.Select(l => l.DiscountPercent));
+            s.SaleQuickItems = null;
+
             // Settings from before the split (no trade/bin %): both follow the one sale %.
             s.SaleTradePercent = s.SaleBinPercent = null;
             s.SaleLoosePercent = 0m;
