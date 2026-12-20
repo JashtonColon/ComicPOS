@@ -25,6 +25,9 @@ public class CheckoutService : ICheckoutService
     private decimal ItemDiscount(Cover? cover) =>
         cover == null || _settings == null ? 0 : SaleMath.ItemDiscount(cover, _settings.Load(), DateTime.Now);
 
+    private decimal LineDiscount(SaleLine line) =>
+        _settings == null ? 0 : SaleMath.LineDiscount(line, _settings.Load(), DateTime.Now);
+
     public void ApplyStoreCredit(Sale sale, decimal amount)
     {
         if (!sale.CustomerId.HasValue)
@@ -94,7 +97,12 @@ public class CheckoutService : ICheckoutService
         price = SaleMath.Cents(price);
         var line = sale.Lines.FirstOrDefault(l => l.CoverId == null && l.FigureId == null && l.ReturnedFromLineId == null && l.Description == name && l.PriceEach == price);
         if (line != null) line.Quantity += quantity;
-        else sale.Lines.Add(new SaleLine { Description = name, Quantity = quantity, PriceEach = price, DiscountPercent = DiscountFor(sale.CustomerId) });
+        else
+        {
+            line = new SaleLine { Description = name, Quantity = quantity, PriceEach = price };
+            line.DiscountPercent = Math.Max(DiscountFor(sale.CustomerId), LineDiscount(line)); // a loose back issue on sale day
+            sale.Lines.Add(line);
+        }
     }
 
     // Moves the sale to another customer (or walk-in, null). Lines still at the
@@ -107,7 +115,7 @@ public class CheckoutService : ICheckoutService
         sale.CustomerId = customerId;
         foreach (var line in sale.Lines.Where(l => l.ReturnedFromLineId == null))
         {
-            var item = ItemDiscount(line.Cover);
+            var item = LineDiscount(line);
             if (line.DiscountPercent == Math.Max(oldPct, item)) line.DiscountPercent = Math.Max(newPct, item);
         }
     }

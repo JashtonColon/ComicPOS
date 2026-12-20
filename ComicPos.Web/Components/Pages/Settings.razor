@@ -101,10 +101,6 @@
             <input type="text" value="@_binDiscount" @oninput="e => _binDiscount = e.Value?.ToString() ?? string.Empty" />
         </div>
         <div class="form-row">
-            <label>Sale day (% off):</label>
-            <input type="text" placeholder="0 = no sale" value="@_salePercent" @oninput="e => _salePercent = e.Value?.ToString() ?? string.Empty" />
-        </div>
-        <div class="form-row">
             <label>Sale from:</label>
             <input type="date" aria-label="Sale from" value="@_saleFrom" @onchange="e => _saleFrom = e.Value?.ToString() ?? string.Empty" />
         </div>
@@ -113,7 +109,29 @@
             <input type="date" aria-label="Sale to" value="@_saleTo" @onchange="e => _saleTo = e.Value?.ToString() ?? string.Empty" />
         </div>
     </div>
-    <p class="help-text">Comics and trades only. Bin books: moved with <b>Inventory → Move to bin</b>. The sale turns itself on and off on those dates (one day: the same date twice) - Black Friday, Christmas, the store's anniversary. Discounts don't add up: a book gets the biggest one (bin, sale or the customer's own).</p>
+    @* Sale day by kind (2026-12-20): each kind of book its own % off. *@
+    <div class="form-row-split">
+        <div class="form-row">
+            <label>Sale: front-bin books (% off):</label>
+            <input type="text" placeholder="0" value="@_salePercent" @oninput="e => _salePercent = e.Value?.ToString() ?? string.Empty" />
+        </div>
+        <div class="form-row">
+            <label>Sale: trades &amp; collected editions (% off):</label>
+            <input type="text" placeholder="0" value="@_saleTrade" @oninput="e => _saleTrade = e.Value?.ToString() ?? string.Empty" />
+        </div>
+        <div class="form-row">
+            <label>Sale: discount-bin books (% off):</label>
+            <input type="text" placeholder="0" value="@_saleBin" @oninput="e => _saleBin = e.Value?.ToString() ?? string.Empty" />
+        </div>
+        <div class="form-row">
+            <label>Sale: loose back issues (% off):</label>
+            <input type="text" placeholder="0" value="@_saleLoose" @oninput="e => _saleLoose = e.Value?.ToString() ?? string.Empty" />
+        </div>
+    </div>
+    <p class="help-text">The sale turns itself on and off on those dates (one day: the same date twice) - Black Friday, Christmas, the store's anniversary. All 0 = no sale.
+       <b>Front-bin books</b>: single issues still on the rack. <b>Discount-bin books</b>: moved with <b>Inventory → Move to bin</b>; they get the bigger of this and the everyday bin %.
+       <b>Loose back issues</b>: quick buttons whose name says "back issue" or "comic" (like Back issue, Dollar bin comic). Figures and other items are never in the sale.
+       Discounts don't add up: an item gets the biggest one (bin, sale or the customer's own).</p>
     <p class="help-text">Square Terminal: with a token and device id, card payments are sent to the reader. Get both from the Square Developer dashboard; use the sandbox token while trying it out.</p>
     <div class="form-row-split">
         <div class="form-row">
@@ -408,6 +426,7 @@
     private string _taxRate = "0";
     private string _lunarDiscount = "50", _prhDiscount = "50", _otherDiscount = "40";
     private string _binDiscount = "40", _salePercent = "0", _saleFrom = "", _saleTo = "";
+    private string _saleTrade = "0", _saleBin = "0", _saleLoose = "0";
     private string? _logoPath;
     private int _logoVersion;
 
@@ -512,6 +531,9 @@
         _otherDiscount = store.OtherDiscountPercent.ToString("0.##");
         _binDiscount = store.BinDiscountPercent.ToString("0.##");
         _salePercent = store.SalePercent.ToString("0.##");
+        _saleTrade = (store.SaleTradePercent ?? store.SalePercent).ToString("0.##");
+        _saleBin = (store.SaleBinPercent ?? store.SalePercent).ToString("0.##");
+        _saleLoose = store.SaleLoosePercent.ToString("0.##");
         _saleFrom = store.SaleFrom?.ToString("yyyy-MM-dd") ?? "";
         _saleTo = store.SaleTo?.ToString("yyyy-MM-dd") ?? "";
         _logoPath = store.LogoPath;
@@ -603,16 +625,17 @@
             _error = "Distributor discounts must be percents from 0 to 100.";
             return;
         }
-        if (!Pct(_binDiscount, out var binDiscount) || !Pct(_salePercent, out var salePercent))
+        if (!Pct(_binDiscount, out var binDiscount) || !Pct(_salePercent, out var salePercent) || !Pct(_saleTrade, out var saleTrade)
+            || !Pct(_saleBin, out var saleBin) || !Pct(_saleLoose, out var saleLoose))
         {
             _error = "The bin and sale discounts must be percents from 0 to 100.";
             return;
         }
         DateTime? saleFrom = DateTime.TryParse(_saleFrom, out var sf) ? sf.Date : null;
         DateTime? saleTo = DateTime.TryParse(_saleTo, out var st) ? st.Date : null;
-        if (salePercent > 0 && (saleFrom == null || saleTo == null))
+        if ((salePercent > 0 || saleTrade > 0 || saleBin > 0 || saleLoose > 0) && (saleFrom == null || saleTo == null))
         {
-            _error = "Sale day: pick the from and to dates (the same date twice for one day), or set the % to 0.";
+            _error = "Sale day: pick the from and to dates (the same date twice for one day), or set every sale % to 0.";
             return;
         }
         if (saleFrom > saleTo)
@@ -635,6 +658,9 @@
         currentStore.OtherDiscountPercent = otherDiscount;
         currentStore.BinDiscountPercent = binDiscount;
         currentStore.SalePercent = salePercent;
+        currentStore.SaleTradePercent = saleTrade;
+        currentStore.SaleBinPercent = saleBin;
+        currentStore.SaleLoosePercent = saleLoose;
         currentStore.SaleFrom = saleFrom;
         currentStore.SaleTo = saleTo;
         currentStore.SquareAccessToken = string.IsNullOrWhiteSpace(_squareToken) ? null : _squareToken.Trim();
