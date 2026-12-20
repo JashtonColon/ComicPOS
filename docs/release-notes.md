@@ -1,4 +1,20 @@
 ## What's new
+- **See the Sunday scan working:** while the weekly new-books scan runs, a
+  banner across the top of every page says so. The **Audit Log** (Settings →
+  Audit Log) gets a line when it starts and when it finishes, with how many
+  new issues and covers it added - or why it failed - and a line when an
+  update was installed before it.
+- **Pick the quick items in a sale:** **Settings → Selling** lists your
+  Checkout quick buttons with tick boxes; the ticked ones get the quick-items
+  % on a sale day. Back issue and Dollar bin comic start ticked. Rename a
+  button and tick it again.
+- **Fixed: Marvel cover letters one off.** A Marvel 1:25 incentive took the
+  letter B, so the real Cover B showed as "Cover C" (Spider-Man: Long Way
+  Home #4 and about 125 others). Regular covers now get the first letters
+  and incentives the ones after; holds move with their cover. It's fixed by
+  **Settings → Repair Catalog**, or by itself at the next Sunday scan.
+
+From v1.0.22:
 - **Print in one press:** with your receipt printer named in **Settings →
   Selling** (the same box the cash drawer uses), **Print Receipt** prints
   straight away - no browser print window - and the receipt screen closes.
