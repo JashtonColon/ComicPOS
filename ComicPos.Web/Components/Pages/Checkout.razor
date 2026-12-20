@@ -54,8 +54,9 @@
         }
         @if (SaleContext.Parked.Count > 0)
         {
-            <div class="panel parked-sales">
-                <p class="list-row-title" style="margin:0 0 6px">Parked sales (@SaleContext.Parked.Count)</p>
+            @* Folded shut (2026-12-20): customers at the counter shouldn't read who else has a sale waiting. *@
+            <details class="panel parked-sales">
+                <summary class="list-row-title" style="cursor:pointer">Parked sales (@SaleContext.Parked.Count)</summary>
                 @foreach (var p in SaleContext.Parked)
                 {
                     <div class="totals-row">
@@ -63,7 +64,7 @@
                         <button type="button" class="btn-ghost btn-sm" @onclick="@(() => ResumeSale(p))">@(_sale.Lines.Count > 0 ? "Swap in" : "Resume")</button>
                     </div>
                 }
-            </div>
+            </details>
         }
 
         @if (_cartRows.Count == 0)
