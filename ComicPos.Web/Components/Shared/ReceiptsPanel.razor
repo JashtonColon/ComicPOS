@@ -152,7 +152,7 @@ else
     </Modal>
 }
 
-<ReceiptModal Show="_receiptBody != null" Body="@(_receiptBody ?? "")" StoreName="@_store.StoreName"
+<ReceiptModal Show="_receiptBody != null" Body="@(_receiptBody ?? "")" PrintData="_receiptPrint" StoreName="@_store.StoreName"
               Address="@_store.Address" Phone="@_store.Phone" HasLogo="_hasLogo" OnClose="@(() => _receiptBody = null)" />
 
 @code {
@@ -167,6 +167,7 @@ else
     private StoreSettings _store = new();
     private bool _hasLogo;
     private string? _receiptBody;
+    private byte[]? _receiptPrint;
 
     private Sale? _returnSale;
     private Dictionary<int, int> _returnable = new();
@@ -223,6 +224,7 @@ else
         // Sales from before tax was saved: work it out at today's rate, as their receipt did.
         s.Tax ??= SaleMath.Tax(SaleMath.Subtotal(s.Lines), _store.TaxRatePercent);
         _receiptBody = ComicPos.Web.Services.ReceiptHtml.Build(s, s.Customer?.Name, null, reprint: true);
+        _receiptPrint = ComicPos.Web.Services.ReceiptHtml.EscPos(s, s.Customer?.Name, null, _store, reprint: true);
     }
 
     private void ConfirmVoid()
@@ -308,6 +310,7 @@ else
             CloseReturn();
             Load();
             _receiptBody = ComicPos.Web.Services.ReceiptHtml.Build(refund, customer, null);
+            _receiptPrint = ComicPos.Web.Services.ReceiptHtml.EscPos(refund, customer, null, _store);
         }
         catch (InvalidOperationException ex)
         {

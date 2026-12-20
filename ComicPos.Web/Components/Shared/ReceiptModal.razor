@@ -6,6 +6,7 @@
    flipped back to visible, positioned at the top of the printed page. *@
 @namespace ComicPos.Web.Components.Shared
 @inject IJSRuntime JS
+@inject ComicPos.Core.Services.IStoreSettingsService StoreSettingsService
 
 <Modal Show="Show" Title="Receipt" OnBackdropClick="Close">
     <div class="receipt-card receipt-print-root">
@@ -25,6 +26,10 @@
         <div class="receipt-body">@((MarkupString)Body)</div>
         <p class="receipt-footer">Thank you for shopping with us!</p>
     </div>
+    @if (_printError != null)
+    {
+        <p class="error-text" role="alert">@_printError</p>
+    }
     <div class="receipt-actions">
         <button class="btn-ghost" @onclick="Close">Close</button>
         <button class="btn-primary" @onclick="Print">Print Receipt</button>
@@ -40,7 +45,30 @@
     [Parameter] public bool HasLogo { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
 
-    private async Task Close() => await OnClose.InvokeAsync();
+    // The receipt as ESC/POS bytes (ReceiptHtml.EscPos) for the receipt printer.
+    [Parameter] public byte[]? PrintData { get; set; }
 
-    private async Task Print() => await JS.InvokeVoidAsync("print");
+    private string? _printError;
+
+    private async Task Close()
+    {
+        _printError = null;
+        await OnClose.InvokeAsync();
+    }
+
+    // One press (2026-12-20): with a receipt printer set in Settings the receipt
+    // goes straight to it, no browser dialog; otherwise the browser's print.
+    // Either way the receipt screen closes once it's sent.
+    private async Task Print()
+    {
+        var printer = StoreSettingsService.Load().ReceiptPrinterName;
+        if (!string.IsNullOrWhiteSpace(printer) && PrintData != null)
+        {
+            try { ComicPos.Web.Services.CashDrawer.Send(printer, PrintData, "Receipt"); }
+            catch (InvalidOperationException ex) { _printError = ex.Message; return; }
+        }
+        else
+            await JS.InvokeVoidAsync("print");
+        await Close();
+    }
 }
