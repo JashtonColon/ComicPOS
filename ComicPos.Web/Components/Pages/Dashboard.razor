@@ -232,8 +232,10 @@ else
     {
         var today = DateOnly.FromDateTime(DateTime.Today);
         _weekStart = today.AddDays(-(((int)today.DayOfWeek + 6) % 7)); // Monday, like New Books' week pills
-        _thisWeek = DashboardService.GetReleases(_weekStart, _weekStart.AddDays(6), 24);
-        _comingUp = DashboardService.GetReleases(_weekStart.AddDays(7), _weekStart.AddDays(34), 24);
+        // Merch photos on a plain backdrop (pins, shirts) stay off the shelves (2026-12-20).
+        Func<string?, bool> notMerchPhoto = p => !ComicPos.Web.Services.CoverLooks.IsPlainBackdrop(p);
+        _thisWeek = DashboardService.GetReleases(_weekStart, _weekStart.AddDays(6), 24, notMerchPhoto);
+        _comingUp = DashboardService.GetReleases(_weekStart.AddDays(7), _weekStart.AddDays(34), 24, notMerchPhoto);
 
         var now = DateTime.Now;
         _today = DashboardService.GetRevenue(now.Date, now);
