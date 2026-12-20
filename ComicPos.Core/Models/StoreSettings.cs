@@ -115,8 +115,11 @@ public class StoreSettings
     // Null = same as SalePercent, how a sale worked before this split.
     public decimal? SaleTradePercent { get; set; }
     public decimal? SaleBinPercent { get; set; }
-    // Quick-button back issues with no barcode ("Back issue", "Dollar bin comic").
+    // Quick-button items with no barcode ("Back issue", "Dollar bin comic").
     public decimal SaleLoosePercent { get; set; }
+    // Which quick items that % is for, by name (ticked in Settings). Null = the
+    // ones whose name says "back issue" or "comic", as before the list existed.
+    public List<string>? SaleQuickItems { get; set; }
     public DateTime? SaleFrom { get; set; }
     public DateTime? SaleTo { get; set; }
 
