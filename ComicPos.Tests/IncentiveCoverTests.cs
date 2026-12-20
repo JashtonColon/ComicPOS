@@ -257,4 +257,54 @@ public class TradeFiledAsComicCoverTests
             try { Directory.Delete(dir, true); } catch { }
         }
     }
+
+    // 2026-12-20: Marvel's 1:25 ("...00416") took B, so the real Cover B showed as "Cover C".
+    [Fact]
+    public void MarvelIncentiveLettersMoveAfterRegularCovers()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "comicpos-test-" + Guid.NewGuid().ToString("N"));
+        Environment.SetEnvironmentVariable("COMICPOS_DATA_DIR", dir);
+        try
+        {
+            using (var db = new ComicDbContext())
+            {
+                db.Database.EnsureCreated();
+                var marvel = new Issue { IssueNumber = 4, Covers =
+                {
+                    new Cover { Barcode = "75960621579900411", CoverLetter = "A", Distributor = "PRH" },
+                    new Cover { Barcode = "75960621579900416", CoverLetter = "B", CoverArtist = "CHRIS ALLEN 1:25" },
+                    new Cover { Barcode = "75960621579900421", CoverLetter = "C", CoverArtist = "DAVID MARQUEZ" },
+                    new Cover { Barcode = "75960621579900431", CoverLetter = "D", CoverArtist = "ATHILA FABBIO" },
+                } };
+                db.AllSeries.Add(new Series { Name = "Spider-Man: Long Way Home", StartYear = 2026, Issues = { marvel } });
+                // Dark Horse barcodes the incentive as its own cover 2: B is the publisher's letter.
+                db.AllSeries.Add(new Series { Name = "Shaolin Cowboy", StartYear = 2026, Issues = { new Issue { IssueNumber = 3, Covers =
+                {
+                    new Cover { Barcode = "76156801595900311", CoverLetter = "A", Distributor = "PRH" },
+                    new Cover { Barcode = "76156801595900321", CoverLetter = "B", CoverArtist = "(1:15) (James Stokoe)" },
+                    new Cover { Barcode = "76156801595900331", CoverLetter = "C", CoverArtist = "(Gilbert Hernandez)" },
+                } } } });
+                db.IssueHolds.Add(new IssueHold { Customer = new Customer { Name = "Pat" }, Issue = marvel, CoverLetter = "C" });
+                db.SaveChanges();
+            }
+            using (var db = new ComicDbContext())
+                new AutoFetchService(db, new GcdService(), new StoreSettingsService(), new CustomerService(db)).RepairCatalogData(dryRun: false);
+            using (var db = new ComicDbContext())
+            {
+                string Letter(string barcode) => db.Covers.Single(c => c.Barcode == barcode).CoverLetter;
+                Assert.Equal("B", Letter("75960621579900421"));
+                Assert.Equal("C", Letter("75960621579900431"));
+                Assert.Equal("D", Letter("75960621579900416"));
+                Assert.Equal("B", db.IssueHolds.Single().CoverLetter); // Pat's Marquez cover
+                Assert.Equal("B", Letter("76156801595900321"));
+                Assert.Equal("C", Letter("76156801595900331"));
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("COMICPOS_DATA_DIR", null);
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
 }
