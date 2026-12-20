@@ -15,11 +15,13 @@
 
 <div class="toolbar">
     <ClearableSearchBox Value="@_search" Placeholder="Search series name..." OnInput="OnSearchInput" />
-    <button class="btn-primary" @onclick="OpenAddItem">+ Add New Item</button>
-    <button class="btn-ghost" title="Scan books as you bag them for the discount bin" @onclick="@(() => _showBin = true)">Move to bin</button>
-    <label class="check-row" title="Checking in a whole shipment: after each Save Item, show who pulls that book, then open the next scan">
-        <input type="checkbox" @bind="_newBooksDay" /> New books day
-    </label>
+    <div class="toolbar-actions">
+        <label class="check-row" title="Checking in a whole shipment: after each Save Item, show who pulls that book, then open the next scan">
+            <input type="checkbox" @bind="_newBooksDay" /> New books day
+        </label>
+        <button class="btn-ghost" title="Scan books as you bag them for the discount bin" @onclick="@(() => _showBin = true)">Move to bin</button>
+        <button class="btn-primary" @onclick="OpenAddItem">+ Add New Item</button>
+    </div>
 </div>
 
 <div class="breadcrumb">

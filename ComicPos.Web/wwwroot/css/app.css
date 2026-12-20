@@ -884,6 +884,11 @@ html[data-theme-pref="system"] .theme-pick [data-theme-opt="system"] {
     margin-bottom: 16px;
     flex-wrap: wrap;
 }
+/* A toolbar's buttons kept together on the right (2026-12-20): with
+   space-between, 3+ loose items spread out across the whole width. */
+.toolbar-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+/* The search box's own bottom margin is for when it stands alone; the toolbar spaces itself. */
+.toolbar > .search-box-wrap { margin-bottom: 0; }
 
 .month-pills {
     display: flex;
