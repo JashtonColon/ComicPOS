@@ -13,8 +13,11 @@
 @* Every receipt of a day (2026-12-06), walk-ins included: reprint it, return
    some of its items, or void it. Before this, voiding meant finding the sale
    under a customer's purchase history, and a walk-in sale couldn't be found.
-   2026-12-08: no longer its own page - the Receipts tab of Sales History. *@
+   2026-12-08: no longer its own page - the Receipts tab of Sales History.
+   2026-12-20: with CustomerId, every receipt of that customer instead (their account's Receipts). *@
 
+@if (CustomerId == null)
+{
 <div class="toolbar" style="justify-content:flex-start">
     <button class="btn-ghost btn-sm" @onclick="@(() => SetDay(_day.AddDays(-1)))" aria-label="Day before">&larr;</button>
     <input type="date" aria-label="Day" value="@_day.ToString("yyyy-MM-dd")" @onchange="OnDayPicked" />
@@ -24,6 +27,7 @@
         <button class="btn-ghost btn-sm" @onclick="@(() => SetDay(Today))">Today</button>
     }
 </div>
+}
 
 @if (_error != null)
 {
@@ -36,13 +40,13 @@
 
 @if (_sales.Count == 0)
 {
-    <p class="empty-state">No sales on @_day.ToString("dddd, MMM d").</p>
+    <p class="empty-state">@(CustomerId == null ? $"No sales on {_day:dddd, MMM d}." : "No sales on file for this customer.")</p>
 }
 else
 {
     <table class="pos-table">
         <thead>
-            <tr><th>#</th><th>Time</th><th>Customer</th><th>Items</th><th class="num">Total</th><th>Paid</th><th></th></tr>
+            <tr><th>#</th><th>Time</th>@if (CustomerId == null) { <th>Customer</th> }<th>Items</th><th class="num">Total</th><th>Paid</th><th></th></tr>
         </thead>
         <tbody>
             @foreach (var s in _sales)
@@ -50,8 +54,8 @@ else
                 var hasReturns = _sales.Any(r => r.RefundOfSaleId == s.Id && !r.IsVoided) || _returnedEarlier.Contains(s.Id);
                 <tr style="@(s.IsVoided ? "opacity:.55" : "")">
                     <td>#@s.Id</td>
-                    <td>@s.SoldAt.ToString("h:mm tt")</td>
-                    <td>@(s.Customer?.Name ?? "Walk-in")</td>
+                    <td>@s.SoldAt.ToString(CustomerId == null ? "h:mm tt" : "MMM d, yyyy h:mm tt")</td>
+                    @if (CustomerId == null) { <td>@(s.Customer?.Name ?? "Walk-in")</td> }
                     <td>@Items(s)</td>
                     <td class="num">@Total(s).ToString("C")</td>
                     <td>
@@ -60,6 +64,7 @@ else
                         else if (hasReturns) { <span class="panel-sub"> · has returns</span> }
                     </td>
                     <td><div style="display:flex;gap:6px;justify-content:flex-end">
+                        <button class="btn-ghost btn-sm" aria-expanded="@_open.Contains(s.Id)" @onclick="@(() => ToggleDetails(s.Id))">@(_open.Contains(s.Id) ? "Hide" : "Details")</button>
                         <button class="btn-ghost btn-sm" @onclick="@(() => Reprint(s))">Reprint</button>
                         @if (!s.IsVoided && s.Lines.Any(l => l.Quantity > 0) && !_nothingLeft.Contains(s.Id))
                         {
@@ -71,6 +76,37 @@ else
                         }
                     </div></td>
                 </tr>
+                @if (_open.Contains(s.Id))
+                {
+                    @* Everything on the sale, one line each (2026-12-20): no need to open the receipt. *@
+                    <tr>
+                        <td></td>
+                        <td colspan="@(CustomerId == null ? 6 : 5)">
+                            @if (s.Lines.Count == 0)
+                            {
+                                <p class="help-text">No items: @Items(s).</p>
+                            }
+                            else
+                            {
+                                <table class="pos-table" style="margin:0">
+                                    <thead><tr><th class="num">Qty</th><th>Item</th><th class="num">Price each</th><th class="num">Discount</th><th class="num">Total</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var l in s.Lines)
+                                        {
+                                            <tr>
+                                                <td class="num">@l.Quantity</td>
+                                                <td>@ReceiptHtmlName(l)</td>
+                                                <td class="num">@l.PriceEach.ToString("C")</td>
+                                                <td class="num">@(l.DiscountPercent > 0 ? l.DiscountPercent.ToString("0.##") + "%" : "-")</td>
+                                                <td class="num">@SaleMath.LineTotal(l).ToString("C")</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </td>
+                    </tr>
+                }
             }
         </tbody>
     </table>
@@ -156,6 +192,8 @@ else
               Address="@_store.Address" Phone="@_store.Phone" HasLogo="_hasLogo" OnClose="@(() => _receiptBody = null)" />
 
 @code {
+    [Parameter] public int? CustomerId { get; set; }
+
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
     private DateOnly _day = Today;
     private List<Sale> _sales = new();
@@ -163,6 +201,12 @@ else
     private HashSet<int> _nothingLeft = new();       // sales with every item already returned
     private string? _error, _message;
     private Sale? _voidChoice;
+    private readonly HashSet<int> _open = new();   // sales showing their items
+
+    private void ToggleDetails(int saleId)
+    {
+        if (!_open.Remove(saleId)) _open.Add(saleId);
+    }
 
     private StoreSettings _store = new();
     private bool _hasLogo;
@@ -182,7 +226,7 @@ else
     {
         _store = StoreSettingsService.Load();
         _hasLogo = !string.IsNullOrWhiteSpace(_store.LogoPath) && File.Exists(_store.LogoPath);
-        _sales = SalesHistory.GetSalesOn(_day);
+        _sales = CustomerId is int id ? SalesHistory.GetSalesForCustomer(id) : SalesHistory.GetSalesOn(_day);
         // A sale with returns (even ones done on a later day) offers no Void (it
         // would be refused), and one with everything returned offers no Return.
         var left = _sales.Where(s => !s.IsVoided)
