@@ -178,6 +178,10 @@ public partial class AutoFetchService
         }
         catch (Exception ex) { result.Errors.Add($"PRH publisher PDF books stopped: {ex.Message}"); }
 
+        // This week's new Marvel books get their letters straight (see RepairIncentiveLetters).
+        try { trace.AppendLine(RepairIncentiveLetters(dryRun: false, out _)); }
+        catch (Exception ex) { result.Errors.Add($"Incentive letters: {ex.Message}"); }
+
         trace.AppendLine(new string('=', 60));
         trace.AppendLine($"Done: {result.NewIssuesAdded} new issue(s), {result.CoverVariantsAdded} new cover(s), {result.Errors.Count} error(s).");
         result.Trace = trace.ToString();

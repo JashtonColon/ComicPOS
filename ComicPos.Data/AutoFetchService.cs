@@ -1997,6 +1997,7 @@ public partial class AutoFetchService : IAutoFetchService
         trace.AppendLine(RepairNamedCoverLetters(dryRun, out var n4a));
         trace.AppendLine(RestoreIncentiveLabels(dryRun, out var n4b));
         trace.AppendLine(RemoveStandInCovers(dryRun, out var n4c));
+        trace.AppendLine(RepairIncentiveLetters(dryRun, out var n4d));
         onProgress?.Invoke("4/6 Checking Cover A is the main first printing...");
         trace.AppendLine(RepairMainCoverLetters(dryRun, out var n4));
         onProgress?.Invoke("5/6 Checking for two volumes merged under one name...");
@@ -2020,6 +2021,7 @@ public partial class AutoFetchService : IAutoFetchService
         if (n4a > 0) result.Added.Add($"{n4a} cover(s) with a variant name in the letter slot");
         if (n4b > 0) result.Added.Add($"{n4b} incentive cover label(s) restored");
         if (n4c > 0) result.Added.Add($"{n4c} ComicList stand-in cover(s) removed");
+        if (n4d > 0) result.Added.Add($"{n4d} issue(s) with an incentive lettered before a regular cover");
         if (n4 > 0) result.Added.Add($"{n4} issue(s) with the wrong Cover A");
         if (n5 > 0) result.Added.Add($"{n5} volume(s) split out of, or joined into, a same-named series");
         if (n6 > 0) result.Added.Add($"{n6} collected-edition link(s) to set");
@@ -3044,6 +3046,47 @@ public partial class AutoFetchService : IAutoFetchService
         }
         if (!dryRun && found > 0) _db.SaveChanges();
         trace.AppendLine($"{found} incentive label(s) {(dryRun ? "to restore" : "restored")}.");
+        return trace.ToString();
+    }
+
+    // Marvel barcodes an incentive as cover 1 with an odd printing digit
+    // ("...00416", 1:25), so lettering PRH's covers in barcode order gave it B
+    // and pushed every regular variant down one: Spider-Man: Long Way Home #4's
+    // Cover B showed as "Cover C" (2026-12-20, 125 Marvel issues). Regular
+    // covers take the first letters, incentives the ones after. Only
+    // incentives with that barcode are moved; one barcoded as its own cover
+    // ("...00321", Dark Horse) has the publisher's letter. Lunar's letters come
+    // from its "CVR X" text and stay. A hold follows its cover.
+    private string RepairIncentiveLetters(bool dryRun, out int found)
+    {
+        var trace = new System.Text.StringBuilder();
+        trace.AppendLine("4d. Incentives lettered before regular covers");
+        trace.AppendLine(new string('-', 60));
+        found = 0;
+        static bool CoverOneIncentive(Cover c) =>
+            CoverLabel.IsIncentive(c) && c.Barcode?.Split('#')[0] is { Length: 17 } d && d.All(char.IsAsciiDigit) && d[15] == '1' && d[16] != '1';
+        var issues = _db.Issues.Include(i => i.Series).Include(i => i.Covers)
+            .Where(i => i.Covers.Count > 2 && i.Covers.Any(c => c.Barcode.Length >= 17))
+            .ToList();
+        foreach (var issue in issues)
+        {
+            var slots = issue.Covers
+                .Where(c => c.CoverLetter is { Length: 1 } l && l != "A" && c.Distributor != DistributorArchive.Lunar && !CoverLabel.IsReprint(c))
+                .OrderBy(c => c.CoverLetter, StringComparer.OrdinalIgnoreCase).ToList();
+            var wanted = slots.OrderBy(CoverOneIncentive).ToList(); // stable: each group keeps its order
+            if (slots.SequenceEqual(wanted)) continue;
+            found++;
+            var map = wanted.Select((c, i) => (Cover: c, From: c.CoverLetter, To: slots[i].CoverLetter))
+                .Where(m => m.From != m.To).ToList();
+            if (found <= 300) trace.AppendLine($"  {issue.Series.Name} #{issue.IssueNumber:0.##}: " + string.Join(", ", map.Select(m => $"{m.From}->{m.To}")));
+            if (dryRun) continue;
+            var holds = _db.IssueHolds.Where(h => h.IssueId == issue.Id).ToList();
+            foreach (var h in holds)
+                if (map.FirstOrDefault(m => string.Equals(m.From, h.CoverLetter, StringComparison.OrdinalIgnoreCase)) is { Cover: not null } hit) h.CoverLetter = hit.To;
+            foreach (var m in map) m.Cover.CoverLetter = m.To;
+        }
+        if (!dryRun && found > 0) _db.SaveChanges();
+        trace.AppendLine($"{found} issue(s) {(dryRun ? "to re-letter" : "re-lettered")}.");
         return trace.ToString();
     }
 
