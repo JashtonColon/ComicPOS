@@ -21,11 +21,13 @@ public class BackgroundJobsService : BackgroundService
 {
     private readonly IServiceProvider _services;
     private readonly ILogger<BackgroundJobsService> _logger;
+    private readonly UpdateService _updates;
 
-    public BackgroundJobsService(IServiceProvider services, ILogger<BackgroundJobsService> logger)
+    public BackgroundJobsService(IServiceProvider services, ILogger<BackgroundJobsService> logger, UpdateService updates)
     {
         _services = services;
         _logger = logger;
+        _updates = updates;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -58,7 +60,10 @@ public class BackgroundJobsService : BackgroundService
             // Own threads, not the shared pool the pages run on: these can block
             // on downloads for minutes (the first fill: hours).
             await Task.Factory.StartNew(() => RunFirstCatalogFillIfNeeded(autoFetch, storeSettings, scope.ServiceProvider.GetRequiredService<ComicPos.Data.ComicDbContext>()), TaskCreationOptions.LongRunning);
-            await Task.Factory.StartNew(() => RunWeeklyCheckIfDue(autoFetch), TaskCreationOptions.LongRunning);
+            var sunday = await InstallUpdateBeforeScanAsync(autoFetch);
+            if (sunday == SundayStep.Restarting) return; // the scan runs on the new version as it comes back up
+            if (sunday == SundayStep.Scan)
+                await Task.Factory.StartNew(() => RunWeeklyCheckIfDue(autoFetch), TaskCreationOptions.LongRunning);
             if (!storeSettings.Load().PrhFormatsBackfilled)
             {
                 await Task.Factory.StartNew(() => autoFetch.BackfillPrhFormats(), TaskCreationOptions.LongRunning);
@@ -144,6 +149,32 @@ public class BackgroundJobsService : BackgroundService
         {
             FirstFillStatus = null;
         }
+    }
+
+    // Sunday's order (2026-12-20, user: "check first if there is an update, do
+    // the update first, then the scan"). With the scan due, a newer release is
+    // downloaded and installed: the app restarts, and the scan runs on the new
+    // version as it comes back up (still due). Never mid-sale: with a cart or a
+    // parked sale open anywhere it waits, and the scan with it, for a later hour.
+    private enum SundayStep { Scan, WaitForUpdate, Restarting }
+
+    private async Task<SundayStep> InstallUpdateBeforeScanAsync(IAutoFetchService autoFetch)
+    {
+        if (FullCheckService.Running || !autoFetch.IsWeeklyCheckDue()) return SundayStep.Scan; // RunWeeklyCheckIfDue checks again
+        if (!await _updates.CheckNowAsync(CancellationToken.None)) return SundayStep.Scan; // no update (or offline): scan now
+        if (CurrentSaleContext.AnyCartInProgress)
+        {
+            _logger.LogInformation("Update {Tag} ready, but a sale is in progress: installing it (then the weekly scan) at a later hour.", _updates.ReadyVersion);
+            return SundayStep.WaitForUpdate;
+        }
+        // Once per version: if an install didn't take (still the old version after
+        // the restart) it isn't tried again, or every start would restart again.
+        // That version is then left to the sidebar's "restart & update" button.
+        var marker = Path.Combine(ComicPos.Core.ComicPosPaths.DataFolder, "Updates", $"auto-installed-{_updates.ReadyVersion}.txt");
+        if (File.Exists(marker)) return SundayStep.Scan;
+        File.WriteAllText(marker, $"Installed automatically before the Sunday scan, {DateTime.Now:yyyy-MM-dd HH:mm}");
+        _updates.ApplyAndRestart();
+        return SundayStep.Restarting;
     }
 
     private void RunWeeklyCheckIfDue(IAutoFetchService autoFetch)

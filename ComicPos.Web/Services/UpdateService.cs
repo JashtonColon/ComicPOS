@@ -51,6 +51,29 @@ public class UpdateService : BackgroundService
     public event Action? Changed;
 
     private string? _readyFolder;
+    private readonly SemaphoreSlim _checking = new(1, 1); // the 6-hourly check and the Sunday one never download at once
+
+    public bool Enabled => _enabled;
+
+    // Looks for a newer release now and downloads it (2026-12-20: the Sunday
+    // run updates before it scans). True when one is ready to install.
+    // Failures (offline, GitHub down) are logged and read as "no update".
+    public async Task<bool> CheckNowAsync(CancellationToken ct)
+    {
+        if (!_enabled) return false;
+        await _checking.WaitAsync(ct);
+        try
+        {
+            if (ReadyVersion == null) await CheckAndDownload(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning("Update check failed: {Message}", ex.Message);
+            SetStatus(null);
+        }
+        finally { _checking.Release(); }
+        return ReadyVersion != null;
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -58,14 +81,9 @@ public class UpdateService : BackgroundService
         try { await Task.Delay(TimeSpan.FromSeconds(30), stoppingToken); } catch (OperationCanceledException) { return; }
         while (!stoppingToken.IsCancellationRequested && ReadyVersion == null)
         {
-            try { await CheckAndDownload(stoppingToken); }
+            // Offline, GitHub down, rate limit: logged, and tried again next round.
+            try { await CheckNowAsync(stoppingToken); }
             catch (OperationCanceledException) { return; }
-            catch (Exception ex)
-            {
-                // Offline, GitHub down, rate limit: try again next round.
-                _logger.LogWarning("Update check failed: {Message}", ex.Message);
-                SetStatus(null);
-            }
             try { await Task.Delay(CheckEvery, stoppingToken); } catch (OperationCanceledException) { return; }
         }
     }

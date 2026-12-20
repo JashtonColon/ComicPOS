@@ -28,8 +28,15 @@ namespace ComicPos.Web.Services;
 // low-stock/prior-purchase confirmation popups, the just-completed
 // receipt) is transient UI state that's fine - arguably better - to
 // reset on a fresh visit to the page rather than resurrected stale.
-public class CurrentSaleContext
+public class CurrentSaleContext : IDisposable
 {
+    // Every open tab's cart (2026-12-20), so the Sunday auto-update can wait
+    // until nobody is mid-sale: a restart would lose the cart and parked sales.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<CurrentSaleContext, byte> Live = new();
+    public CurrentSaleContext() => Live[this] = 0;
+    public void Dispose() => Live.TryRemove(this, out _); // the tab closed
+    public static bool AnyCartInProgress => Live.Keys.Any(c => c.Sale?.Lines.Count > 0 || c.Parked.Count > 0);
+
     public Sale? Sale { get; private set; }
     public string? SelectedCustomerName { get; private set; }
     public string CashTendered { get; set; } = "";
