@@ -1737,3 +1737,6 @@ input[type="file"]::file-selector-button:hover { border-color: var(--accent); ba
 .hold-note-view.is-empty { background: transparent; border: 1px dashed var(--border-strong); color: var(--text-subtle); }
 .hold-note-view:hover { border-color: var(--accent); }
 
+
+/* Settings' tab bar (2026-12-20): first on every settings page, same spot each time. */
+.settings-tabs { margin-bottom: 16px; }
