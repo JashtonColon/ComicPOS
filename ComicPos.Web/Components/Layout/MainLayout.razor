@@ -69,6 +69,12 @@
                 <button class="btn-primary btn-sm" @onclick="InstallUpdate">Restart &amp; update</button>
             </div>
         }
+        @if (ComicPos.Web.Services.BackgroundJobsService.WeeklyScanRunning)
+        {
+            <div class="status-banner is-busy" role="status"><span class="spinner"></span>
+                <span><b>Sunday new-books scan running</b> - checking Lunar &amp; PRH. The store works normally meanwhile; this goes away when it's done.</span>
+            </div>
+        }
         @if (_needsSetup)
         {
             <FirstRunSetup OnDone="@(() => _needsSetup = false)" />
@@ -185,6 +191,7 @@
         CurrentWorker.Changed += OnWorkerChanged;
         CurrentWorker.WentIdle += OnWentIdle;
         Updates.Changed += OnWorkerChanged;
+        ComicPos.Web.Services.BackgroundJobsService.WeeklyScanChanged += OnWorkerChanged;
 
         // NavLink normally re-renders itself on every navigation to keep
         // its "active" class current - since plain <a> tags are used here
@@ -238,6 +245,7 @@
         CurrentWorker.Changed -= OnWorkerChanged;
         CurrentWorker.WentIdle -= OnWentIdle;
         Updates.Changed -= OnWorkerChanged;
+        ComicPos.Web.Services.BackgroundJobsService.WeeklyScanChanged -= OnWorkerChanged;
         Nav.LocationChanged -= OnLocationChanged;
         _activitySelfRef?.Dispose();
     }
