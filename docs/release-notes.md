@@ -1,4 +1,31 @@
 ## What's new
+- **Print in one press:** with your receipt printer named in **Settings →
+  Selling** (the same box the cash drawer uses), **Print Receipt** prints
+  straight away - no browser print window - and the receipt screen closes.
+  Receipts now print as clean text sized for the receipt paper. Without a
+  printer set, Print still uses the browser's print.
+- **A customer's receipts:** on a customer's page, **Receipts** lists every
+  sale they made, newest first - reprint, return or void from there.
+- **See everything on a sale:** every receipt row (a customer's, or Sales
+  History → Receipts) has **Details**, which lists each item with its
+  quantity, price, discount and total. **Hide** folds it back up.
+- **Sale day by kind of book:** **Settings → Selling** has its own % off for
+  front-bin books (single issues not moved to the bin), trades & collected
+  editions, discount-bin books and loose back issues (the quick buttons
+  named "back issue" or "comic"). Figures and other items are never on sale,
+  and discounts still don't add up. Your old sale % carries over.
+- **New books scan on Sundays:** the weekly Lunar & PRH check now runs when
+  the store opens on Sunday (or the next opening, if you were shut). If a new
+  Comic POS version is out, it installs that first, restarts, then scans -
+  but never while a sale or a parked sale is open.
+- **Parked sales are tucked away:** Checkout shows just **Parked sales (2)**;
+  click it to see whose they are and resume one.
+- **No more merch on the Dashboard:** pins, shirts and other product photos
+  on plain backgrounds stay off the "Out this week" and "Coming up" rows.
+- **Tidier pages:** the Settings tabs stay in the same place on every tab,
+  and the Inventory and Customers buttons sit together on the right.
+
+From v1.0.21:
 - **Park a sale:** on **Checkout**, **Park sale** sets a cart aside ("my
   wallet's in the car") so you can ring up the next person, then **Resume**
   it. With a cart on screen the button says **Swap in** and trades the two.
@@ -213,7 +240,7 @@ Otherwise (**No - download everything**) Comic POS downloads every
 Lunar week and PRH catalog (with cover pictures) from the distributors in
 the background, then JBK International's figures - a few hours, nothing to
 click; the Dashboard shows progress and the store can be used meanwhile.
-After that it syncs each week by itself.
+After that it checks for new books every Sunday by itself.
 
 Nothing else to install: the .NET runtime is inside the zip. Everything runs
 on this PC and works without internet (internet is only needed to fetch new
@@ -237,6 +264,8 @@ and every 6 hours, downloads it in the background, and shows
 **"Comic POS vX is ready - Restart & update"** at the top of the screen.
 Click it when you're not in the middle of a sale; it restarts in about
 10 seconds and the page reloads by itself. Your data is never touched.
+From v1.0.22, Sunday's new-books check installs a waiting update by itself
+first, as long as no sale or parked sale is open.
 
 Coming from v1.0.0 or v1.0.1 (no updater yet): close the black window,
 unzip the new version over the old folder, and start it again once.
