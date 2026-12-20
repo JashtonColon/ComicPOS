@@ -3,12 +3,16 @@
 @namespace ComicPos.Web.Components.Shared
 @inject NavigationManager Nav
 
+@* 2026-12-20: each page puts this first, above its title, so the bar never moves
+   between tabs (inside the title row it shifted with each title's length). *@
+<div class="settings-tabs">
 <div class="segmented" role="tablist" aria-label="Settings sections">
     @foreach (var (href, icon, label) in Tabs)
     {
         var on = Current == href.Split('?')[0];
         <button role="tab" aria-selected="@on" class="@(on ? "active" : "")" @onclick="@(() => Nav.NavigateTo(href))"><Icon Name="@icon" />@label</button>
     }
+</div>
 </div>
 
 @code {

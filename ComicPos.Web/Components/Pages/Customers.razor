@@ -43,8 +43,10 @@ else if (_screen == Screen.List)
 {
     <div class="toolbar">
         <ClearableSearchBox Value="@_search" Placeholder="Search customers..." OnInput="OnSearchInput" />
-        <button class="btn-primary" @onclick="@(() => _showAddCustomer = true)">+ Add Customer</button>
-        <button class="btn-ghost" @onclick="@(() => _showLocgImport = true)">Import from LOCG</button>
+        <div class="toolbar-actions">
+            <button class="btn-ghost" @onclick="@(() => _showLocgImport = true)">Import from LOCG</button>
+            <button class="btn-primary" @onclick="@(() => _showAddCustomer = true)">+ Add Customer</button>
+        </div>
     </div>
 
     @if (_listRows.Count == 0)
