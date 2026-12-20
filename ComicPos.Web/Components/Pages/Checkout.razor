@@ -427,7 +427,14 @@
         _presets = ComicPos.Core.MiscItemPresets.Parse(settings.MiscItems);
         _hasDrawer = !string.IsNullOrWhiteSpace(settings.ReceiptPrinterName);
         if (ComicPos.Core.SaleMath.SaleOn(settings, DateTime.Now))
-            _saleNote = $"Sale day: {settings.SalePercent:0.##}% off comics and trades{(settings.SaleTo!.Value.Date > DateTime.Today ? $" until {settings.SaleTo:MMM d}" : " today")}. It's taken off as each book is scanned.";
+        {
+            var kinds = new (string Name, decimal Pct)[]
+            {
+                ("front-bin books", settings.SalePercent), ("trades", settings.SaleTradePercent ?? settings.SalePercent),
+                ("bin books", settings.SaleBinPercent ?? settings.SalePercent), ("loose back issues", settings.SaleLoosePercent),
+            }.Where(k => k.Pct > 0).Select(k => $"{k.Pct:0.##}% off {k.Name}");
+            _saleNote = $"Sale day: {string.Join(", ", kinds)}{(settings.SaleTo!.Value.Date > DateTime.Today ? $" until {settings.SaleTo:MMM d}" : " today")}. It's taken off as each item is rung up.";
+        }
         if (SaleContext.Sale != null)
         {
             _sale = SaleContext.Sale;
@@ -1075,7 +1082,7 @@
         var edits = sale.Lines.Where(l => l.ReturnedFromLineId == null).Select(l =>
         {
             var listPrice = l.Cover?.Price ?? l.Figure?.Price;
-            var autoPct = Math.Max(customerPct, l.Cover != null ? ComicPos.Core.SaleMath.ItemDiscount(l.Cover, store, DateTime.Now) : 0);
+            var autoPct = Math.Max(customerPct, ComicPos.Core.SaleMath.LineDiscount(l, store, DateTime.Now));
             var name = l.Cover is { } c ? $"{c.Issue.Series.Name} #{c.Issue.IssueNumber:0.##}" : l.Figure?.Name ?? l.Description;
             var parts = new List<string>();
             if (listPrice is decimal lp && l.PriceEach != lp) parts.Add($"price {lp:C} -> {l.PriceEach:C}");

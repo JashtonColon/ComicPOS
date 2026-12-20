@@ -16,15 +16,36 @@ public static class SaleMath
 
     public static decimal Subtotal(IEnumerable<SaleLine> lines) => lines.Sum(LineTotal);
 
-    // Is the sale day on? Dates only; both ends count.
+    // Is the sale day on? Dates only; both ends count; any kind with a % turns it on.
     public static bool SaleOn(StoreSettings s, DateTime now) =>
-        s.SalePercent > 0 && s.SaleFrom is DateTime from && s.SaleTo is DateTime to
+        (s.SalePercent > 0 || s.SaleTradePercent > 0 || s.SaleBinPercent > 0 || s.SaleLoosePercent > 0)
+        && s.SaleFrom is DateTime from && s.SaleTo is DateTime to
         && now.Date >= from.Date && now.Date <= to.Date;
 
-    // The discount a comic gets by itself: the bin or the sale day, whichever
-    // is bigger. Discounts never stack; checkout also weighs the customer's own.
-    public static decimal ItemDiscount(Cover c, StoreSettings s, DateTime now) =>
-        Math.Clamp(Math.Max(c.InBin ? s.BinDiscountPercent : 0, SaleOn(s, now) ? s.SalePercent : 0), 0, 100);
+    // The discount a comic gets by itself (2026-12-20: the sale % by kind):
+    // a bin book the bigger of the everyday bin % and the sale's bin %; a trade
+    // the sale's trade %; any other single (front bin) the sale's main %.
+    // Discounts never stack; checkout also weighs the customer's own.
+    public static decimal ItemDiscount(Cover c, StoreSettings s, DateTime now)
+    {
+        var sale = SaleOn(s, now);
+        var pct = c.InBin ? Math.Max(s.BinDiscountPercent, sale ? s.SaleBinPercent ?? s.SalePercent : 0)
+            : !sale ? 0
+            : c.Issue?.Type == IssueType.CollectedEdition ? s.SaleTradePercent ?? s.SalePercent
+            : s.SalePercent;
+        return Math.Clamp(pct, 0, 100);
+    }
+
+    // shortcut: a quick-button line is a loose back issue by its name ("back issue" or "comic"); a button renamed without either word is left out.
+    public static bool IsLooseBackIssue(string? name) =>
+        name != null && (name.Contains("back issue", StringComparison.OrdinalIgnoreCase) || name.Contains("comic", StringComparison.OrdinalIgnoreCase));
+
+    // The discount any cart line gets by itself: a comic as above, a loose back
+    // issue the sale's loose %, anything else (figures, snacks) none.
+    public static decimal LineDiscount(SaleLine l, StoreSettings s, DateTime now) =>
+        l.Cover != null ? ItemDiscount(l.Cover, s, now)
+        : l.FigureId == null && l.Figure == null && SaleOn(s, now) && IsLooseBackIssue(l.Description) ? Math.Clamp(s.SaleLoosePercent, 0, 100)
+        : 0;
 
     // Tax on the whole sale, not per line, rounded once.
     public static decimal Tax(decimal subtotal, decimal taxRatePercent) => Cents(subtotal * taxRatePercent / 100);

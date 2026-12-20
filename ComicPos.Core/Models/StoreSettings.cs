@@ -110,6 +110,13 @@ public class StoreSettings
     // SaleFrom to SaleTo (dates, both included) by itself; 0% or no dates = off.
     public decimal BinDiscountPercent { get; set; } = 40m;
     public decimal SalePercent { get; set; }
+    // Sale day by kind (2026-12-20). SalePercent is front-bin books: single
+    // issues not moved to the bin (they stay "front" until staff bin them).
+    // Null = same as SalePercent, how a sale worked before this split.
+    public decimal? SaleTradePercent { get; set; }
+    public decimal? SaleBinPercent { get; set; }
+    // Quick-button back issues with no barcode ("Back issue", "Dollar bin comic").
+    public decimal SaleLoosePercent { get; set; }
     public DateTime? SaleFrom { get; set; }
     public DateTime? SaleTo { get; set; }
 

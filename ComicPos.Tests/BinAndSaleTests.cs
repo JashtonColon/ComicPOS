@@ -75,4 +75,77 @@ public class BinAndSaleTests
             try { Directory.Delete(dir, true); } catch (IOException) { }
         }
     }
+
+    // Sale day by kind (2026-12-20): front-bin singles, trades, bin books and
+    // loose quick-button back issues each get their own %; nothing stacks.
+    [Fact]
+    public void SaleDayGivesEachKindItsOwnPercent()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "comicpos-test-" + Guid.NewGuid().ToString("N"));
+        Environment.SetEnvironmentVariable("COMICPOS_DATA_DIR", dir);
+        try
+        {
+            using var db = new ComicDbContext();
+            db.Database.EnsureCreated();
+            db.Covers.AddRange(
+                new Cover { Barcode = "FRONT", CoverLetter = "A", Price = 5m, StockQuantity = 2, Issue = new Issue { IssueNumber = 1, Series = new Series { Name = "FRONT BOOK" } } },
+                new Cover { Barcode = "TRADE", CoverLetter = "A", Price = 20m, StockQuantity = 2, Issue = new Issue { IssueNumber = 1, Type = IssueType.CollectedEdition, Series = new Series { Name = "A TRADE" } } },
+                new Cover { Barcode = "BIN", CoverLetter = "A", Price = 5m, StockQuantity = 2, InBin = true, Issue = new Issue { IssueNumber = 2, Series = new Series { Name = "BIN BOOK" } } });
+            var regular = new Customer { Name = "Regular", DiscountPercent = 15m };
+            db.Customers.Add(regular);
+            db.SaveChanges();
+
+            var settings = new StoreSettingsService();
+            var s = settings.Load();
+            s.BinDiscountPercent = 40m;
+            s.SalePercent = 10m;          // front bin
+            s.SaleTradePercent = 25m;
+            s.SaleBinPercent = 50m;
+            s.SaleLoosePercent = 30m;
+            s.SaleFrom = DateTime.Today;
+            s.SaleTo = DateTime.Today;
+            settings.Save(s);
+
+            var inventory = new InventoryService(db);
+            var checkout = new CheckoutService(db, inventory, new CustomerService(db), settings);
+            var sale = checkout.StartSale();
+            checkout.ScanItem(sale, "FRONT");
+            checkout.ScanItem(sale, "TRADE");
+            checkout.ScanItem(sale, "BIN");
+            checkout.AddMiscItem(sale, "Back issue", 2m);
+            checkout.AddMiscItem(sale, "Dollar bin comic", 1m);
+            checkout.AddMiscItem(sale, "Snack", 2m);
+            Assert.Equal(new[] { 10m, 25m, 50m, 30m, 30m, 0m }, sale.Lines.Select(l => l.DiscountPercent));
+
+            checkout.SetCustomer(sale, regular.Id);  // 15% beats front bin only
+            Assert.Equal(new[] { 15m, 25m, 50m, 30m, 30m, 15m }, sale.Lines.Select(l => l.DiscountPercent));
+
+            s.SaleBinPercent = 20m;                  // below the everyday bin 40%: the bigger one wins
+            s.SaleFrom = s.SaleTo = DateTime.Today.AddDays(-1); // and the sale is over
+            settings.Save(s);
+            sale = checkout.StartSale();
+            checkout.ScanItem(sale, "BIN");
+            checkout.ScanItem(sale, "TRADE");
+            checkout.AddMiscItem(sale, "Back issue", 2m);
+            Assert.Equal(new[] { 40m, 0m, 0m }, sale.Lines.Select(l => l.DiscountPercent));
+
+            // Settings from before the split (no trade/bin %): both follow the one sale %.
+            s.SaleTradePercent = s.SaleBinPercent = null;
+            s.SaleLoosePercent = 0m;
+            s.SalePercent = 45m;
+            s.SaleFrom = s.SaleTo = DateTime.Today;
+            settings.Save(s);
+            sale = checkout.StartSale();
+            checkout.ScanItem(sale, "TRADE");
+            checkout.ScanItem(sale, "BIN");
+            checkout.AddMiscItem(sale, "Back issue", 2m);
+            Assert.Equal(new[] { 45m, 45m, 0m }, sale.Lines.Select(l => l.DiscountPercent));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("COMICPOS_DATA_DIR", null);
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            try { Directory.Delete(dir, true); } catch (IOException) { }
+        }
+    }
 }
