@@ -28,11 +28,14 @@ public partial class AutoFetchService : IAutoFetchService
 
     public DateTime? LastCheckedAt() => _storeSettings.Load().LastAutoFetchRun;
 
-    public bool IsWeeklyCheckDue()
-    {
-        var last = LastCheckedAt();
-        return last == null || (DateTime.Now - last.Value).TotalDays >= 7;
-    }
+    public bool IsWeeklyCheckDue() => IsWeeklyCheckDue(LastCheckedAt(), DateTime.Now);
+
+    // Sundays (2026-12-20, was "7 days since the last run", which drifted to
+    // whatever day the app happened to be open): due once the latest Sunday
+    // (today, on a Sunday) has no run yet. So it runs when the store opens on
+    // Sunday, or at the next opening if the app wasn't on that Sunday.
+    public static bool IsWeeklyCheckDue(DateTime? lastRun, DateTime now) =>
+        lastRun == null || lastRun.Value < now.Date.AddDays(-(int)now.DayOfWeek);
 
     public AutoFetchResult CheckForNewIssues()
     {
