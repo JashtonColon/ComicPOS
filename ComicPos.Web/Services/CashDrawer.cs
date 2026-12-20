@@ -11,19 +11,22 @@ public static class CashDrawer
 {
     private static readonly byte[] Pulse = { 0x1B, 0x70, 0x00, 0x19, 0xFA };
 
-    public static void Open(string printerName)
+    public static void Open(string printerName) => Send(printerName, Pulse, "Open cash drawer");
+
+    // Any raw bytes to the printer: the drawer pulse above, or a whole receipt (2026-12-20).
+    public static void Send(string printerName, byte[] bytes, string jobName)
     {
         if (!OpenPrinter(printerName, out var h, IntPtr.Zero))
             throw new InvalidOperationException($"No printer called \"{printerName}\" on this PC.");
         try
         {
-            var doc = new DocInfo { Name = "Open cash drawer", DataType = "RAW" };
-            if (!StartDocPrinter(h, 1, doc)) throw new InvalidOperationException("The printer wouldn't take the drawer command.");
+            var doc = new DocInfo { Name = jobName, DataType = "RAW" };
+            if (!StartDocPrinter(h, 1, doc)) throw new InvalidOperationException("The printer wouldn't take the job.");
             try
             {
                 StartPagePrinter(h);
-                if (!WritePrinter(h, Pulse, Pulse.Length, out var written) || written != Pulse.Length)
-                    throw new InvalidOperationException("The printer wouldn't take the drawer command.");
+                if (!WritePrinter(h, bytes, bytes.Length, out var written) || written != bytes.Length)
+                    throw new InvalidOperationException("The printer wouldn't take the job.");
                 EndPagePrinter(h);
             }
             finally { EndDocPrinter(h); }
