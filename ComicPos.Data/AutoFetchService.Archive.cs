@@ -89,6 +89,53 @@ public partial class AutoFetchService
 
     // ---- Lunar/PRH sync (replaces the old ComicList/Comic Vine weekly check) ----
 
+    // An issue's dates are set once, when it's created; a later Lunar row only
+    // corrects a date that's already past (a reprint's row must not re-date the
+    // original). So a book made from an early guess kept it: Absolute Green
+    // Lantern #23, made 2026-12-03 from an old estimate, showed #22's Feb 3
+    // while Lunar's own row says Mar 3 (2026-12-20). For books not out yet the
+    // newest Lunar file listing the cover is right - that also catches a book
+    // that slipped. Only Lunar's weekly files for the coming weeks are read.
+    private string RepairUpcomingLunarDates(bool dryRun, out int found)
+    {
+        var trace = new StringBuilder();
+        trace.AppendLine("4e. Upcoming books dated differently from Lunar's newest listing");
+        trace.AppendLine(new string('-', 60));
+        found = 0;
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var since = today.AddDays(-7).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var newest = new Dictionary<string, (DateOnly Release, DateOnly? Foc)>();
+        var files = _db.SourceFiles.AsNoTracking().Where(f => f.Distributor == DistributorArchive.Lunar && f.Kind == "release").ToList()
+            .Where(f => string.CompareOrdinal(f.Period, since) >= 0).OrderBy(f => f.DownloadedAt).ThenBy(f => f.Period);
+        foreach (var f in files)
+        {
+            var path = Archive.FullPath(f);
+            if (!File.Exists(path)) continue;
+            foreach (var r in ComicPos.Importers.LunarDistributionParser.Parse(path).Rows)
+                if (r.ReleaseDate is { } d && !string.IsNullOrWhiteSpace(r.Upc)) newest[r.Upc.Trim()] = (d, r.FocDate); // newer file wins
+        }
+
+        var issues = _db.Issues.Include(i => i.Series).Include(i => i.Covers)
+            .Where(i => i.ReleaseDate >= today && i.Covers.Any(c => c.Distributor == DistributorArchive.Lunar)).ToList();
+        foreach (var issue in issues)
+        {
+            var upc = issue.Covers.Where(c => !CoverLabel.IsReprint(c)).OrderBy(c => c.CoverLetter)
+                .Select(c => BarcodeDigits(c.Barcode)).FirstOrDefault(newest.ContainsKey);
+            if (upc == null) continue;
+            var (release, foc) = newest[upc];
+            var focWanted = foc ?? release.AddDays(-21);
+            if (issue.ReleaseDate == release && issue.FocDate == focWanted) continue;
+            found++;
+            if (found <= 300) trace.AppendLine($"  {issue.Series.Name} #{issue.IssueNumber:0.##}: street {issue.ReleaseDate:MM/dd/yyyy} -> {release:MM/dd/yyyy}, FOC {issue.FocDate:MM/dd/yyyy} -> {focWanted:MM/dd/yyyy}");
+            if (dryRun) continue;
+            issue.ReleaseDate = release;
+            issue.FocDate = focWanted;
+        }
+        if (!dryRun && found > 0) _db.SaveChanges();
+        trace.AppendLine($"{found} upcoming issue(s) {(dryRun ? "to re-date" : "re-dated")}.");
+        return trace.ToString();
+    }
+
     public AutoFetchResult SyncDistributors(Action<string>? onProgress = null) =>
         WithSharedSeriesGraph(() => SyncDistributorsCore(onProgress));
 
@@ -181,6 +228,9 @@ public partial class AutoFetchService
         // This week's new books take the letters their covers' labels state (see RepairStatedCoverLetters).
         try { trace.AppendLine(RepairStatedCoverLetters(dryRun: false, out _)); }
         catch (Exception ex) { result.Errors.Add($"Cover letters: {ex.Message}"); }
+        // And upcoming books take this week's Lunar dates (see RepairUpcomingLunarDates).
+        try { trace.AppendLine(RepairUpcomingLunarDates(dryRun: false, out _)); }
+        catch (Exception ex) { result.Errors.Add($"Upcoming dates: {ex.Message}"); }
 
         trace.AppendLine(new string('=', 60));
         trace.AppendLine($"Done: {result.NewIssuesAdded} new issue(s), {result.CoverVariantsAdded} new cover(s), {result.Errors.Count} error(s).");

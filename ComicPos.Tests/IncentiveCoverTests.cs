@@ -368,4 +368,66 @@ public class TradeFiledAsComicCoverTests
             try { Directory.Delete(dir, true); } catch { }
         }
     }
+
+    // 2026-12-20: Absolute Green Lantern #23 kept an old guessed date (#22's) while
+    // Lunar's own row said a month later. Books not out yet take the newest
+    // Lunar listing's dates; books already out are left alone.
+    [Fact]
+    public void UpcomingBooksTakeLunarsNewestDates()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "comicpos-test-" + Guid.NewGuid().ToString("N"));
+        Environment.SetEnvironmentVariable("COMICPOS_DATA_DIR", dir);
+        try
+        {
+            var today = DateOnly.FromDateTime(DateTime.Today);
+            var guess = today.AddDays(30);
+            DateOnly lunar = today.AddDays(58), lunarFoc = today.AddDays(33), past = today.AddDays(-14);
+            var relative = Path.Combine("Sources", "Lunar", "test", "lunar_release_test.xlsx");
+            var full = Path.Combine(dir, "DistributorArchive", relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            using (var wb = new ClosedXML.Excel.XLWorkbook())
+            {
+                var ws = wb.AddWorksheet("Sheet1");
+                string[] head = { "ProductCode", "Title", "RetailCost", "Publisher", "FinalOrderCutoff", "InstoreDate", "UPC" };
+                for (var c = 0; c < head.Length; c++) ws.Cell(1, c + 1).Value = head[c];
+                void Row(int r, string title, DateOnly foc, DateOnly street, string upc)
+                {
+                    ws.Cell(r, 1).Value = $"T{r}"; ws.Cell(r, 2).Value = title; ws.Cell(r, 3).Value = "4.99"; ws.Cell(r, 4).Value = "DC Comics";
+                    ws.Cell(r, 5).Value = foc.ToString("MM/dd/yyyy"); ws.Cell(r, 6).Value = street.ToString("MM/dd/yyyy"); ws.Cell(r, 7).Value = upc;
+                }
+                Row(2, "ABSOLUTE GREEN LANTERN #23 CVR A JAHNOY LINDSAY", lunarFoc, lunar, "76194138648502311");
+                Row(3, "ABSOLUTE GREEN LANTERN #20 CVR A JAHNOY LINDSAY", lunarFoc, lunar, "76194138648502011");
+                wb.SaveAs(full);
+            }
+            using (var db = new ComicDbContext())
+            {
+                db.Database.EnsureCreated();
+                db.SourceFiles.Add(new SourceFile { Distributor = "Lunar", Kind = "release", Period = lunar.ToString("yyyy-MM-dd"),
+                    RelativePath = relative, OriginalName = "lunar_release_test.xlsx", Sha256 = "test", DownloadedAt = DateTime.Now });
+                db.AllSeries.Add(new Series { Name = "ABSOLUTE GREEN LANTERN", StartYear = 2025, Issues =
+                {
+                    new Issue { IssueNumber = 23, ReleaseDate = guess, FocDate = guess.AddDays(-21),
+                        Covers = { new Cover { Barcode = "76194138648502311", CoverLetter = "A", Distributor = "Lunar" } } },
+                    new Issue { IssueNumber = 20, ReleaseDate = past, FocDate = past.AddDays(-21),
+                        Covers = { new Cover { Barcode = "76194138648502011", CoverLetter = "A", Distributor = "Lunar" } } },
+                } });
+                db.SaveChanges();
+            }
+            using (var db = new ComicDbContext())
+                new AutoFetchService(db, new GcdService(), new StoreSettingsService(), new CustomerService(db)).RepairCatalogData(dryRun: false);
+            using (var db = new ComicDbContext())
+            {
+                var upcoming = db.Issues.Single(i => i.IssueNumber == 23);
+                Assert.Equal(lunar, upcoming.ReleaseDate);
+                Assert.Equal(lunarFoc, upcoming.FocDate);
+                Assert.Equal(past, db.Issues.Single(i => i.IssueNumber == 20).ReleaseDate); // already out: untouched
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("COMICPOS_DATA_DIR", null);
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
 }
