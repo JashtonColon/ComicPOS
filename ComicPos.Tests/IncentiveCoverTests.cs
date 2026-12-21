@@ -326,4 +326,46 @@ public class TradeFiledAsComicCoverTests
             try { Directory.Delete(dir, true); } catch { }
         }
     }
+
+    // v1.0.23 moved Marvel incentives last by guess; with no letter stated anywhere
+    // they go back to barcode order (what the import gave them), and holds follow.
+    [Fact]
+    public void GuessedIncentiveLettersGoBackToBarcodeOrder()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "comicpos-test-" + Guid.NewGuid().ToString("N"));
+        Environment.SetEnvironmentVariable("COMICPOS_DATA_DIR", dir);
+        try
+        {
+            using (var db = new ComicDbContext())
+            {
+                db.Database.EnsureCreated();
+                var issue = new Issue { IssueNumber = 4, Covers =
+                {
+                    new Cover { Barcode = "75960621579900411", CoverLetter = "A", Distributor = "PRH" },
+                    new Cover { Barcode = "75960621579900421", CoverLetter = "B", CoverArtist = "DAVID MARQUEZ" },
+                    new Cover { Barcode = "75960621579900431", CoverLetter = "C", CoverArtist = "ATHILA FABBIO" },
+                    new Cover { Barcode = "75960621579900416", CoverLetter = "D", CoverArtist = "CHRIS ALLEN 1:25" },
+                } };
+                db.AllSeries.Add(new Series { Name = "Spider-Man: Long Way Home", StartYear = 2026, Issues = { issue } });
+                db.IssueHolds.Add(new IssueHold { Customer = new Customer { Name = "Pat" }, Issue = issue, CoverLetter = "B" });
+                db.SaveChanges();
+            }
+            using (var db = new ComicDbContext())
+                new AutoFetchService(db, new GcdService(), new StoreSettingsService(), new CustomerService(db)).RepairCatalogData(dryRun: false);
+            using (var db = new ComicDbContext())
+            {
+                string Letter(string barcode) => db.Covers.Single(c => c.Barcode == barcode).CoverLetter;
+                Assert.Equal("B", Letter("75960621579900416"));
+                Assert.Equal("C", Letter("75960621579900421"));
+                Assert.Equal("D", Letter("75960621579900431"));
+                Assert.Equal("C", db.IssueHolds.Single().CoverLetter); // Pat's Marquez cover
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("COMICPOS_DATA_DIR", null);
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
 }

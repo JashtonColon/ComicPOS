@@ -1998,6 +1998,7 @@ public partial class AutoFetchService : IAutoFetchService
         trace.AppendLine(RestoreIncentiveLabels(dryRun, out var n4b));
         trace.AppendLine(RemoveStandInCovers(dryRun, out var n4c));
         trace.AppendLine(RepairStatedCoverLetters(dryRun, out var n4d));
+        trace.AppendLine(RestoreGuessedIncentiveLetters(dryRun, out var n4f));
         onProgress?.Invoke("4/6 Checking Cover A is the main first printing...");
         trace.AppendLine(RepairMainCoverLetters(dryRun, out var n4));
         onProgress?.Invoke("5/6 Checking for two volumes merged under one name...");
@@ -2022,6 +2023,7 @@ public partial class AutoFetchService : IAutoFetchService
         if (n4b > 0) result.Added.Add($"{n4b} incentive cover label(s) restored");
         if (n4c > 0) result.Added.Add($"{n4c} ComicList stand-in cover(s) removed");
         if (n4d > 0) result.Added.Add($"{n4d} issue(s) re-lettered to match their covers' own labels");
+        if (n4f > 0) result.Added.Add($"{n4f} issue(s) put back in barcode order (v1.0.23's guessed letters undone)");
         if (n4 > 0) result.Added.Add($"{n4} issue(s) with the wrong Cover A");
         if (n5 > 0) result.Added.Add($"{n5} volume(s) split out of, or joined into, a same-named series");
         if (n6 > 0) result.Added.Add($"{n6} collected-edition link(s) to set");
@@ -3101,6 +3103,50 @@ public partial class AutoFetchService : IAutoFetchService
         }
         if (!dryRun && found > 0) _db.SaveChanges();
         trace.AppendLine($"{found} issue(s) {(dryRun ? "to re-letter" : "re-lettered")}.");
+        return trace.ToString();
+    }
+
+    // Undoes v1.0.23's guess ("incentives go after the regular covers") on the
+    // Marvel books it moved that state no letter anywhere: back to barcode
+    // order, the order the import gives covers when the source names none - no
+    // letter is made up. Only an issue whose covers are all one barcode run
+    // (same UPC and issue number as its Cover A), so a book with another
+    // series' covers mixed in, or a "VARIANT H" label, is left for a person.
+    private static readonly Regex StatedVariantLetter = new(@"\bVARIANT\s+[A-Z]\s*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private string RestoreGuessedIncentiveLetters(bool dryRun, out int found)
+    {
+        var trace = new System.Text.StringBuilder();
+        trace.AppendLine("4f. Cover letters v1.0.23 guessed, put back in barcode order");
+        trace.AppendLine(new string('-', 60));
+        found = 0;
+        static bool CoverOneIncentive(Cover c) =>
+            CoverLabel.IsIncentive(c) && c.Barcode?.Split('#')[0] is { Length: 17 } d && d.All(char.IsAsciiDigit) && d[15] == '1' && d[16] != '1';
+        var issues = _db.Issues.Include(i => i.Series).Include(i => i.Covers)
+            .Where(i => i.Covers.Count > 2 && i.Covers.Any(c => c.Barcode.StartsWith("759606")))
+            .ToList();
+        foreach (var issue in issues)
+        {
+            var main = issue.Covers.FirstOrDefault(c => c.CoverLetter == "A");
+            if (main == null || BarcodeRun(main) is not { } run || !issue.Covers.Any(CoverOneIncentive)) continue;
+            if (issue.Covers.Any(c => StatedLetter.IsMatch(c.CoverArtist ?? "") || StatedVariantLetter.IsMatch(c.CoverArtist ?? ""))) continue;
+            var slots = issue.Covers
+                .Where(c => c.CoverLetter is { Length: 1 } l && l != "A" && c.Distributor != DistributorArchive.Lunar && !CoverLabel.IsReprint(c))
+                .ToList();
+            if (slots.Any(c => BarcodeRun(c) != run)) continue;
+            var letters = slots.Select(c => c.CoverLetter).OrderBy(l => l, StringComparer.OrdinalIgnoreCase).ToList();
+            var moves = slots.OrderBy(c => c.Barcode, StringComparer.Ordinal).Select((c, i) => (Cover: c, From: c.CoverLetter, To: letters[i]))
+                .Where(m => m.From != m.To).ToList();
+            if (moves.Count == 0) continue;
+            found++;
+            if (found <= 300) trace.AppendLine($"  {issue.Series.Name} #{issue.IssueNumber:0.##}: " + string.Join(", ", moves.Select(m => $"{m.From}->{m.To}")));
+            if (dryRun) continue;
+            foreach (var h in _db.IssueHolds.Where(h => h.IssueId == issue.Id).ToList())
+                if (moves.FirstOrDefault(m => string.Equals(m.From, h.CoverLetter, StringComparison.OrdinalIgnoreCase)) is { Cover: not null } hit) h.CoverLetter = hit.To;
+            foreach (var m in moves) m.Cover.CoverLetter = m.To;
+        }
+        if (!dryRun && found > 0) _db.SaveChanges();
+        trace.AppendLine($"{found} issue(s) {(dryRun ? "to put back" : "put back")}.");
         return trace.ToString();
     }
 
