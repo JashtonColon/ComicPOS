@@ -1999,6 +1999,7 @@ public partial class AutoFetchService : IAutoFetchService
         trace.AppendLine(RemoveStandInCovers(dryRun, out var n4c));
         trace.AppendLine(RepairStatedCoverLetters(dryRun, out var n4d));
         trace.AppendLine(RestoreGuessedIncentiveLetters(dryRun, out var n4f));
+        trace.AppendLine(RepairUpcomingLunarDates(dryRun, out var n4e));
         onProgress?.Invoke("4/6 Checking Cover A is the main first printing...");
         trace.AppendLine(RepairMainCoverLetters(dryRun, out var n4));
         onProgress?.Invoke("5/6 Checking for two volumes merged under one name...");
@@ -2024,6 +2025,7 @@ public partial class AutoFetchService : IAutoFetchService
         if (n4c > 0) result.Added.Add($"{n4c} ComicList stand-in cover(s) removed");
         if (n4d > 0) result.Added.Add($"{n4d} issue(s) re-lettered to match their covers' own labels");
         if (n4f > 0) result.Added.Add($"{n4f} issue(s) put back in barcode order (v1.0.23's guessed letters undone)");
+        if (n4e > 0) result.Added.Add($"{n4e} upcoming issue(s) re-dated from Lunar's newest listing");
         if (n4 > 0) result.Added.Add($"{n4} issue(s) with the wrong Cover A");
         if (n5 > 0) result.Added.Add($"{n5} volume(s) split out of, or joined into, a same-named series");
         if (n6 > 0) result.Added.Add($"{n6} collected-edition link(s) to set");
