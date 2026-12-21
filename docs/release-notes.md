@@ -1,4 +1,20 @@
 ## What's new
+- **Fixed: cover letters, properly this time.** v1.0.23 guessed that a
+  Marvel book's incentives come after its regular covers - that was wrong
+  (X-Orcists #1's Cover B went from "E" to "C"). Now a cover whose own label
+  says its letter ("COVER B DIKE RUAN") gets that letter, and nothing is
+  guessed. Store-exclusive covers keep their own letters, and Cover A stays
+  the main first printing. Marvel books with no letter written anywhere go
+  back to the order they had before v1.0.23. Holds move with their cover.
+- **Fixed: upcoming books with the wrong month.** A book added from an early
+  estimate kept that date (Absolute Green Lantern #23 showed in February; it
+  streets March 3). Books not out yet now take the street date and FOC from
+  Lunar's newest weekly file, so a book that slips moves with it. Books
+  already out are not changed.
+- Both fixes apply by themselves at the next Sunday scan, or right away with
+  **Settings → Repair Catalog**.
+
+From v1.0.23:
 - **See the Sunday scan working:** while the weekly new-books scan runs, a
   banner across the top of every page says so. The **Audit Log** (Settings →
   Audit Log) gets a line when it starts and when it finishes, with how many
@@ -8,11 +24,8 @@
   Checkout quick buttons with tick boxes; the ticked ones get the quick-items
   % on a sale day. Back issue and Dollar bin comic start ticked. Rename a
   button and tick it again.
-- **Fixed: Marvel cover letters one off.** A Marvel 1:25 incentive took the
-  letter B, so the real Cover B showed as "Cover C" (Spider-Man: Long Way
-  Home #4 and about 125 others). Regular covers now get the first letters
-  and incentives the ones after; holds move with their cover. It's fixed by
-  **Settings → Repair Catalog**, or by itself at the next Sunday scan.
+- ~~Marvel incentives lettered after the regular covers~~ - this was wrong;
+  see the cover-letters fix above.
 
 From v1.0.22:
 - **Print in one press:** with your receipt printer named in **Settings →
