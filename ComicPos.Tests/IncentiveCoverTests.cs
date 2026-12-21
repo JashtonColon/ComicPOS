@@ -258,9 +258,10 @@ public class TradeFiledAsComicCoverTests
         }
     }
 
-    // 2026-12-20: Marvel's 1:25 ("...00416") took B, so the real Cover B showed as "Cover C".
+    // 2026-12-20: PRH's Marvel variants were lettered in barcode order (X-Orcists
+    // #1's "COVER B DIKE RUAN" showed as Cover E); the label's own letter wins.
     [Fact]
-    public void MarvelIncentiveLettersMoveAfterRegularCovers()
+    public void CoversTakeTheLetterTheirLabelStates()
     {
         var dir = Path.Combine(Path.GetTempPath(), "comicpos-test-" + Guid.NewGuid().ToString("N"));
         Environment.SetEnvironmentVariable("COMICPOS_DATA_DIR", dir);
@@ -269,22 +270,33 @@ public class TradeFiledAsComicCoverTests
             using (var db = new ComicDbContext())
             {
                 db.Database.EnsureCreated();
-                var marvel = new Issue { IssueNumber = 4, Covers =
+                var xorcists = new Issue { IssueNumber = 1, Covers =
                 {
-                    new Cover { Barcode = "75960621579900411", CoverLetter = "A", Distributor = "PRH" },
-                    new Cover { Barcode = "75960621579900416", CoverLetter = "B", CoverArtist = "CHRIS ALLEN 1:25" },
-                    new Cover { Barcode = "75960621579900421", CoverLetter = "C", CoverArtist = "DAVID MARQUEZ" },
-                    new Cover { Barcode = "75960621579900431", CoverLetter = "D", CoverArtist = "ATHILA FABBIO" },
+                    new Cover { Barcode = "75960621451800111", CoverLetter = "A", Distributor = "PRH" },
+                    new Cover { Barcode = "75960621451800112", CoverLetter = "B", CoverArtist = "BEN HARVEY 2ND PRINTING VARIANT" },
+                    new Cover { Barcode = "75960621451800116", CoverLetter = "C", CoverArtist = "COVER C NICK BRADSHAW 1:25" },
+                    new Cover { Barcode = "75960621451800117", CoverLetter = "D", CoverArtist = "COVER F JENNY FRISON VIRGIN 1:100" },
+                    new Cover { Barcode = "75960621451800121", CoverLetter = "E", CoverArtist = "COVER B DIKE RUAN" },
+                    new Cover { Barcode = "75960621451800131", CoverLetter = "F", CoverArtist = "COVER D RUSSELL DAUTERMAN" },
+                    new Cover { Barcode = "75960621451800141", CoverLetter = "G", CoverArtist = "COVER E JENNY FRISON" },
+                    new Cover { Barcode = "75960621451800151", CoverLetter = "H", CoverArtist = "COVER G PEACH MOMOKO MOMO-TONE" },
                 } };
-                db.AllSeries.Add(new Series { Name = "Spider-Man: Long Way Home", StartYear = 2026, Issues = { marvel } });
-                // Dark Horse barcodes the incentive as its own cover 2: B is the publisher's letter.
+                db.AllSeries.Add(new Series { Name = "X-Orcists", StartYear = 2026, Issues = { xorcists } });
+                // No stated letters: left as they are.
                 db.AllSeries.Add(new Series { Name = "Shaolin Cowboy", StartYear = 2026, Issues = { new Issue { IssueNumber = 3, Covers =
                 {
                     new Cover { Barcode = "76156801595900311", CoverLetter = "A", Distributor = "PRH" },
                     new Cover { Barcode = "76156801595900321", CoverLetter = "B", CoverArtist = "(1:15) (James Stokoe)" },
                     new Cover { Barcode = "76156801595900331", CoverLetter = "C", CoverArtist = "(Gilbert Hernandez)" },
                 } } } });
-                db.IssueHolds.Add(new IssueHold { Customer = new Customer { Name = "Pat" }, Issue = marvel, CoverLetter = "C" });
+                // A store exclusive's own "Cover B" (another barcode run) and a label claiming A are not the book's letters.
+                db.AllSeries.Add(new Series { Name = "Fight Girls", StartYear = 2026, Issues = { new Issue { IssueNumber = 1, Covers =
+                {
+                    new Cover { Barcode = "85001385402800111", CoverLetter = "A", CoverArtist = "Frank Cho" },
+                    new Cover { Barcode = "85001385434900111", CoverLetter = "D", CoverArtist = "Frank Cho Bedrock City Comics Exclusive Cover B" },
+                    new Cover { Barcode = "85001385402800121", CoverLetter = "B", CoverArtist = "Mike Deodato Cover A homage" },
+                } } } });
+                db.IssueHolds.Add(new IssueHold { Customer = new Customer { Name = "Pat" }, Issue = xorcists, CoverLetter = "E" });
                 db.SaveChanges();
             }
             using (var db = new ComicDbContext())
@@ -292,12 +304,61 @@ public class TradeFiledAsComicCoverTests
             using (var db = new ComicDbContext())
             {
                 string Letter(string barcode) => db.Covers.Single(c => c.Barcode == barcode).CoverLetter;
-                Assert.Equal("B", Letter("75960621579900421"));
-                Assert.Equal("C", Letter("75960621579900431"));
-                Assert.Equal("D", Letter("75960621579900416"));
-                Assert.Equal("B", db.IssueHolds.Single().CoverLetter); // Pat's Marquez cover
+                Assert.Equal("A", Letter("75960621451800111"));
+                Assert.Equal("B", Letter("75960621451800121"));
+                Assert.Equal("C", Letter("75960621451800116"));
+                Assert.Equal("D", Letter("75960621451800131"));
+                Assert.Equal("E", Letter("75960621451800141"));
+                Assert.Equal("F", Letter("75960621451800117"));
+                Assert.Equal("G", Letter("75960621451800151"));
+                Assert.Equal("H", Letter("75960621451800112")); // the reprint moves out of B
+                Assert.Equal("B", db.IssueHolds.Single().CoverLetter); // Pat's Dike Ruan cover
                 Assert.Equal("B", Letter("76156801595900321"));
                 Assert.Equal("C", Letter("76156801595900331"));
+                Assert.Equal("D", Letter("85001385434900111"));
+                Assert.Equal("B", Letter("85001385402800121"));
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("COMICPOS_DATA_DIR", null);
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    // v1.0.23 moved Marvel incentives last by guess; with no letter stated anywhere
+    // they go back to barcode order (what the import gave them), and holds follow.
+    [Fact]
+    public void GuessedIncentiveLettersGoBackToBarcodeOrder()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "comicpos-test-" + Guid.NewGuid().ToString("N"));
+        Environment.SetEnvironmentVariable("COMICPOS_DATA_DIR", dir);
+        try
+        {
+            using (var db = new ComicDbContext())
+            {
+                db.Database.EnsureCreated();
+                var issue = new Issue { IssueNumber = 4, Covers =
+                {
+                    new Cover { Barcode = "75960621579900411", CoverLetter = "A", Distributor = "PRH" },
+                    new Cover { Barcode = "75960621579900421", CoverLetter = "B", CoverArtist = "DAVID MARQUEZ" },
+                    new Cover { Barcode = "75960621579900431", CoverLetter = "C", CoverArtist = "ATHILA FABBIO" },
+                    new Cover { Barcode = "75960621579900416", CoverLetter = "D", CoverArtist = "CHRIS ALLEN 1:25" },
+                } };
+                db.AllSeries.Add(new Series { Name = "Spider-Man: Long Way Home", StartYear = 2026, Issues = { issue } });
+                db.IssueHolds.Add(new IssueHold { Customer = new Customer { Name = "Pat" }, Issue = issue, CoverLetter = "B" });
+                db.SaveChanges();
+            }
+            using (var db = new ComicDbContext())
+                new AutoFetchService(db, new GcdService(), new StoreSettingsService(), new CustomerService(db)).RepairCatalogData(dryRun: false);
+            using (var db = new ComicDbContext())
+            {
+                string Letter(string barcode) => db.Covers.Single(c => c.Barcode == barcode).CoverLetter;
+                Assert.Equal("B", Letter("75960621579900416"));
+                Assert.Equal("C", Letter("75960621579900421"));
+                Assert.Equal("D", Letter("75960621579900431"));
+                Assert.Equal("C", db.IssueHolds.Single().CoverLetter); // Pat's Marquez cover
             }
         }
         finally
