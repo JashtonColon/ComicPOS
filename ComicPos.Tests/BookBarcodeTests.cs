@@ -44,6 +44,14 @@ public class BookBarcodeTests : IDisposable
     [InlineData(" 9781302970291 51499 ", Isbn)]
     [InlineData("978-1-302-97029-1", Isbn)]
     [InlineData(Isbn, Isbn)]
+    [InlineData(Isbn + "5149", Isbn)]               // any length after the ISBN, not just 5 digits
+    [InlineData(Isbn + "5149900", Isbn)]
+    [InlineData(Isbn + "+51499", Isbn)]
+    [InlineData("]E0" + Scanned, Isbn)]             // the scanner's own code in front
+    [InlineData("0" + Scanned, Isbn)]
+    [InlineData("978130297029251499", "978130297029251499")]  // misread digit: checksum is wrong, left alone
+    [InlineData("09781302970291001", "09781302970291001")]    // 17 digits is a comic, whatever is inside it
+    [InlineData(Isbn + "#B", Isbn + "#B")]
     [InlineData(Comic1, Comic1)]                    // a comic's add-on is its issue number: kept
     [InlineData("LUN-0126DC001", "LUN-0126DC001")]
     [InlineData(null, "")]
