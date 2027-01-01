@@ -1,4 +1,13 @@
 ## What's new
+- **The title bar blends in, for real this time.** Comic POS now opens in its
+  own window instead of an Edge one, so the bar on top matches the page, light
+  or dark. On Windows 10 it is plain black or white, the closest Windows allows.
+- **After this update, close the old Comic POS window once** and open it again
+  from the shortcut; the one that was open is still the Edge window. Your
+  Dark/Light choice and the printer picked in the print window start fresh.
+  Receipts set to print straight to a printer are not affected.
+
+From v1.0.27:
 - **Upcoming covers update first.** The scan now checks the pictures of books
   not out yet (and the last two weeks' releases) as its very first step, Lunar
   before PRH. In v1.0.25 that came last, after every older PRH book, so the
@@ -12,8 +21,8 @@
 - **Fixed: a locked register no longer breaks a scan or repair.** Locking
   used to throw the page away: a Repair was cancelled, and a scan's result
   was lost. They now keep going, and the register still locks as before.
-- **The title bar blends in.** The bar at the top of the Comic POS window now
-  matches the page's color, light or dark, and no longer shows any text.
+- The title bar no longer shows any text. (It was meant to match the page's
+  color too, but stayed white; the next version fixes that.)
 
 From v1.0.26:
 - **New: "Check for updates" button** in Settings → Updates, next to the
