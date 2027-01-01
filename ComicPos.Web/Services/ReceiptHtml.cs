@@ -25,8 +25,8 @@ public static class ReceiptHtml
         servedBy ??= sale.ServedBy;
         var rows = new List<(string, string)>
         {
-            ($"To: {(string.IsNullOrWhiteSpace(customerName) ? "Walk-in Customer" : customerName)}", $"Receipt No: #{sale.Id}"),
-            (sale.SoldAt.ToString("MMM d, yyyy h:mm tt"), string.IsNullOrWhiteSpace(servedBy) ? "" : $"Served By: {servedBy}"),
+            ($"To: {(string.IsNullOrWhiteSpace(customerName) ? "Walk-in Customer" : customerName)}", sale.SoldAt.ToString("MMM d, yyyy h:mm tt")),
+            (string.IsNullOrWhiteSpace(servedBy) ? "" : $"Served By: {servedBy}", $"Receipt No: #{sale.Id}"),
         };
         var notes = new List<string>();
         if (sale.RefundOfSaleId != null)
@@ -128,33 +128,67 @@ public static class ReceiptHtml
     {
         var sb = new StringBuilder();
         const string esc = "\x1B", gs = "\x1D";
-        sb.Append(esc + "@");                                    // reset
-        sb.Append(esc + "a\x01");                                // center
+        const string gap = esc + "J\x14";                        // feed 20 dots: a bit over half a line
+        sb.Append(esc + "3\x24");                                // 36 dots a line (30 is usual), so it can breathe
+        sb.Append(gap);
         sb.Append(esc + "E\x01" + (string.IsNullOrWhiteSpace(store.StoreName) ? "Comic POS" : store.StoreName) + "\n" + esc + "E\x00");
-        if (!string.IsNullOrWhiteSpace(store.Address)) sb.Append(store.Address + "\n");
+        foreach (var part in AddressLines(store.Address)) sb.Append(part + "\n");
         if (!string.IsNullOrWhiteSpace(store.Phone)) sb.Append(store.Phone + "\n");
         sb.Append(esc + "a\x00");                                // left
-        var rule = new string('-', Width) + "\n";
+        sb.Append("\n");
 
-        sb.Append(rule);
         foreach (var (left, right) in MetaRows(sale, customerName, servedBy, reprint))
             sb.Append(Pair(left, right));
-        sb.Append(rule);
+        sb.Append("\n");
 
+        // Each item: its name across the full width, then its numbers under the headings.
+        sb.Append(esc + "E\x01" + Columns("Qty Item", "Price", "Dis(%)", "Final") + esc + "E\x00");
         foreach (var line in sale.Lines)
         {
-            sb.Append(Pair($"{line.Quantity} {ItemName(line)}", SaleMath.LineTotal(line).ToString("C")));
-            if (line.Quantity is > 1 or < -1 || line.DiscountPercent > 0)
-                sb.Append($"   {Math.Abs(line.Quantity)} @ {line.PriceEach:C}{(line.DiscountPercent > 0 ? $", {line.DiscountPercent:0.##}% off" : "")}\n");
+            sb.Append(gap);
+            sb.Append(Wrap($"{line.Quantity} - {ItemName(line)}"));
+            sb.Append(Columns("", line.PriceEach.ToString("C"), $"{line.DiscountPercent:0.00}%", SaleMath.LineTotal(line).ToString("C")));
         }
-        sb.Append(rule);
+        sb.Append("\n\n");
 
         foreach (var (label, amount, grand) in TotalRows(sale, tendered, change))
-            sb.Append(grand ? esc + "E\x01" + Pair(label, amount) + esc + "E\x00" : Pair(label, amount));
+        {
+            var row = label.PadLeft(Width - 12) + amount.PadLeft(12) + "\n";
+            sb.Append(grand ? esc + "E\x01" + row + esc + "E\x00" : row);
+            if (label == "Total") sb.Append(gap);                // how it was paid sits apart
+        }
 
-        sb.Append("\n" + esc + "a\x01" + "Thank you for shopping with us!\n" + esc + "a\x00");
+        sb.Append(new string('-', Width) + "\n");
+        sb.Append(esc + "a\x01" + "THANK YOU FOR SHOPPING WITH US\n" + esc + "a\x00");
+        sb.Append(esc + "2");                                    // usual line spacing again
         sb.Append(gs + "V\x42\x04");                             // feed past the cutter, then cut
-        return Encoding.ASCII.GetBytes(Ascii(sb.ToString()));
+
+        // The logo is dots, not text, so it goes in as raw bytes: Ascii() would turn them into "?".
+        byte[] resetAndCenter = [0x1B, (byte)'@', 0x1B, (byte)'a', 1];
+        return [.. resetAndCenter, .. ReceiptLogo.EscPos(store.LogoPath), .. Encoding.ASCII.GetBytes(Ascii(sb.ToString()))];
+    }
+
+    // The item table's columns; they add up to Width.
+    private static string Columns(string item, string price, string discount, string final) =>
+        item.PadRight(Width - 27) + price.PadLeft(9) + discount.PadLeft(9) + final.PadLeft(9) + "\n";
+
+    // Street on one line, city on the next: split at the first comma, so a long
+    // address doesn't break in the middle of the zip code.
+    private static IEnumerable<string> AddressLines(string? address) =>
+        (address ?? "").Split(',', 2, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
+    // Breaks long text at spaces; the next lines start under the item's name.
+    private static string Wrap(string text)
+    {
+        var sb = new StringBuilder();
+        while (text.Length > Width)
+        {
+            var cut = text.LastIndexOf(' ', Width);
+            if (cut <= 4) cut = Width;
+            sb.Append(text[..cut]).Append('\n');
+            text = "    " + text[cut..].TrimStart();
+        }
+        return sb.Append(text).Append('\n').ToString();
     }
 
     // Left text and right text on one line; a left part too long wraps above the right part.
