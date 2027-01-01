@@ -14,12 +14,20 @@ public class InventoryService : IInventoryService
         _db = db;
     }
 
+    // Exactly what was scanned first, then cleaned up (see ScanCode): a book's
+    // scan can carry its price as 5 extra digits. Every scan box goes through
+    // here - checkout, Add New Item, the discount bin.
     public Cover? FindByBarcode(string barcode)
     {
-        return _db.Covers
+        var covers = _db.Covers
             .Include(c => c.Issue)
-            .ThenInclude(i => i.Series)
-            .FirstOrDefault(c => c.Barcode == barcode);
+            .ThenInclude(i => i.Series);
+        var exact = covers.FirstOrDefault(c => c.Barcode == barcode);
+        if (exact != null) return exact;
+
+        // Worked out before the query: EF can't turn our own method into SQL.
+        var code = ScanCode.Clean(barcode);
+        return code == barcode ? null : covers.FirstOrDefault(c => c.Barcode == code);
     }
 
     // "Batman 12" / "batman #12" = issue 12 of every series matching "batman";
@@ -262,6 +270,10 @@ public class InventoryService : IInventoryService
         string colorist = "",
         string letterer = "")
     {
+        // Saved under the code FindByBarcode finds it by - a scan kept with its
+        // price digits would file the same book a second time.
+        barcode = FindByBarcode(barcode)?.Barcode ?? ScanCode.Clean(barcode);
+
         // Matched by the same normalized key AddEntriesAsIssues/
         // ImportService use (see SeriesNameKey) - a plain exact-name
         // match here would re-split "The Flash" from an already-existing
