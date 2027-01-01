@@ -9,6 +9,15 @@
 @inject ComicPos.Core.Services.IStoreSettingsService StoreSettingsService
 
 <Modal Show="Show" Title="Receipt" OnBackdropClick="Close">
+    @* Above the receipt and kept in view (sticky): under a long one, Print was a scroll away. *@
+    <div class="receipt-actions">
+        <button class="btn-ghost" @onclick="Close">Close</button>
+        <button class="btn-primary" @onclick="Print">Print Receipt</button>
+        @if (_printError != null)
+        {
+            <p class="error-text" role="alert">@_printError</p>
+        }
+    </div>
     <div class="receipt-card receipt-print-root">
         @if (HasLogo)
         {
@@ -25,14 +34,6 @@
         }
         <div class="receipt-body">@((MarkupString)Body)</div>
         <p class="receipt-footer">THANK YOU FOR SHOPPING WITH US</p>
-    </div>
-    @if (_printError != null)
-    {
-        <p class="error-text" role="alert">@_printError</p>
-    }
-    <div class="receipt-actions">
-        <button class="btn-ghost" @onclick="Close">Close</button>
-        <button class="btn-primary" @onclick="Print">Print Receipt</button>
     </div>
 </Modal>
 

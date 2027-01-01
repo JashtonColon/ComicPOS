@@ -1025,7 +1025,14 @@ html[data-theme-pref="system"] .theme-pick [data-theme-opt="system"] {
 
 .receipt-footer { text-align: center; color: #666; font-size: 12px; margin-top: 6px; }
 
-.receipt-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+/* Stays at the top of the popup while the receipt scrolls under it; the -18px/-20px cover .modal-body's padding, so nothing shows above it. */
+.receipt-actions {
+    position: sticky; top: -18px; z-index: 1;
+    display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px;
+    margin: -18px -20px 14px; padding: 12px 20px;
+    background: var(--panel-bg); border-bottom: 1px solid var(--border);
+}
+.receipt-actions .error-text { flex-basis: 100%; margin: 0; }
 
 @media print {
     body * { visibility: hidden; }
