@@ -139,8 +139,8 @@ public static class ReceiptHtml
         const string gap = esc + "J\x14";                        // feed 20 dots: a bit over half a line
         // Around each book (2027-01-01, from a printed receipt): the space between two books
         // must be clearly bigger than the space inside one, or the list reads as one block.
-        const string bookGap = esc + "J\x30";                    // 48 dots (6 mm) before each book
-        const string priceGap = esc + "J\x08";                   // 8 dots (1 mm) between its name and its prices
+        const string bookGap = esc + "J\x40";                    // 64 dots (8 mm) before each book
+        const string priceGap = esc + "J\x18";                   // 24 dots (3 mm) between its name and its prices
         sb.Append(esc + "3\x24");                                // 36 dots a line (30 is usual), so it can breathe
         sb.Append(gap);
         sb.Append(esc + "E\x01" + (string.IsNullOrWhiteSpace(store.StoreName) ? "Comic POS" : store.StoreName) + "\n" + esc + "E\x00");
