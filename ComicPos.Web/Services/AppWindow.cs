@@ -71,9 +71,7 @@ public static class AppWindow
         public WindowForm(string url)
         {
             _url = url;
-            // Windows 11 can hide the title by coloring it like the bar (ColorBar), so the
-            // taskbar still says Comic POS. Windows 10 can't: there the title is left out.
-            Text = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) ? "Comic POS" : "";
+            Text = "Comic POS"; // for the taskbar and Alt+Tab; the bar itself hides it (OnHandleCreated)
             BackColor = DarkPage; // no white flash before the page shows
             MinimumSize = new Size(480, 360);
             try { if (Environment.ProcessPath is { } exe) Icon = Icon.ExtractAssociatedIcon(exe); } catch { }
@@ -81,6 +79,15 @@ public static class AppWindow
             Controls.Add(_web);
             _web.KeyDown += (_, e) => { if (e.KeyCode == Keys.F11) { e.Handled = true; ToggleFullScreen(); } };
             ColorBar(DarkPage);
+        }
+
+        // A plain bar: no title and no logo in the corner (2027-01-01). Asked of Windows
+        // rather than left empty, so the taskbar and Alt+Tab still show both.
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            var plain = new BarOptions { Flags = 0x1 | 0x2, Mask = 0x1 | 0x2 }; // WTNCA_NODRAWCAPTION, WTNCA_NODRAWICON
+            SetWindowThemeAttribute(Handle, 1, ref plain, Marshal.SizeOf<BarOptions>()); // WTA_NONCLIENT
         }
 
         protected override async void OnLoad(EventArgs e)
@@ -133,10 +140,9 @@ public static class AppWindow
             var bgr = ColorTranslator.ToWin32(color); // Windows wants BBGGRR, not RRGGBB
             DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int)); // DWMWA_USE_IMMERSIVE_DARK_MODE
             DwmSetWindowAttribute(Handle, 35, ref bgr, sizeof(int));  // DWMWA_CAPTION_COLOR (Windows 11)
-            DwmSetWindowAttribute(Handle, 36, ref bgr, sizeof(int));  // DWMWA_TEXT_COLOR (Windows 11): same color = no text
         }
 
-        // The store's logo from Settings, the same picture a browser tab shows.
+        // The store's logo from Settings on the taskbar, the same picture a browser tab shows.
         private async void UseStoreIcon()
         {
             try
@@ -221,6 +227,8 @@ public static class AppWindow
             catch (Exception ex) { Console.WriteLine($"Open {uri} in a browser ({ex.Message})."); }
         }
 
+        private struct BarOptions { public uint Flags; public uint Mask; } // WTA_OPTIONS
+        [DllImport("uxtheme.dll")] private static extern int SetWindowThemeAttribute(nint window, int attribute, ref BarOptions options, int size);
         [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(nint window, int attribute, ref int value, int size);
         [DllImport("user32.dll")] private static extern bool ShowWindow(nint window, int command);
     }

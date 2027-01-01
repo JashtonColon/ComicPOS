@@ -42,8 +42,10 @@ jobs:
             [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
             $b.Save("$PWD/shots/$name.png")
             $bar = $b.GetPixel([int]($s.Width / 2), 12); $page = $b.GetPixel([int]($s.Width / 2), 60)
-            Write-Output "::notice title=${{ matrix.os }} $name::build $([Environment]::OSVersion.Version.Build) bar $($bar.Name) page $($page.Name)"
-            return
+            # Anything drawn in the left of the bar (logo, title): pixels unlike its middle.
+            $drawn = 0
+            foreach ($x in 2..200) { foreach ($y in 5..20) { if ($b.GetPixel($x, $y) -ne $bar) { $drawn++ } } }
+            Write-Output "::notice title=${{ matrix.os }} $name::build $([Environment]::OSVersion.Version.Build) bar $($bar.Name) page $($page.Name) drawn on bar $drawn"
           }
           $exe = "$PWD\out\ComicPOS\ComicPos.Web.exe"
           $app = Start-Process $exe -PassThru
