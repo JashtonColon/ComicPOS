@@ -129,6 +129,10 @@ public static class ReceiptHtml
         var sb = new StringBuilder();
         const string esc = "\x1B", gs = "\x1D";
         const string gap = esc + "J\x14";                        // feed 20 dots: a bit over half a line
+        // Around each book (2027-01-01, from a printed receipt): the space between two books
+        // must be clearly bigger than the space inside one, or the list reads as one block.
+        const string bookGap = esc + "J\x30";                    // 48 dots (6 mm) before each book
+        const string priceGap = esc + "J\x08";                   // 8 dots (1 mm) between its name and its prices
         sb.Append(esc + "3\x24");                                // 36 dots a line (30 is usual), so it can breathe
         sb.Append(gap);
         sb.Append(esc + "E\x01" + (string.IsNullOrWhiteSpace(store.StoreName) ? "Comic POS" : store.StoreName) + "\n" + esc + "E\x00");
@@ -145,8 +149,9 @@ public static class ReceiptHtml
         sb.Append(esc + "E\x01" + Columns("Qty Item", "Price", "Dis(%)", "Final") + esc + "E\x00");
         foreach (var line in sale.Lines)
         {
-            sb.Append(gap);
+            sb.Append(bookGap);
             sb.Append(Wrap($"{line.Quantity} - {ItemName(line)}"));
+            sb.Append(priceGap);
             sb.Append(Columns("", line.PriceEach.ToString("C"), $"{line.DiscountPercent:0.00}%", SaleMath.LineTotal(line).ToString("C")));
         }
         sb.Append("\n\n");
