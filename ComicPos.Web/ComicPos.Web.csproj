@@ -42,6 +42,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The Edge engine inside our own window (Services/AppWindow.cs, 2027-01-01). -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- dotnet-ef's tooling (migrations add/remove/script, etc.) needs
          this on the STARTUP project specifically, not just the project
          that actually holds the DbContext/Migrations (ComicPos.Data) -

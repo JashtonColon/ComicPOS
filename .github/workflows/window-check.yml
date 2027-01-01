@@ -1,0 +1,69 @@
+# Builds the app the way release.yml does, opens it on real Windows and checks
+# that the title bar matches the page. Runs on pushes that touch the window.
+# server-2025 draws windows like Windows 11, server-2022 like Windows 10.
+name: Window check
+
+on:
+  push:
+    branches: ["**"]
+    paths: ["ComicPos.Web/Services/AppWindow.cs", ".github/workflows/window-check.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  window:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    env:
+      COMICPOS_PORT: "5099"
+      COMICPOS_NO_UPDATE: "1"
+      COMICPOS_DATA_DIR: ${{ github.workspace }}\test-data
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Test
+        run: dotnet test ComicPos.Tests -c Release
+      - name: Build
+        run: dotnet publish ComicPos.Web -c Release -r win-x64 --self-contained true -p:DebugType=None -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:IsTransformWebConfigDisabled=true -o out/ComicPOS
+      - name: Open it and look at the bar
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          New-Item -ItemType Directory shots, test-data -Force | Out-Null
+          function Shot($name) {
+            $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $b = New-Object System.Drawing.Bitmap $s.Width, $s.Height
+            [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
+            $b.Save("$PWD/shots/$name.png")
+            $bar = $b.GetPixel([int]($s.Width / 2), 12); $page = $b.GetPixel([int]($s.Width / 2), 60)
+            Write-Output "::notice title=${{ matrix.os }} $name::build $([Environment]::OSVersion.Version.Build) bar $($bar.Name) page $($page.Name)"
+            return
+          }
+          $exe = "$PWD\out\ComicPOS\ComicPos.Web.exe"
+          $app = Start-Process $exe -PassThru
+          Start-Sleep 40
+          Shot "1-open"
+          $app.Refresh()
+          Write-Output "::notice title=${{ matrix.os }} window::title '$($app.MainWindowTitle)' handle $($app.MainWindowHandle)"
+          # A second double-click: ends by itself, and still one window process.
+          $second = Start-Process $exe -PassThru
+          $ended = $second.WaitForExit(20000)
+          Write-Output "::notice title=${{ matrix.os }} second copy::ended $ended, running $((Get-Process ComicPos.Web).Count)"
+          [System.Windows.Forms.SendKeys]::SendWait("{F11}"); Start-Sleep 2; Shot "2-f11"
+          [System.Windows.Forms.SendKeys]::SendWait("{F11}"); Start-Sleep 2; Shot "3-back"
+          # Close the window: the server keeps running. Then open it again.
+          $app.Refresh(); $app.CloseMainWindow() | Out-Null; Start-Sleep 3
+          Write-Output "::notice title=${{ matrix.os }} closed::still running $(-not $app.HasExited), answers $((Invoke-WebRequest http://localhost:5099/ -UseBasicParsing).StatusCode)"
+          Start-Process $exe -Wait; Start-Sleep 8; Shot "4-reopened"
+          Get-Content test-data\comicpos-log.txt -Tail 40
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-${{ matrix.os }}
+          path: shots

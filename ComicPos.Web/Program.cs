@@ -5,6 +5,10 @@ using ComicPos.Web.Services;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.EntityFrameworkCore;
 
+// Before any window exists (app window, tray menu): draw at the screen's real
+// resolution. Without it Windows stretches the window and the page is blurry.
+System.Windows.Forms.Application.SetHighDpiMode(System.Windows.Forms.HighDpiMode.PerMonitorV2);
+
 // COMICPOS_PORT lets a second copy run beside the store's (e.g. against a
 // test data folder via COMICPOS_DATA_DIR); the store's own stays on 5080.
 var port = int.TryParse(Environment.GetEnvironmentVariable("COMICPOS_PORT"), out var p) ? p : 5080;
@@ -33,7 +37,7 @@ var openBrowser = !builder.Environment.IsDevelopment() && Environment.GetEnviron
 if (!PortIsFree(port))
 {
     Console.WriteLine($"Comic POS is already running - opening {storeUrl}");
-    if (openBrowser) OpenBrowser(storeUrl);
+    if (openBrowser && !await ShowRunningCopy(storeUrl)) OpenBrowser(storeUrl);
     return;
 }
 
@@ -306,14 +310,8 @@ app.MapGet("/api/tab-icon", (IStoreSettingsService storeSettings, int? size) =>
         : Results.File($"img/tab-icon-{(size is 48 or 256 ? size : 32)}.png", "image/png");
 });
 
-// site.js sends the page's background color here (on load and on a theme change)
-// so the Windows title bar can match it. See WindowFrame for why the page can't.
-app.MapPost("/api/window-color/{hex}", (string hex) =>
-{
-    if (!WindowFrame.TryParseColor(hex, out var r, out var g, out var b)) return Results.BadRequest();
-    _ = WindowFrame.PaintAsync(r, g, b); // not awaited: it looks for the window for a few seconds
-    return Results.NoContent();
-});
+// A second double-click on Comic POS asks the copy already running to show its window (ShowRunningCopy).
+app.MapPost("/api/show-window", () => { OpenApp(); return Results.NoContent(); });
 
 // .NET 10's Static Web Assets are served as endpoints from the
 // generated manifest (compression/fingerprinting included) - this is
@@ -343,11 +341,28 @@ app.Lifetime.ApplicationStarted.Register(() => Task.Run(() =>
 app.Lifetime.ApplicationStarted.Register(() =>
 {
     Console.WriteLine($"Comic POS is running at {storeUrl}");
-    if (openBrowser) OpenBrowser(storeUrl);
-    TrayIcon.Start(storeUrl, () => OpenBrowser(storeUrl), app.Lifetime);
+    if (openBrowser) OpenApp();
+    TrayIcon.Start(storeUrl, OpenApp, app.Lifetime);
 });
 
 app.Run();
+
+// Our own window; the browser only when this PC can't show one.
+void OpenApp()
+{
+    if (!AppWindow.Show(storeUrl, app.Lifetime)) OpenBrowser(storeUrl);
+}
+
+static async Task<bool> ShowRunningCopy(string url)
+{
+    try
+    {
+        AppWindow.LetOthersComeForward();
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+        return (await http.PostAsync(url + "api/show-window", null)).IsSuccessStatusCode;
+    }
+    catch (Exception) { return false; } // something else on this port, or an older version
+}
 
 static bool PortIsFree(int port)
 {
@@ -418,7 +433,7 @@ static void MakeShortcuts()
 
 static void OpenBrowser(string url)
 {
-    // Its own window with no address bar or tabs, like an installed app (2026-12-05),
+    // Only when AppWindow can't be used. A window with no address bar or tabs (2026-12-05),
     // using Edge's app mode - Edge comes with Windows 10 and 11. Otherwise a normal tab.
     try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("msedge", $"--app={url}") { UseShellExecute = true }); return; }
     catch (Exception) { }
