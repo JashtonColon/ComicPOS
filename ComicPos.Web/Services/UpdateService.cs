@@ -153,6 +153,10 @@ public class UpdateService : BackgroundService
         var target = AppContext.BaseDirectory.TrimEnd('\\');
         var script = Path.Combine(ComicPosPaths.DataFolder, "Updates", "apply-update.cmd");
         var log = Path.Combine(ComicPosPaths.DataFolder, "Updates", "update.log");
+        // Our own window closes with this process, so the new version opens it again.
+        // A page in a normal browser stays open and reloads itself: no second one then.
+        // Cleared, not just left out: this process may have been started with it set.
+        var noBrowser = AppWindow.IsOpen ? "" : "1";
         // Waits for this process to exit, copies the new files over (robocopy
         // codes 0-7 are success), and restarts. Starts the app again even if
         // the copy failed, so the store is never left with nothing running.
@@ -161,7 +165,7 @@ public class UpdateService : BackgroundService
             :wait
             tasklist /FI "PID eq {Environment.ProcessId}" 2>nul | find "{Environment.ProcessId}" >nul && (timeout /t 1 /nobreak >nul & goto wait)
             robocopy "{_readyFolder}" "{target}" /E /R:10 /W:1 /NP > "{log}"
-            set COMICPOS_NO_BROWSER=1
+            set COMICPOS_NO_BROWSER={noBrowser}
             start "" "{target}\ComicPos.Web.exe"
             """);
         Process.Start(new ProcessStartInfo("cmd.exe", $"/c \"{script}\"") { CreateNoWindow = true, UseShellExecute = false, WorkingDirectory = Path.GetTempPath() });
