@@ -15,16 +15,16 @@
             <img class="receipt-logo" src="/api/store-logo" alt="" onerror="this.style.display='none';" />
         }
         <p class="receipt-store-name">@(string.IsNullOrWhiteSpace(StoreName) ? "Comic POS" : StoreName)</p>
-        @if (!string.IsNullOrWhiteSpace(Address))
+        @foreach (var part in ComicPos.Web.Services.ReceiptHtml.AddressLines(Address))
         {
-            <p class="receipt-sub">@Address</p>
+            <p class="receipt-sub">@part</p>
         }
         @if (!string.IsNullOrWhiteSpace(Phone))
         {
             <p class="receipt-sub">@Phone</p>
         }
         <div class="receipt-body">@((MarkupString)Body)</div>
-        <p class="receipt-footer">Thank you for shopping with us!</p>
+        <p class="receipt-footer">THANK YOU FOR SHOPPING WITH US</p>
     </div>
     @if (_printError != null)
     {

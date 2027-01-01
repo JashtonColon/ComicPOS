@@ -15,9 +15,17 @@ namespace ComicPos.Web.Services;
 // (EscPos). Both are built from MetaRows/TotalRows so they can't disagree.
 public static class ReceiptHtml
 {
-    public static string ItemName(SaleLine l) => l.Cover is { } c
-        ? $"{TradeTitle.Plain(c.Issue.Series.Name)} #{c.Issue.IssueNumber:0.##} [{CoverLabel.Of(c)}]"
+    // Name and cover together, for the staff's lists of sales.
+    public static string ItemName(SaleLine l) => l.Cover is { } c ? $"{Title(l)} [{CoverLabel.Of(c)}]" : Title(l);
+
+    private static string Title(SaleLine l) => l.Cover is { } c
+        ? $"{TradeTitle.Plain(c.Issue.Series.Name)} #{c.Issue.IssueNumber:0.##}"
         : l.Figure?.Name ?? l.Description ?? "";
+
+    // On the receipt only a variant, incentive or reprint says so (2027-01-01): Cover A
+    // is the normal book, and "[Cover A (main)]" wrapped on some names and not on others.
+    private static string CoverNote(SaleLine l) =>
+        l.Cover is not { } c || (c.CoverLetter == "A" && !CoverLabel.IsReprint(c) && !CoverLabel.IsIncentive(c)) ? "" : CoverLabel.Of(c);
 
     // Who/when/what kind of receipt: pairs printed left and right on one line.
     public static List<(string Left, string Right)> MetaRows(Sale sale, string? customerName, string? servedBy, bool reprint)
@@ -96,18 +104,18 @@ public static class ReceiptHtml
             sb.Append($"<div class=\"receipt-meta-row\"><span>{Esc(left)}</span><span>{Esc(right)}</span></div>");
         sb.Append("</div>");
 
+        // Same as the paper (2027-01-01): a book's name across the full width, its
+        // numbers on the row below. Side by side, nearly every name wrapped.
         sb.Append("<table class=\"receipt-table\"><thead><tr>");
-        sb.Append("<th class=\"col-qty\">Qty</th><th class=\"col-item\">Item</th><th class=\"col-num\">Price</th><th class=\"col-num\">Disc%</th><th class=\"col-num\">Total</th>");
+        sb.Append("<th>Qty Item</th><th class=\"col-num\">Price</th><th class=\"col-num\">Dis(%)</th><th class=\"col-num\">Final</th>");
         sb.Append("</tr></thead><tbody>");
         foreach (var line in sale.Lines)
         {
-            sb.Append("<tr>");
-            sb.Append($"<td class=\"col-qty\">{line.Quantity}</td>");
-            sb.Append($"<td class=\"col-item\">{Esc(ItemName(line))}</td>");
+            sb.Append($"<tr class=\"receipt-item\"><td colspan=\"4\">{line.Quantity} - {Esc(Title(line))}</td></tr>");
+            sb.Append($"<tr><td class=\"receipt-cover\">{Esc(CoverNote(line))}</td>");
             sb.Append($"<td class=\"col-num\">{line.PriceEach:C}</td>");
-            sb.Append($"<td class=\"col-num\">{(line.DiscountPercent > 0 ? line.DiscountPercent.ToString("0.##") + "%" : "-")}</td>");
-            sb.Append($"<td class=\"col-num\">{SaleMath.LineTotal(line):C}</td>");
-            sb.Append("</tr>");
+            sb.Append($"<td class=\"col-num\">{line.DiscountPercent:0.00}%</td>");
+            sb.Append($"<td class=\"col-num\">{SaleMath.LineTotal(line):C}</td></tr>");
         }
         sb.Append("</tbody></table>");
 
@@ -150,9 +158,9 @@ public static class ReceiptHtml
         foreach (var line in sale.Lines)
         {
             sb.Append(bookGap);
-            sb.Append(Wrap($"{line.Quantity} - {ItemName(line)}"));
+            sb.Append(Wrap($"{line.Quantity} - {Title(line)}"));
             sb.Append(priceGap);
-            sb.Append(Columns("", line.PriceEach.ToString("C"), $"{line.DiscountPercent:0.00}%", SaleMath.LineTotal(line).ToString("C")));
+            sb.Append(Columns(CoverNote(line) is { Length: > 0 } cover ? "    " + cover : "", line.PriceEach.ToString("C"), $"{line.DiscountPercent:0.00}%", SaleMath.LineTotal(line).ToString("C")));
         }
         sb.Append("\n\n");
 
@@ -173,13 +181,18 @@ public static class ReceiptHtml
         return [.. resetAndCenter, .. ReceiptLogo.EscPos(store.LogoPath), .. Encoding.ASCII.GetBytes(Ascii(sb.ToString()))];
     }
 
-    // The item table's columns; they add up to Width.
-    private static string Columns(string item, string price, string discount, string final) =>
-        item.PadRight(Width - 27) + price.PadLeft(9) + discount.PadLeft(9) + final.PadLeft(9) + "\n";
+    // The item table's columns; they add up to Width. The price ends in the same place
+    // whatever is left of it; a left part that would touch it gets its own line.
+    private static string Columns(string item, string price, string discount, string final)
+    {
+        const int priceEnd = Width - 18;
+        var left = item.Length + 1 + price.Length > priceEnd ? item + "\n" + new string(' ', priceEnd - price.Length) : item.PadRight(priceEnd - price.Length);
+        return left + price + discount.PadLeft(9) + final.PadLeft(9) + "\n";
+    }
 
     // Street on one line, city on the next: split at the first comma, so a long
     // address doesn't break in the middle of the zip code.
-    private static IEnumerable<string> AddressLines(string? address) =>
+    public static IEnumerable<string> AddressLines(string? address) =>
         (address ?? "").Split(',', 2, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
     // Breaks long text at spaces; the next lines start under the item's name.
