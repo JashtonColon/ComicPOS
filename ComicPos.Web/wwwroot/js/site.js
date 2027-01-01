@@ -195,6 +195,38 @@ window.comicPosTheme = (function () {
     };
 })();
 
+// The bar on top of the app window (2027-01-01): same color as the page, no text.
+// Only in the app window (Edge calls it "standalone"); a normal browser tab
+// keeps its title, or you couldn't tell your tabs apart.
+(function () {
+    if (!window.matchMedia || !matchMedia('(display-mode: standalone)').matches) return;
+
+    // Looks empty. A really empty title makes the browser show the address instead,
+    // and the server finds our window by this text (WindowFrame.BlankTitle).
+    const BLANK = '\u2800\u2800\u2800';
+    function blankTitle() {
+        document.querySelectorAll('head > title').forEach(function (title) {
+            if (title.textContent === BLANK) return;
+            // Edit the text in place, never document.title = ...: that throws away
+            // the text node Blazor is holding on to for the next page's title.
+            title.childNodes.forEach(function (node, i) { node.nodeValue = i === 0 ? BLANK : ''; });
+        });
+    }
+    blankTitle();
+    new MutationObserver(blankTitle).observe(document.head, { childList: true, characterData: true, subtree: true });
+
+    function matchBar() {
+        const rgb = getComputedStyle(document.body).backgroundColor.match(/\d+/g); // "rgb(11, 15, 23)"
+        if (!rgb) return;
+        const hex = rgb.slice(0, 3).map(function (n) { return Number(n).toString(16).padStart(2, '0'); }).join('');
+        const meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.content = '#' + hex;
+        fetch('/api/window-color/' + hex, { method: 'POST' }).catch(function () { }); // only looks; never worth an error
+    }
+    matchBar();
+    new MutationObserver(matchBar).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+})();
+
 // Update restart (UpdateService): Blazor doesn't reload a tab whose server
 // restarted under it, so the tab that clicked "Restart & update" waits for
 // the old app to go down, then for the new one to answer, then reloads.

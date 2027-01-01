@@ -306,6 +306,15 @@ app.MapGet("/api/tab-icon", (IStoreSettingsService storeSettings, int? size) =>
         : Results.File($"img/tab-icon-{(size is 48 or 256 ? size : 32)}.png", "image/png");
 });
 
+// site.js sends the page's background color here (on load and on a theme change)
+// so the Windows title bar can match it. See WindowFrame for why the page can't.
+app.MapPost("/api/window-color/{hex}", (string hex) =>
+{
+    if (!WindowFrame.TryParseColor(hex, out var r, out var g, out var b)) return Results.BadRequest();
+    _ = WindowFrame.PaintAsync(r, g, b); // not awaited: it looks for the window for a few seconds
+    return Results.NoContent();
+});
+
 // .NET 10's Static Web Assets are served as endpoints from the
 // generated manifest (compression/fingerprinting included) - this is
 // what serves framework files like _framework/blazor.web.js, plus
