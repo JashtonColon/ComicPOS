@@ -1,4 +1,13 @@
 ## What's new
+- **Upcoming covers update first.** The scan now checks the pictures of books
+  not out yet (and the last two weeks' releases) as its very first step, Lunar
+  before PRH. In v1.0.25 that came last, after every older PRH book, so the
+  new covers took until the end of a long scan to show. Older books are still
+  checked once, at the end. Press **Sync Lunar & PRH** on the Repair Catalog
+  page to get them now.
+- If one distributor's pictures can't be checked, the other's still are.
+
+From v1.0.26:
 - **New: "Check for updates" button** in Settings → Updates, next to the
   version you're on. Comic POS still checks by itself every 6 hours; this
   looks right away and downloads a new version if there is one. It says so if

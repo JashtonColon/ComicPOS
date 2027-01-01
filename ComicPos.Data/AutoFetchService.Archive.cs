@@ -148,6 +148,10 @@ public partial class AutoFetchService
         var moved = Archive.RegisterLegacyFiles();
         if (moved > 0) trace.AppendLine($"Moved {moved} older source file(s) into the archive.");
 
+        // First, so the covers people are looking at change right away. Books this
+        // sync is about to add come with today's picture anyway.
+        RefreshCoverPictures(upcoming: true, result, trace, onProgress);
+
         // Lunar: the last few weeks (late changes) and every future week it
         // already lists - its in-store chain runs months ahead (Dec 2026 had
         // 1,483 products with hi-res covers on 2026-12-01). Settled weeks
@@ -190,16 +194,7 @@ public partial class AutoFetchService
         }
 
         // Before FileCoverImagesIntoSeries below, which files the new pictures.
-        try
-        {
-            trace.AppendLine("-- Newer cover pictures --");
-            var refreshed = RefreshCoverPictures(trace, onProgress);
-            if (refreshed > 0) result.Added.Add($"{refreshed} cover(s) updated to the distributor's newer picture");
-        }
-        catch (Exception ex)
-        {
-            result.Errors.Add($"Cover refresh stopped: {ex.Message}");
-        }
+        RefreshCoverPictures(upcoming: false, result, trace, onProgress);
 
         try
         {
