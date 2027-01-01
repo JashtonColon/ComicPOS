@@ -44,39 +44,129 @@ public partial class AutoFetchService
     // Books are solicited with early art - often no title or credits yet - and
     // the publisher swaps in the final cover later under the same barcode
     // (Sentry: Lost in the Void #1, 2026-12-05). Pixels can't say "has text";
-    // the publisher's picture changing can. Only PRH: Lunar never sends a
-    // second picture (one of 16,573 books in its 2026 files), and PRH has
-    // none for Lunar-only books. Upcoming books only - the window when final
-    // art arrives. The old file is kept; the cover points at the new one.
-    private int RefreshUpcomingPrhCovers(System.Text.StringBuilder trace, Action<string>? onProgress)
+    // the distributor's picture changing can.
+    //
+    // 2027-01-01 (Justice League Arctic Attack Special #1: the grid showed the
+    // art with no title, the zoom the finished cover): Lunar is asked too. It was
+    // left out because its weekly FILES almost never carry a second picture, but
+    // its image server does swap in the final cover under the same product code.
+    //
+    // Every sync checks all books not out yet (and the last two weeks' releases).
+    // The first sync with this also checks every older book once, to catch the
+    // ones that came out while still showing their early art; after that they're
+    // settled. StoreSettings.AllCoverPicturesChecked remembers that it's done.
+    // The old file is kept; the cover points at the new one.
+    private int RefreshCoverPictures(System.Text.StringBuilder trace, Action<string>? onProgress)
     {
-        var today = DateOnly.FromDateTime(DateTime.Today);
-        DateOnly from = today.AddDays(-14), to = today.AddDays(90);
+        var everyBook = !_storeSettings.Load().AllCoverPicturesChecked;
+        var (prhUpdated, prhDone) = RefreshCoversFrom(DistributorArchive.Prh, everyBook, trace, onProgress);
+        var (lunarUpdated, lunarDone) = RefreshCoversFrom(DistributorArchive.Lunar, everyBook, trace, onProgress);
+        if (everyBook && prhDone && lunarDone)
+        {
+            var settings = _storeSettings.Load();
+            settings.AllCoverPicturesChecked = true;
+            _storeSettings.Save(settings);
+        }
+        return prhUpdated + lunarUpdated;
+    }
+
+    // Done = nearly every picture was reached (not: the internet was down).
+    private (int Updated, bool Done) RefreshCoversFrom(string distributor, bool everyBook, System.Text.StringBuilder trace, Action<string>? onProgress)
+    {
+        var prh = distributor == DistributorArchive.Prh;
+        var from = DateOnly.FromDateTime(DateTime.Today).AddDays(-14);
         var covers = _db.Covers.Include(c => c.Issue).ThenInclude(i => i.Series)
-            .Where(c => c.Distributor == DistributorArchive.Prh && c.CoverImagePath != null && c.Issue.ReleaseDate >= from && c.Issue.ReleaseDate <= to)
+            .Where(c => c.Distributor == distributor && c.CoverImagePath != null && (everyBook || c.Issue.ReleaseDate >= from))
             .ToList()
-            .Select(c => (Cover: c, Barcode: c.Barcode.Split('#')[0]))
-            .Where(x => x.Barcode.Length is 13 or 17 && x.Barcode.All(char.IsDigit) && File.Exists(x.Cover.CoverImagePath))
+            .Select(c => (Cover: c, Code: PictureCode(c)))
+            // "barcode#B" shares its barcode, so PRH answers with Cover A's picture: fine
+            // for a new book's stand-in, but don't put it over an older variant's own art.
+            .Where(x => x.Code != null && (!prh || x.Cover.Issue.ReleaseDate >= from || !x.Cover.Barcode.Contains('#')))
+            .Where(x => File.Exists(x.Cover.CoverImagePath))
             .ToList();
-        if (covers.Count == 0) return 0;
-        onProgress?.Invoke($"PRH: checking {covers.Count} upcoming cover(s) for a final picture...");
-        FetchPrhPlaceholderHashIfUnknown();
-        static string Hash(byte[] b) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(b));
-        var downloads = new ReadAhead<byte[]?>(covers.Count, PrhWebsiteFetcher.CoverImagesInFlight, k => PrhWebsiteFetcher.DownloadCoverBytesAsync(covers[k].Barcode));
-        var updated = 0;
+        if (covers.Count == 0) return (0, true);
+        onProgress?.Invoke($"{distributor}: checking {covers.Count:N0} cover(s) for a newer picture...");
+        if (prh) FetchPrhPlaceholderHashIfUnknown();
+        var downloads = new ReadAhead<byte[]?>(covers.Count, PrhWebsiteFetcher.CoverImagesInFlight, k => prh
+            ? PrhWebsiteFetcher.DownloadCoverBytesAsync(covers[k].Code!)
+            : GetImageAsync($"https://media.lunardistribution.com/images/covers/{Uri.EscapeDataString(covers[k].Code!)}.jpg"));
+        int updated = 0, unreached = 0;
         for (var k = 0; k < covers.Count; k++)
         {
-            var (cover, barcode) = covers[k];
+            if (k > 0 && k % 500 == 0) onProgress?.Invoke($"{distributor}: checked {k:N0} of {covers.Count:N0} cover pictures, {updated:N0} newer...");
+            var (cover, code) = covers[k];
             byte[]? bytes;
-            try { bytes = downloads.Get(k); } catch { continue; } // network hiccup: checked again next sync
-            if (bytes == null) continue;
-            var hash = Hash(bytes);
-            if (PlaceholderImageRegistry.IsKnownPlaceholder(hash) || hash == Hash(File.ReadAllBytes(cover.CoverImagePath!))) continue;
-            cover.CoverImagePath = SaveCoverImageBytes(bytes, $"{cover.Issue.Series.Name}_{cover.Issue.IssueNumber}_{cover.CoverLetter}_prh-isbn");
+            try { bytes = downloads.Get(k); } catch { unreached++; continue; } // network hiccup: checked again next sync
+            if (bytes == null || PlaceholderImageRegistry.IsKnownPlaceholder(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)))) continue;
+            try
+            {
+                if (!IsNewerPicture(File.ReadAllBytes(cover.CoverImagePath!), bytes)) continue;
+                var big = prh ? $"https://images.penguinrandomhouse.com/cover/700jpg/{Uri.EscapeDataString(code!)}"
+                    : $"https://media.lunardistribution.com/images/covers/hires/{Uri.EscapeDataString(code!)}.jpg";
+                if (!ForgetOldHiRes(cover, big)) continue;
+                cover.CoverImagePath = SaveCoverImageBytes(bytes, $"{cover.Issue.Series.Name}_{cover.Issue.IssueNumber:0.##}_{cover.CoverLetter}_{(prh ? "prh" : "lunar")}-{code}");
+            }
+            catch (IOException) { continue; } // that one file is in use: next sync
             updated++;
-            trace.AppendLine($"  {cover.Issue.Series.Name} #{cover.Issue.IssueNumber:0.##} ({cover.CoverLetter}): PRH has a newer picture ({barcode})");
+            if (updated <= 300) trace.AppendLine($"  {cover.Issue.Series.Name} #{cover.Issue.IssueNumber:0.##} ({cover.CoverLetter}): {distributor} has a newer picture ({code})");
+            if (updated % 200 == 0) SaveOrStop(); // a long first run keeps what it has done
         }
-        if (updated > 0) TrySaveChanges();
-        return updated;
+        SaveOrStop();
+        trace.AppendLine($"{distributor}: {covers.Count} cover picture(s) checked{(everyBook ? " (every book)" : "")}, {updated} newer, {unreached} not reached.");
+        return (updated, unreached <= covers.Count / 20);
+
+        // A failed save detaches every cover, so carrying on would save nothing more.
+        void SaveOrStop()
+        {
+            var (saved, error) = TrySaveChanges();
+            if (!saved) throw new InvalidOperationException($"couldn't save the new pictures: {error}");
+        }
+    }
+
+    // What the distributor's image server knows a cover by; null = it can't be asked.
+    private static string? PictureCode(ComicPos.Core.Models.Cover c)
+    {
+        if (c.Distributor == DistributorArchive.Lunar) return string.IsNullOrWhiteSpace(c.SourceRowKey) ? null : c.SourceRowKey;
+        var barcode = c.Barcode.Split('#')[0];
+        return barcode.Length is 13 or 17 && barcode.All(char.IsDigit) ? barcode : null;
+    }
+
+    // Different bytes = the distributor changed it. But never swap a picture for one
+    // that's smaller both ways: that one was uploaded by hand in the store. (Both ways,
+    // because final art can be a different shape: PRH's are all 450 tall, Lunar's 180 wide.)
+    public static bool IsNewerPicture(byte[] onFile, byte[] fromDistributor)
+    {
+        if (onFile.AsSpan().SequenceEqual(fromDistributor)) return false;
+        static ComicPos.Core.ImageDimensionReader.Dimensions? Size(byte[] b) { using var ms = new MemoryStream(b); return ComicPos.Core.ImageDimensionReader.TryReadDimensions(ms); }
+        if (Size(fromDistributor) is not { Width: > 0 } theirs) return false;
+        return Size(onFile) is not { } ours || theirs.Width >= ours.Width || theirs.Height >= ours.Height;
+    }
+
+    // The zoom's big copy may be of the old picture too, so the next zoom must
+    // download it again. Kept when the distributor's big one is still the same size
+    // in bytes (only the headers are read) - a big one is ~5 MB. The old file is
+    // renamed, not deleted: TryFetchHiRes reuses a "..._hires.jpg" it finds on disk,
+    // which would bring it right back.
+    // False = the big copy is open in a zoom right now: leave both, next sync does them.
+    private bool ForgetOldHiRes(ComicPos.Core.Models.Cover cover, string bigUrl)
+    {
+        NoBiggerHiRes.TryRemove(cover.Id, out _);
+        if (cover.HiResImagePath == null) return true;
+        var old = Archive.FullPath(cover.HiResImagePath);
+        if (File.Exists(old))
+        {
+            try
+            {
+                using var resp = ImageHttp.GetAsync(bigUrl, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult();
+                if (!resp.IsSuccessStatusCode || resp.Content.Headers.ContentLength == new FileInfo(old).Length) return true;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException) { return false; } // next sync
+            try { File.Move(old, Path.ChangeExtension(old, $".{DateTime.Now:yyyyMMddHHmmss}.old.jpg")); }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+        }
+        cover.HiResImagePath = null;
+        cover.HiResWidth = null;
+        return true;
     }
 }

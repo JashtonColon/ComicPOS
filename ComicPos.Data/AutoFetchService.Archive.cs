@@ -192,9 +192,9 @@ public partial class AutoFetchService
         // Before FileCoverImagesIntoSeries below, which files the new pictures.
         try
         {
-            trace.AppendLine("-- PRH: final covers for upcoming books --");
-            var refreshed = RefreshUpcomingPrhCovers(trace, onProgress);
-            if (refreshed > 0) result.Added.Add($"{refreshed} upcoming cover(s) updated to PRH's newer picture");
+            trace.AppendLine("-- Newer cover pictures --");
+            var refreshed = RefreshCoverPictures(trace, onProgress);
+            if (refreshed > 0) result.Added.Add($"{refreshed} cover(s) updated to the distributor's newer picture");
         }
         catch (Exception ex)
         {
@@ -913,13 +913,15 @@ public partial class AutoFetchService
         c.HiResWidth = width;
     }
 
-    private static byte[]? GetImage(string url)
+    private static byte[]? GetImage(string url) => GetImageAsync(url).GetAwaiter().GetResult();
+
+    private static async Task<byte[]?> GetImageAsync(string url)
     {
-        using var resp = ImageHttp.GetAsync(url).GetAwaiter().GetResult();
+        using var resp = await ImageHttp.GetAsync(url).ConfigureAwait(false);
         if (!resp.IsSuccessStatusCode) return null;
         var type = resp.Content.Headers.ContentType?.MediaType ?? "";
         if (!type.StartsWith("image/", StringComparison.OrdinalIgnoreCase)) return null;
-        return resp.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult();
+        return await resp.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
     }
 
     // Where imports (and the old Comic Vine/GCD code) saved thumbnails before
