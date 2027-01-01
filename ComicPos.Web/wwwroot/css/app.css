@@ -1014,7 +1014,7 @@ html[data-theme-pref="system"] .theme-pick [data-theme-opt="system"] {
 .receipt-table { width: 100%; border-collapse: collapse; margin-bottom: 22px; }
 .receipt-table th { text-align: left; font-weight: 700; padding: 0; }
 .receipt-table td { padding: 0; vertical-align: top; }
-.receipt-table .receipt-item td { padding: 14px 0 3px 20px; text-indent: -20px; } /* a wrapped name lines up under itself */
+.receipt-table .receipt-item td { padding: 22px 0 9px 20px; text-indent: -20px; } /* a wrapped name lines up under itself */
 .receipt-table .receipt-cover { padding-left: 20px; }
 .receipt-table th.col-num, .receipt-table .col-num { width: 66px; text-align: right; white-space: nowrap; }
 
