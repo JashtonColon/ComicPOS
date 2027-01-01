@@ -1,4 +1,23 @@
 ## What's new
+- **Fixed: covers that never got updated.** Distributors often list a book
+  with early art (no title on it yet) and swap in the finished cover later.
+  Comic POS only looked for the newer picture at PRH; now it asks Lunar too
+  (Justice League Arctic Attack Special #1 showed the old art in the grid
+  and the finished cover in the zoom). Books not out yet are checked on
+  every scan. Older books are all checked once, so **the first scan after
+  this update takes longer than usual**.
+- **Fixed: "No cover" when the picture was there.** One failed load used to
+  leave the placeholder up until you reloaded the page. Every page now tries
+  again by itself, and the Dashboard refreshes when the weekly scan finishes.
+- **A roomier printed receipt:** your store logo prints on top, each item's
+  name gets its own line with Price, Dis(%) and Final in columns below, and
+  the address no longer breaks in the middle of the zip code. The date and
+  receipt number swapped places, on screen too. The logo is the one in
+  Settings; with none set, the receipt just starts with the store name.
+- The cover fixes apply at the next Sunday scan, or right away with
+  **Sync Lunar & PRH** on the Repair Catalog page.
+
+From v1.0.24:
 - **Fixed: cover letters, properly this time.** v1.0.23 guessed that a
   Marvel book's incentives come after its regular covers - that was wrong
   (X-Orcists #1's Cover B went from "E" to "C"). Now a cover whose own label
