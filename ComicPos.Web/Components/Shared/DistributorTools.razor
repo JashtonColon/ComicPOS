@@ -205,6 +205,18 @@
     <div class="status-banner is-busy" role="status"><span class="spinner"></span><span>@_status</span></div>
 }
 
+@if (!ComicPos.Web.Services.NewBooksScan.Running && ComicPos.Web.Services.NewBooksScan.Last is { } scan)
+{
+    <p class="help-text">Last scan, @scan.At.ToString("MMM d, h:mm tt"): @scan.Message</p>
+    @if (!string.IsNullOrWhiteSpace(scan.Trace))
+    {
+        <details style="margin:-4px 0 12px">
+            <summary class="help-text" style="cursor:pointer;display:inline">Show the scan's full log</summary>
+            <pre class="log-trace">@scan.Trace</pre>
+        </details>
+    }
+}
+
 @if (_resultMessage != null)
 {
     <div class="status-banner is-success" role="status"><Icon Name="check-circle" /><span>Done &mdash; @_resultMessage</span></div>
@@ -221,7 +233,11 @@
     [Parameter] public bool Open { get; set; }
     [Parameter] public EventCallback OnCatalogChanged { get; set; }
 
-    protected override void OnInitialized() => UpdateStatusLabel();
+    protected override void OnInitialized()
+    {
+        UpdateStatusLabel();
+        ComicPos.Web.Services.NewBooksScan.Changed += OnScanChanged;
+    }
 
     private Task RefreshGrid(bool reload = false) { UpdateStatusLabel(); return OnCatalogChanged.InvokeAsync(); }
 
@@ -250,8 +266,12 @@
     private bool _checking { get => _checkingValue; set { _checkingValue = value; Worker.SetBusy(this, value); } }
     private bool _checkingValue;
     // Buttons also stay off while 'Check everything' runs (FullCheckService).
-    private bool Busy => _checking || ComicPos.Web.Services.FullCheckService.Running;
-    public void Dispose() => Worker.SetBusy(this, false);
+    private bool Busy => _checking || ComicPos.Web.Services.FullCheckService.Running || ComicPos.Web.Services.NewBooksScan.Running;
+    public void Dispose()
+    {
+        ComicPos.Web.Services.NewBooksScan.Changed -= OnScanChanged;
+        Worker.SetBusy(this, false);
+    }
 
     // Defaults to NEXT month's code ("YYYY-MM") since that's normally
     // the catalog still open for ordering on any given day - a store
@@ -1167,41 +1187,27 @@
 
     // "Sync Lunar & PRH": AutoFetchService.CheckForNewIssues - Lunar's recent
     // and upcoming weeks plus every PRH catalog (archived past files reused).
-    private async Task RunCheckForNewIssues()
+    // Runs outside this page (NewBooksScan), so a locked register or another page
+    // doesn't touch it; its progress and result are the banner on every screen.
+    private void RunCheckForNewIssues()
     {
-        if (_checking) return;
-        _checking = true;
+        if (Busy) return;
         _resultMessage = null;
         _resultTrace = null;
-        _status = "Syncing Lunar & PRH...";
+        ComicPos.Web.Services.NewBooksScan.Start(ScopeFactory, Worker.Current?.Name ?? "Comic POS");
+    }
 
-        AutoFetchResult? result = null;
-        Exception? error = null;
-        try
+    private bool _scanWasRunning = ComicPos.Web.Services.NewBooksScan.Running;
+    private void OnScanChanged()
+    {
+        var running = ComicPos.Web.Services.NewBooksScan.Running;
+        if (running == _scanWasRunning) return;
+        _scanWasRunning = running;
+        _ = InvokeAsync(async () =>
         {
-            result = await Task.Run(() => AutoFetch.CheckForNewIssues());
-        }
-        catch (Exception ex)
-        {
-            error = ex;
-        }
-
-        _checking = false;
-
-        if (error != null)
-        {
-            _resultMessage = $"Check failed: {error.Message}";
-        }
-        else if (result != null)
-        {
-            var summary = $"Checked {result.SeriesChecked} series, linked {result.SeriesAutoLinked}, added {result.NewIssuesAdded} new issue(s), backfilled {result.CoversBackfilled} cover(s).";
-            if (result.Errors.Count > 0)
-                summary += " Some sources had errors: " + string.Join("; ", result.Errors.Take(10));
-            _resultMessage = summary;
-            _resultTrace = result.Trace;
-        }
-
-        await RefreshGrid(reload: true);
+            if (!running) await RefreshGrid(reload: true);
+            StateHasChanged(); // the buttons go off/on with it
+        });
     }
 
 }

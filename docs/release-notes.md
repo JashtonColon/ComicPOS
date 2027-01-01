@@ -6,6 +6,12 @@
   checked once, at the end. Press **Sync Lunar & PRH** on the Repair Catalog
   page to get them now.
 - If one distributor's pictures can't be checked, the other's still are.
+- **You can see when a scan is done.** A banner on every screen - the lock
+  screen too - shows what the scan is doing now, and when it's done says so
+  with what it changed, until you press **OK**.
+- **Fixed: a locked register no longer breaks a scan or repair.** Locking
+  used to throw the page away: a Repair was cancelled, and a scan's result
+  was lost. They now keep going, and the register still locks as before.
 
 From v1.0.26:
 - **New: "Check for updates" button** in Settings → Updates, next to the

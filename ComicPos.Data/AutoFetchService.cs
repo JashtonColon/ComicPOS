@@ -37,7 +37,7 @@ public partial class AutoFetchService : IAutoFetchService
     public static bool IsWeeklyCheckDue(DateTime? lastRun, DateTime now) =>
         lastRun == null || lastRun.Value < now.Date.AddDays(-(int)now.DayOfWeek);
 
-    public AutoFetchResult CheckForNewIssues()
+    public AutoFetchResult CheckForNewIssues(Action<string>? onProgress = null)
     {
         var result = new AutoFetchResult();
         var trace = new System.Text.StringBuilder();
@@ -46,7 +46,7 @@ public partial class AutoFetchService : IAutoFetchService
 
         try
         {
-            RunCheckForNewIssues(result, trace);
+            RunCheckForNewIssues(result, trace, onProgress);
             return result;
         }
         finally
@@ -81,12 +81,13 @@ public partial class AutoFetchService : IAutoFetchService
     // ComicList, Extended Forecast, Comicade FOC and Comic Vine discovery plus
     // a Comic Vine recheck of every series - the source of the coverless
     // "CL-"/"CLF-" stand-in issues. Now it's the archive-first distributor sync.
-    private void RunCheckForNewIssues(AutoFetchResult result, System.Text.StringBuilder trace)
+    private void RunCheckForNewIssues(AutoFetchResult result, System.Text.StringBuilder trace, Action<string>? onProgress)
     {
-        var sub = SyncDistributors();
+        var sub = SyncDistributors(onProgress);
         result.NewIssuesAdded += sub.NewIssuesAdded;
         result.CoverVariantsAdded += sub.CoverVariantsAdded;
         result.CoversBackfilled += sub.CoversBackfilled;
+        result.CoverPicturesUpdated += sub.CoverPicturesUpdated;
         result.Added.AddRange(sub.Added);
         result.Errors.AddRange(sub.Errors);
         trace.AppendLine(sub.Trace);

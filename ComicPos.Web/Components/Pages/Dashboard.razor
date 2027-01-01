@@ -174,17 +174,20 @@ else
 
     // The new-books scan can replace covers this open page still points at, so
     // pick the books again once it's done (2027-01-01).
+    private bool _scanWasRunning = ComicPos.Web.Services.NewBooksScan.Running;
     private void OnScanChanged()
     {
-        if (ComicPos.Web.Services.BackgroundJobsService.WeeklyScanRunning) return; // only the finish
+        if (ComicPos.Web.Services.NewBooksScan.Running) { _scanWasRunning = true; return; } // only the finish
+        if (!_scanWasRunning) return; // (pressing OK on the banner lands here too)
+        _scanWasRunning = false;
         _ = InvokeAsync(() => { Load(); StateHasChanged(); });
     }
 
-    public void Dispose() => ComicPos.Web.Services.BackgroundJobsService.WeeklyScanChanged -= OnScanChanged;
+    public void Dispose() => ComicPos.Web.Services.NewBooksScan.Changed -= OnScanChanged;
 
     protected override void OnInitialized()
     {
-        ComicPos.Web.Services.BackgroundJobsService.WeeklyScanChanged += OnScanChanged;
+        ComicPos.Web.Services.NewBooksScan.Changed += OnScanChanged;
         Load();
         _askCatalog = ComicPos.Data.CatalogDriveService.Running || ComicPos.Data.CatalogDriveService.ChoicePending(Db, StoreSettings.Load());
         if (_askCatalog) FindDrives();

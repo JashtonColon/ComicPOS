@@ -48,7 +48,12 @@ public class CurrentWorkerContext : IDisposable
     // busy: leaving Repair cancels its run, so going idle must not navigate
     // away from it mid-job.
     private readonly HashSet<object> _busy = new();
-    public void SetBusy(object owner, bool busy) { lock (_busy) { if (busy) _busy.Add(owner); else _busy.Remove(owner); } }
+    public void SetBusy(object owner, bool busy) 
+    {
+        bool changed;
+        lock (_busy) changed = busy ? _busy.Add(owner) : _busy.Remove(owner);
+        if (changed) Changed?.Invoke(); // a locked screen says when the job is done
+    }
     public bool JobRunning { get { lock (_busy) return _busy.Count > 0; } }
 
     // Set by ConnectionTracker. A tab whose browser is gone can't be sent

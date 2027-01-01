@@ -160,7 +160,8 @@ public class BackgroundJobsService : BackgroundService
 
     private async Task<SundayStep> InstallUpdateBeforeScanAsync(IAutoFetchService autoFetch, IAuditLog audit)
     {
-        if (FullCheckService.Running || !autoFetch.IsWeeklyCheckDue()) return SundayStep.Scan; // RunWeeklyCheckIfDue checks again
+        // A scan already running (the button) mustn't be cut off by the restart; RunWeeklyCheckIfDue checks again.
+        if (FullCheckService.Running || NewBooksScan.Running || !autoFetch.IsWeeklyCheckDue()) return SundayStep.Scan;
         if (!await _updates.CheckNowAsync(CancellationToken.None)) return SundayStep.Scan; // no update (or offline): scan now
         if (CurrentSaleContext.AnyCartInProgress)
         {
@@ -178,35 +179,10 @@ public class BackgroundJobsService : BackgroundService
         return SundayStep.Restarting;
     }
 
-    // Shown as a banner on every page while the Sunday scan runs (MainLayout),
-    // so the store can see it working, not only find out afterwards.
-    public static bool WeeklyScanRunning { get; private set; }
-    public static event Action? WeeklyScanChanged;
-
-    private void RunWeeklyCheckIfDue(IAutoFetchService autoFetch, IAuditLog audit)
+    private static void RunWeeklyCheckIfDue(IAutoFetchService autoFetch, IAuditLog audit)
     {
-        // Never beside 'Check everything' - it syncs as its own first step.
-        if (FullCheckService.Running || !autoFetch.IsWeeklyCheckDue()) return;
-        WeeklyScanRunning = true;
-        WeeklyScanChanged?.Invoke();
-        audit.Write("Comic POS", "Sunday new-books scan", "Started: checking Lunar & PRH for new books.");
-        try
-        {
-            var r = autoFetch.CheckForNewIssues();
-            audit.Write("Comic POS", "Sunday new-books scan",
-                $"Finished: {r.NewIssuesAdded} new issue(s), {r.CoversBackfilled} cover(s)" +
-                (r.Errors.Count > 0 ? $"; {r.Errors.Count} problem(s) - see checknow-debug.txt" : "."));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Weekly New Books check failed");
-            audit.Write("Comic POS", "Sunday new-books scan", "Failed: " + ex.Message);
-        }
-        finally
-        {
-            WeeklyScanRunning = false;
-            WeeklyScanChanged?.Invoke();
-        }
+        // Never beside 'Check everything' - it syncs as its own first step (NewBooksScan checks).
+        if (autoFetch.IsWeeklyCheckDue()) NewBooksScan.RunNow(autoFetch, audit);
     }
 
     // Opt-out (Settings > Backups > "Automatically back up daily"). Runs at most

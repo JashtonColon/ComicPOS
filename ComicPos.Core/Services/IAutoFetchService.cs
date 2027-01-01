@@ -41,6 +41,9 @@ public class AutoFetchResult
     // instead of one undifferentiated number.
     public int CoverVariantsAdded;
 
+    // Covers whose picture the distributor has since replaced (RefreshCoverPictures).
+    public int CoverPicturesUpdated;
+
     public List<string> Added { get; } = new();
     public List<string> Errors { get; } = new();
 
@@ -93,7 +96,7 @@ public interface IAutoFetchService
     // Auto-links any not-yet-linked series (skipping ones with no confident
     // name match rather than guessing), then pulls new issues for every
     // linked series. Updates the last-checked timestamp when done.
-    AutoFetchResult CheckForNewIssues();
+    AutoFetchResult CheckForNewIssues(Action<string>? onProgress = null);
 
     // Every issue already in the database (Comic Vine finds, CSV imports,
     // or hand-entered items alike) for the New Books tab - not a fresh API

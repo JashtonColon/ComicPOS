@@ -69,32 +69,48 @@
                 <button class="btn-primary btn-sm" @onclick="InstallUpdate">Restart &amp; update</button>
             </div>
         }
-        @if (ComicPos.Web.Services.BackgroundJobsService.WeeklyScanRunning)
+        @* Above the lock screen on purpose: a locked register still shows it. *@
+        @if (NewBooksScan.Running)
         {
             <div class="status-banner is-busy" role="status"><span class="spinner"></span>
-                <span><b>Sunday new-books scan running</b> - checking Lunar &amp; PRH. The store works normally meanwhile; this goes away when it's done.</span>
+                <span><b>Lunar &amp; PRH scan running</b> since @NewBooksScan.StartedAt?.ToString("h:mm tt"). It keeps going if the register locks or you change pages; this says so when it's done. <span class="help-text">@NewBooksScan.Status</span></span>
             </div>
         }
+        else if (!NewBooksScan.LastSeen && NewBooksScan.Last is { } scan)
+        {
+            <div class="status-banner @(scan.Ok ? "is-success" : "is-warn")" role="status"><Icon Name="@(scan.Ok ? "check-circle" : "alert")" />
+                <span><b>@scan.At.ToString("h:mm tt")</b> - @scan.Message</span>
+                <button class="btn-ghost btn-sm" @onclick="NewBooksScan.MarkSeen">OK</button>
+            </div>
+        }
+        @{ UpdateKept(); }
         @if (_needsSetup)
         {
             <FirstRunSetup OnDone="@(() => _needsSetup = false)" />
         }
         else if (ShowGate)
         {
+            @if (_kept)
+            {
+                <div class="status-banner is-busy" role="status">
+                    <span>@(CurrentWorker.JobRunning ? "The job on this page is still running." : "The job on this page is done.") Log in to see it.</span>
+                </div>
+            }
             <WorkerGateOverlay />
         }
-        else if (ManagerRoutes.Contains(CurrentRelativePath()) && CurrentWorker.Current?.IsManager != true)
+        else if (ManagerOnly)
         {
             <div class="empty-state" role="alert" style="margin-top:40px">
                 <p><b>Managers only.</b> @CurrentWorker.Current?.Name isn't a manager, so this page is closed.</p>
                 <button class="btn-primary" @onclick="@(() => _showWorkerLogin = true)">Switch worker</button>
             </div>
         }
-        else
+        @if (!_needsSetup && (!Blocked || _kept))
         {
             @* Re-keyed by a click on the page you're already on: Blazor throws the
-               page away and builds it fresh, with no reload (see GoTo). *@
-            <div @key="_pageKey" style="display:contents">@Body</div>
+               page away and builds it fresh, with no reload (see GoTo).
+               Hidden, not removed, while _kept - see UpdateKept. *@
+            <div @key="_pageKey" style="display:@(Blocked ? "none" : "contents")">@Body</div>
         }
     </main>
 </div>
@@ -167,6 +183,21 @@
 
     private bool ShowGate => GatedRoutes.Contains(CurrentRelativePath())
         && (CurrentWorker.Current == null || CurrentWorker.IsLocked);
+    private bool ManagerOnly => ManagerRoutes.Contains(CurrentRelativePath()) && CurrentWorker.Current?.IsManager != true;
+    private bool Blocked => ShowGate || ManagerOnly;
+
+    // Locking normally removes the page. With a job running on it (Repair, GCD
+    // import, a distributor fetch) that cancelled the job or lost its result
+    // (2027-01-01), so then the page is only hidden behind the lock, until someone
+    // logs in or leaves it. Only a page that was already open unlocked is kept.
+    private string? _openUri;
+    private bool _kept;
+    private void UpdateKept()
+    {
+        if (!Blocked) { _openUri = Nav.Uri; _kept = false; }
+        else if (_openUri != Nav.Uri) { _openUri = null; _kept = false; }
+        else if (CurrentWorker.JobRunning) _kept = true;
+    }
 
     private string CurrentRelativePath()
     {
@@ -191,7 +222,7 @@
         CurrentWorker.Changed += OnWorkerChanged;
         CurrentWorker.WentIdle += OnWentIdle;
         Updates.Changed += OnWorkerChanged;
-        ComicPos.Web.Services.BackgroundJobsService.WeeklyScanChanged += OnWorkerChanged;
+        NewBooksScan.Changed += OnWorkerChanged;
 
         // NavLink normally re-renders itself on every navigation to keep
         // its "active" class current - since plain <a> tags are used here
@@ -228,7 +259,8 @@
     private void OnWentIdle() => InvokeAsync(() =>
     {
         // Check everything runs in the background for hours; its page should stay put while it does.
-        if (CurrentWorker.JobRunning || FullCheckService.Running || CurrentRelativePath() == "") return;
+        // _kept: its job finished behind the lock; the result waits there for whoever logs in.
+        if (CurrentWorker.JobRunning || _kept || FullCheckService.Running || CurrentRelativePath() == "") return;
         _navOpen = false;
         _showWorkerLogin = false;
         Nav.NavigateTo("");
@@ -245,7 +277,7 @@
         CurrentWorker.Changed -= OnWorkerChanged;
         CurrentWorker.WentIdle -= OnWentIdle;
         Updates.Changed -= OnWorkerChanged;
-        ComicPos.Web.Services.BackgroundJobsService.WeeklyScanChanged -= OnWorkerChanged;
+        NewBooksScan.Changed -= OnWorkerChanged;
         Nav.LocationChanged -= OnLocationChanged;
         _activitySelfRef?.Dispose();
     }
@@ -292,7 +324,7 @@
     private bool _updateBlocked;
     private async Task InstallUpdate()
     {
-        _updateBlocked = CurrentWorker.JobRunning || ComicPos.Data.CatalogDriveService.Running; // a flash-drive copy too
+        _updateBlocked = CurrentWorker.JobRunning || NewBooksScan.Running || ComicPos.Data.CatalogDriveService.Running; // a flash-drive copy too
         if (_updateBlocked) return;
         try { await JS.InvokeVoidAsync("comicPosUpdate.reloadWhenBack"); } catch { /* the reconnect overlay still offers a reload */ }
         Updates.ApplyAndRestart();

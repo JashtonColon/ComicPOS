@@ -71,6 +71,7 @@ public partial class AutoFetchService
             {
                 var (updated, done) = RefreshCoversFrom(distributor, upcoming, trace, onProgress);
                 allDone &= done;
+                result.CoverPicturesUpdated += updated;
                 if (updated > 0) result.Added.Add($"{updated} {(upcoming ? "upcoming" : "older")} cover(s) updated to {distributor}'s newer picture");
             }
             catch (Exception ex)
