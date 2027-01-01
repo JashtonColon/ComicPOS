@@ -21,6 +21,18 @@
 {
     <div class="status-banner is-success" role="status">@_saleNote</div>
 }
+@* About the sale just finished; gone once the next one has an item. *@
+@if (_sale.Lines.Count == 0)
+{
+    @if (_doneNote != null)
+    {
+        <div class="status-banner is-success" role="status">@_doneNote</div>
+    }
+    @if (_doneWarning != null)
+    {
+        <p class="error-text" role="alert">@_doneWarning</p>
+    }
+}
 
 <div class="checkout-layout">
     <div class="checkout-main">
@@ -395,6 +407,8 @@
     private string? _storeCreditError;
 
     private bool _showReceipt;
+    // For a sale whose receipt isn't shown on screen: the change to hand back has to be somewhere.
+    private string? _doneNote, _doneWarning;
     private string _receiptBody = "";
     private byte[]? _receiptPrint;
     private string _receiptStoreName = "";
@@ -1043,6 +1057,8 @@
             return;
         }
         AuditHandEdits(completingSale, store);
+        // Kept out of _completeError: StartNewSale below clears that, so these never showed.
+        var warnings = new List<string>();
         var receiptBody = ComicPos.Web.Services.ReceiptHtml.Build(completingSale, customerNameForReceipt, servedByForReceipt, tendered, change);
         var receiptPrint = ComicPos.Web.Services.ReceiptHtml.EscPos(completingSale, customerNameForReceipt, servedByForReceipt, store, tendered, change);
 
@@ -1053,13 +1069,14 @@
                 var reward = CheckoutService.AwardLoyalty(completingSale, store.LoyaltyEveryDollars, store.LoyaltyRewardDollars, loyaltyFrom);
                 if (reward > 0) receiptBody += $"<p style=\"text-align:center;font-weight:700\">Loyalty reward: {reward:C} added to your store credit!</p>";
             }
-            catch (Exception ex) { _completeError = $"Sale saved, but the loyalty reward failed: {ex.Message}"; }
+            catch (Exception ex) { warnings.Add($"Sale saved, but the loyalty reward failed: {ex.Message}"); }
         }
         if (store.OpenDrawerOnCash && !string.IsNullOrWhiteSpace(store.ReceiptPrinterName) && completingSale.CashAmount != 0)
         {
             try { ComicPos.Web.Services.CashDrawer.Open(store.ReceiptPrinterName); }
-            catch (Exception ex) { _completeError = $"Sale saved, but the cash drawer didn't open: {ex.Message}"; }
+            catch (Exception ex) { warnings.Add($"Sale saved, but the cash drawer didn't open: {ex.Message}"); }
         }
+        if (ComicPos.Web.Services.CashDrawer.AutoPrint(store, receiptPrint) is string printError) warnings.Add(printError);
 
         StartNewSale();
 
@@ -1069,7 +1086,9 @@
         _receiptAddress = store.Address;
         _receiptPhone = store.Phone;
         _receiptHasLogo = !string.IsNullOrWhiteSpace(store.LogoPath) && File.Exists(store.LogoPath);
-        _showReceipt = true;
+        _showReceipt = store.ShowReceiptAfterSale;
+        _doneNote = _showReceipt ? null : $"Sale complete: receipt #{completingSale.Id}.{(change > 0 ? $" Change: {change:C}" : completingSale.CashAmount < 0 ? $" Cash back: {-completingSale.CashAmount:C}" : "")}";
+        _doneWarning = warnings.Count > 0 ? string.Join(" ", warnings) : null;
     }
 
     private void CloseReceipt() => _showReceipt = false;

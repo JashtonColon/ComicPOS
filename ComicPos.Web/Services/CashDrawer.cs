@@ -13,6 +13,17 @@ public static class CashDrawer
 
     public static void Open(string printerName) => Send(printerName, Pulse, "Open cash drawer");
 
+    // The "print by itself" setting: null when it printed or is off, else what went wrong.
+    // Never throws: the sale is already saved, so a printer problem is only worth a message.
+    public static string? AutoPrint(ComicPos.Core.Models.StoreSettings store, byte[] receipt)
+    {
+        if (!store.AutoPrintReceipt) return null;
+        if (string.IsNullOrWhiteSpace(store.ReceiptPrinterName))
+            return "The receipt didn't print: no receipt printer is set in Settings.";
+        try { Send(store.ReceiptPrinterName, receipt, "Receipt"); return null; }
+        catch (Exception ex) { return $"The receipt didn't print: {ex.Message}"; }
+    }
+
     // Any raw bytes to the printer: the drawer pulse above, or a whole receipt (2026-12-20).
     public static void Send(string printerName, byte[] bytes, string jobName)
     {

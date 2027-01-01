@@ -67,6 +67,10 @@ public class StoreSettings
     // Windows name of the receipt printer the cash drawer is plugged into.
     public string? ReceiptPrinterName { get; set; }
     public bool OpenDrawerOnCash { get; set; }
+    // When a sale or a return finishes (2027-01-01): show the receipt on screen,
+    // and/or send it straight to the receipt printer. A reprint always shows it.
+    public bool ShowReceiptAfterSale { get; set; } = true;
+    public bool AutoPrintReceipt { get; set; }
     // Loyalty: every LoyaltyEveryDollars a customer spends earns
     // LoyaltyRewardDollars of store credit. 0 = off.
     public decimal LoyaltyEveryDollars { get; set; }

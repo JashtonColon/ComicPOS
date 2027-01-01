@@ -353,8 +353,9 @@ else
             var customer = _returnSale.Customer?.Name;
             CloseReturn();
             Load();
-            _receiptBody = ComicPos.Web.Services.ReceiptHtml.Build(refund, customer, null);
             _receiptPrint = ComicPos.Web.Services.ReceiptHtml.EscPos(refund, customer, null, _store);
+            _receiptBody = _store.ShowReceiptAfterSale ? ComicPos.Web.Services.ReceiptHtml.Build(refund, customer, null) : null;
+            _error = ComicPos.Web.Services.CashDrawer.AutoPrint(_store, _receiptPrint);
         }
         catch (InvalidOperationException ex)
         {

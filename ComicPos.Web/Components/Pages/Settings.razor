@@ -159,7 +159,7 @@
     </div>
     <div class="form-row-split">
         <div class="form-row">
-            <label>Receipt printer (for the cash drawer):</label>
+            <label>Receipt printer (also opens the cash drawer):</label>
             <input type="text" placeholder="The printer's name in Windows, e.g. EPSON TM-T20III Receipt" value="@_printerName" @oninput="e => _printerName = e.Value?.ToString() ?? string.Empty" />
         </div>
         <div class="form-row">
@@ -170,6 +170,11 @@
             </div>
         </div>
     </div>
+    <div class="form-row">
+        <label><input type="checkbox" @bind="_showReceiptAfterSale" /> Show the receipt on screen after a sale or return</label>
+        <label><input type="checkbox" @bind="_autoPrintReceipt" /> Print the receipt by itself after a sale or return (needs the receipt printer above)</label>
+    </div>
+    <p class="help-text">With both off, a sale goes straight back to Checkout. Any receipt can be reprinted from Sales History → Receipts.</p>
     <div class="form-row-split">
         <div class="form-row">
             <label>Loyalty: every $ spent</label>
@@ -453,7 +458,7 @@
     private string _address = "";
     private string _phone = "";
     private string _squareToken = "", _squareDevice = "", _printerName = "", _loyaltyEvery = "0", _loyaltyReward = "0";
-    private bool _squareSandbox = true, _openDrawer;
+    private bool _squareSandbox = true, _openDrawer, _showReceiptAfterSale = true, _autoPrintReceipt;
 
     private void TestDrawer()
     {
@@ -563,6 +568,8 @@
         _squareSandbox = store.SquareSandbox;
         _printerName = store.ReceiptPrinterName ?? "";
         _openDrawer = store.OpenDrawerOnCash;
+        _showReceiptAfterSale = store.ShowReceiptAfterSale;
+        _autoPrintReceipt = store.AutoPrintReceipt;
         _loyaltyEvery = store.LoyaltyEveryDollars.ToString("0.##");
         _loyaltyReward = store.LoyaltyRewardDollars.ToString("0.##");
         _taxRate = store.TaxRatePercent.ToString();
@@ -710,6 +717,8 @@
         currentStore.SquareSandbox = _squareSandbox;
         currentStore.ReceiptPrinterName = string.IsNullOrWhiteSpace(_printerName) ? null : _printerName.Trim();
         currentStore.OpenDrawerOnCash = _openDrawer;
+        currentStore.ShowReceiptAfterSale = _showReceiptAfterSale;
+        currentStore.AutoPrintReceipt = _autoPrintReceipt;
         // Turning loyalty on starts the count today, so past spending isn't paid out.
         currentStore.LoyaltyStartedAt = loyaltyEvery <= 0 ? null : currentStore.LoyaltyEveryDollars > 0 ? currentStore.LoyaltyStartedAt ?? DateTime.Now : DateTime.Now;
         currentStore.LoyaltyEveryDollars = loyaltyEvery;
