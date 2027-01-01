@@ -705,7 +705,9 @@
         if (!_sale.CustomerId.HasValue) return;
 
         // Comics only: a second copy of a figure is an ordinary sale.
-        var scannedLine = _sale.Lines.FirstOrDefault(l => l.Cover?.Barcode == barcode);
+        // Cleaned too: a book is filed without the price digits its scan can carry.
+        var code = ComicPos.Core.ScanCode.Clean(barcode);
+        var scannedLine = _sale.Lines.FirstOrDefault(l => l.Cover != null && (l.Cover.Barcode == barcode || l.Cover.Barcode == code));
         if (scannedLine == null) return;
 
         var priorPurchase = SalesHistory.GetHistoryForCustomer(_sale.CustomerId.Value)
