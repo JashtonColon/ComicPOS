@@ -6,6 +6,7 @@
 @inject IStoreSettingsService StoreSettings
 @inject ComicPos.Data.ComicDbContext Db
 @rendermode InteractiveServer
+@implements IDisposable
 
 <PageTitle>Dashboard - Comic POS</PageTitle>
 
@@ -171,8 +172,19 @@ else
     private List<string> _drives = new();
     private string? _loadError;
 
+    // The new-books scan can replace covers this open page still points at, so
+    // pick the books again once it's done (2027-01-01).
+    private void OnScanChanged()
+    {
+        if (ComicPos.Web.Services.BackgroundJobsService.WeeklyScanRunning) return; // only the finish
+        _ = InvokeAsync(() => { Load(); StateHasChanged(); });
+    }
+
+    public void Dispose() => ComicPos.Web.Services.BackgroundJobsService.WeeklyScanChanged -= OnScanChanged;
+
     protected override void OnInitialized()
     {
+        ComicPos.Web.Services.BackgroundJobsService.WeeklyScanChanged += OnScanChanged;
         Load();
         _askCatalog = ComicPos.Data.CatalogDriveService.Running || ComicPos.Data.CatalogDriveService.ChoicePending(Db, StoreSettings.Load());
         if (_askCatalog) FindDrives();

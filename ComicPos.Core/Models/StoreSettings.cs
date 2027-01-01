@@ -146,6 +146,9 @@ public class StoreSettings
     // Set once the move ran again to fix a publisher folder named like a series (2026-12-05).
     public bool CoverFolderNamesFixed { get; set; }
 
+    // Set once a sync compared every book's picture with the distributor's (RefreshCoverPictures, 2027-01-01).
+    public bool AllCoverPicturesChecked { get; set; }
+
     // Set once the first-start catalog fill (BackgroundJobsService) finished,
     // or was skipped because the store already had its catalog.
     public bool FirstCatalogFillDone { get; set; }
