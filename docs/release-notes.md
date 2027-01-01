@@ -6,6 +6,9 @@
 - **Fixed: automatic update checks could stop.** If GitHub took too long to
   answer, Comic POS didn't check again until it was restarted. Now it just
   tries again at the next check.
+- **Printed receipts are easier to read:** there's now a clear gap between
+  one book and the next, and a little space between a book's name and its
+  prices. Receipts come out slightly longer.
 
 From v1.0.25:
 - **Fixed: covers that never got updated.** Distributors often list a book
