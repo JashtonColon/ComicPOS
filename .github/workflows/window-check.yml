@@ -61,7 +61,19 @@ jobs:
           $app.Refresh(); $app.CloseMainWindow() | Out-Null; Start-Sleep 3
           Write-Output "::notice title=${{ matrix.os }} closed::still running $(-not $app.HasExited), answers $((Invoke-WebRequest http://localhost:5099/ -UseBasicParsing).StatusCode)"
           Start-Process $exe -Wait; Start-Sleep 8; Shot "4-reopened"
-          Get-Content test-data\comicpos-log.txt -Tail 40
+          Get-Process | Where-Object MainWindowHandle -ne 0 | ForEach-Object { "$($_.ProcessName): '$($_.MainWindowTitle)'" } | Out-String | ForEach-Object { Write-Output "::notice title=${{ matrix.os }} windows::$($_ -replace "`r?`n", ' | ')" }
+          Write-Output "::notice title=${{ matrix.os }} log::$((Get-Content test-data\comicpos-log.txt | Where-Object { $_ -match 'window|WebView|browser|xception' }) -join ' | ')"
+      - name: Small copies
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          foreach ($n in "1-open", "4-reopened") {
+            $b = [System.Drawing.Image]::FromFile("$PWD/shots/$n.png")
+            $t = New-Object System.Drawing.Bitmap $b, 720, ([int](720 * $b.Height / $b.Width))
+            $m = New-Object System.IO.MemoryStream
+            $t.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+            Write-Output "::notice title=img ${{ matrix.os }} $n::$([Convert]::ToBase64String($m.ToArray()))"
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
