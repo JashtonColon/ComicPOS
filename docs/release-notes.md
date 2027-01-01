@@ -1,4 +1,13 @@
 ## What's new
+- **New: "Check for updates" button** in Settings → Updates, next to the
+  version you're on. Comic POS still checks by itself every 6 hours; this
+  looks right away and downloads a new version if there is one. It says so if
+  it couldn't check (no internet), and checking never restarts the app.
+- **Fixed: automatic update checks could stop.** If GitHub took too long to
+  answer, Comic POS didn't check again until it was restarted. Now it just
+  tries again at the next check.
+
+From v1.0.25:
 - **Fixed: covers that never got updated.** Distributors often list a book
   with early art (no title on it yet) and swap in the finished cover later.
   Comic POS only looked for the newer picture at PRH; now it asks Lunar too
