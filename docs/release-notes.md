@@ -12,6 +12,8 @@
 - **Fixed: a locked register no longer breaks a scan or repair.** Locking
   used to throw the page away: a Repair was cancelled, and a scan's result
   was lost. They now keep going, and the register still locks as before.
+- **The title bar blends in.** The bar at the top of the Comic POS window now
+  matches the page's color, light or dark, and no longer shows any text.
 
 From v1.0.26:
 - **New: "Check for updates" button** in Settings → Updates, next to the
