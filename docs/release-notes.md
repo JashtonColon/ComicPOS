@@ -1,8 +1,11 @@
 ## What's new
+- **No more logo in the corner.** The bar at the top of the window is now
+  completely plain. The store's logo still shows on the taskbar.
+
+From v1.0.28:
 - **The title bar blends in, for real this time.** Comic POS now opens in its
   own window instead of an Edge one, so the bar on top matches the page, light
-  or dark, with no text or logo on it. On Windows 10 it is plain black or
-  white, the closest Windows allows.
+  or dark. On Windows 10 it is plain black or white, the closest Windows allows.
 - **After this update, close the old Comic POS window once** and open it again
   from the shortcut; the one that was open is still the Edge window. Your
   Dark/Light choice and the printer picked in the print window start fresh.
