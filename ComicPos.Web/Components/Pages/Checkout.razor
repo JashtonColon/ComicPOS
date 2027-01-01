@@ -678,7 +678,8 @@
         var success = CheckoutService.ScanItem(_sale, barcode);
         if (!success)
         {
-            _scanError = $"Item with barcode {barcode} not found.";
+            // The length gives away characters that don't show on screen.
+            _scanError = $"Item with barcode {barcode} not found ({barcode.Length} characters).";
         }
         else
         {
