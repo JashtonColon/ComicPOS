@@ -30,10 +30,15 @@ public static class ReceiptLogo
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.DrawImage(logo, new Rectangle(0, 0, w, h));
             }
-            return Raster(w, h, (x, y) => page.GetPixel(x, y).GetBrightness() < 0.5f);
+            return Raster(w, h, (x, y) => IsDark(page.GetPixel(x, y)));
         }
         catch (Exception) { return []; }
     }
+
+    // How dark the eye sees a color: green looks bright, red and blue dark. Not
+    // GetBrightness(), which scores a bright red just over half, so the red
+    // logo's box could print white and its white letters vanish.
+    public static bool IsDark(Color c) => 0.299 * c.R + 0.587 * c.G + 0.114 * c.B < 128;
 
     // GS v 0, then the width in bytes and the height in dots (low byte first), then the dots.
     public static byte[] Raster(int width, int height, Func<int, int, bool> isBlack)
