@@ -48,6 +48,9 @@ public class UpdateService : BackgroundService
     // Set once a newer release is downloaded, checked and unpacked.
     public string? ReadyVersion { get; private set; }
     public string? Status { get; private set; }
+    // Why the last check failed; null when it worked. Lets Settings' "Check for
+    // updates" tell "couldn't check" from "you're up to date" (2027-01-01).
+    public string? LastError { get; private set; }
     public event Action? Changed;
 
     private string? _readyFolder;
@@ -57,17 +60,21 @@ public class UpdateService : BackgroundService
 
     // Looks for a newer release now and downloads it (2026-12-20: the Sunday
     // run updates before it scans). True when one is ready to install.
-    // Failures (offline, GitHub down) are logged and read as "no update".
+    // Failures (offline, GitHub down) are logged, kept in LastError, and read as "no update".
     public async Task<bool> CheckNowAsync(CancellationToken ct)
     {
         if (!_enabled) return false;
         await _checking.WaitAsync(ct);
         try
         {
+            LastError = null;
             if (ReadyVersion == null) await CheckAndDownload(ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        // Asks our own token, not the exception type: HttpClient reports a timeout as
+        // a cancellation too, which used to escape and end the 6-hourly checks.
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
+            LastError = ex.Message;
             _logger.LogWarning("Update check failed: {Message}", ex.Message);
             SetStatus(null);
         }
@@ -98,7 +105,8 @@ public class UpdateService : BackgroundService
 
         var asset = doc.RootElement.GetProperty("assets").EnumerateArray()
             .FirstOrDefault(a => (a.GetProperty("name").GetString() ?? "").EndsWith("-win-x64.zip", StringComparison.OrdinalIgnoreCase));
-        if (asset.ValueKind != JsonValueKind.Object) return;
+        if (asset.ValueKind != JsonValueKind.Object)
+            throw new InvalidOperationException($"{tag} is out, but its Windows download isn't there yet");
         var url = asset.GetProperty("browser_download_url").GetString()!;
         if (!url.StartsWith($"https://github.com/{Repo}/releases/download/", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException($"unexpected download address {url}");

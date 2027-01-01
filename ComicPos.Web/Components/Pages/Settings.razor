@@ -8,6 +8,7 @@
 @inject ComicPos.Web.Services.CurrentWorkerContext CurrentWorker
 @inject IHostApplicationLifetime Lifetime
 @inject IServiceScopeFactory ScopeFactory
+@inject ComicPos.Web.Services.UpdateService Updates
 @rendermode InteractiveServer
 
 <PageTitle>Settings - Comic POS</PageTitle>
@@ -393,6 +394,22 @@
     <button class="btn-primary btn-sm" disabled="@(ComicPos.Data.CatalogDriveService.Running || string.IsNullOrWhiteSpace(_copyTarget))" @onclick="CopyToDrive">Make the catalog drive</button>
 </div>
 
+@* Check on demand (2027-01-01); UpdateService also checks by itself every 6 hours.
+   Only checks and downloads: installing stays on MainLayout's "Restart & update"
+   banner, which refuses while a job is running. *@
+<div class="panel" style="margin-top:16px">
+    <p class="list-row-title" style="margin-bottom:10px">Updates</p>
+    <p class="help-text">
+        This is Comic POS @Updates.VersionText. New versions are looked for every 6 hours and downloaded in the
+        background; check here to get one right away. Checking never restarts Comic POS: a new version installs
+        when you click Restart &amp; update, or by itself before the Sunday scan.
+    </p>
+    <button class="btn-ghost btn-sm" disabled="@(_checkingUpdate || !Updates.Enabled)" @onclick="CheckForUpdate">Check for updates</button>
+    @if (!Updates.Enabled) { <p class="help-text">Updates are turned off on this copy.</p> }
+    else if (_checkingUpdate) { <p class="help-text" role="status"><span class="spinner"></span> Checking - a new version also downloads now, which can take a few minutes.</p> }
+    else if (_updateResult != null) { <p class="help-text" role="status">@_updateResult</p> }
+</div>
+
 @* The release runs with no window of its own (2026-12-05), so closing the app
    window leaves it running in the background (weekly sync, LOCG folder, backups).
    This is the way to stop it; the Comic POS shortcut starts it again. *@
@@ -413,6 +430,18 @@
 </div>
 
 @code {
+    private bool _checkingUpdate;
+    private string? _updateResult;
+    private async Task CheckForUpdate()
+    {
+        _checkingUpdate = true;
+        var ready = await Updates.CheckNowAsync(CancellationToken.None);
+        _checkingUpdate = false;
+        _updateResult = ready ? $"{Updates.ReadyVersion} is ready - click Restart & update at the top of the page."
+            : Updates.LastError != null ? $"Couldn't check for updates: {Updates.LastError}"
+            : $"You're up to date ({Updates.VersionText}).";
+    }
+
     private bool _confirmStop;
     private void StopApp()
     {
