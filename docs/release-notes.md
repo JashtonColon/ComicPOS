@@ -1,4 +1,9 @@
 ## What's new
+- **No more logo in the corner.** The bar at the top of the window is now
+  completely plain. The store's logo still shows on the taskbar.
+- **Printed receipts:** more space between a book's name and its prices.
+
+From v1.0.28:
 - **The title bar blends in, for real this time.** Comic POS now opens in its
   own window instead of an Edge one, so the bar on top matches the page, light
   or dark. On Windows 10 it is plain black or white, the closest Windows allows.
